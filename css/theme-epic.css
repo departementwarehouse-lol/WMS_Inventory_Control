@@ -1,0 +1,82 @@
+/* ==========================================================================
+   theme-epic.css — CV EPIC
+   Palet: Oranye / Terracotta (selaras logo CV EPIC)
+   ========================================================================== */
+
+:root {
+  --primary-color: #ea580c;
+  --primary-hover: #c2410c;
+  --primary-light: #fff7ed;
+  --sidebar-bg: #7c2d12;
+  --badge-accent: #f97316;
+}
+
+/* Aksen pratinjau untuk portal (index.html) */
+.portal-card--epic {
+  --card-accent: #ea580c;
+  --card-accent-soft: #fff7ed;
+  --card-deep: #7c2d12;
+}
+
+/* --------------------------------------------------------------------------
+   Kontras teks pada komponen beraksen oranye.
+   Oranye #ea580c terlalu terang untuk teks kecil di latar putih, sehingga
+   teks aksen memakai oranye gelap; badge berlatar oranye penuh memakai
+   cokelat-oranye sangat gelap.
+   -------------------------------------------------------------------------- */
+
+.pill,
+.btn--secondary,
+.avatar {
+  color: #9a3412;
+}
+
+a,
+.link,
+.eyebrow,
+.table-link,
+.subnav__btn.is-active {
+  color: #9a3412;
+}
+
+.table-link.table-link--plain {
+  color: var(--text-primary, #111827) !important;
+}
+
+.badge--accent {
+  color: #431407;
+}
+
+::selection {
+  background: var(--badge-accent);
+  color: #431407;
+}
+
+/* --- Dark Mode: Kontras teks pada Mode Gelap (Dark Mode) --- */
+/* Semua komponen beraksen oranye harus memakai teks gelap pada tema ini.
+   Di mode gelap global (styles.css), komponen akan ditimpa dengan warna
+   terang, tapi theme-epic.css ini memastikan konsistensi per-entitas. */
+
+[data-theme="dark"] .pill,
+[data-theme="dark"] .btn--secondary,
+[data-theme="dark"] .avatar {
+  color: var(--text-muted) !important;
+}
+
+[data-theme="dark"] a,
+[data-theme="dark"] .link,
+[data-theme="dark"] .eyebrow,
+[data-theme="dark"] .table-link,
+[data-theme="dark"] .subnav__btn.is-active {
+  color: var(--primary-color) !important;
+}
+
+[data-theme="dark"] .table-link.table-link--plain {
+  color: #f8fafc !important;
+}
+
+[data-theme="dark"] .badge--accent {
+  color: var(--text-muted) !important;
+  background: var(--primary-light) !important;
+  border-color: var(--primary-light) !important;
+}
