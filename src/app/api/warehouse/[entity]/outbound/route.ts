@@ -1,0 +1,306 @@
+import { and, desc, eq, gte, ilike, lte, ne, or, sql } from 'drizzle-orm';
+import { NextResponse } from 'next/server';
+
+import { dbMaster } from '@/db';
+import { leadTimeOutlet, masterOutlet } from '@/db/schema/master';
+import { inboundLog, masterBarang, outboundLog, stockOpname } from '@/db/schema/warehouse';
+import { normalizeDateToWitaIso, normalizeNumber } from '@/lib/normalize';
+import {
+  canTransitionOutboundStatus,
+  computeSelisihHari,
+  computeStockSaldo,
+  getTodayWitaIso,
+  monthRange,
+  normalizeMonthFilter,
+  type OutboundStatus,
+} from '@/lib/warehouse';
+import { jsonError, requireWarehouseContext } from '@/lib/warehouse-api';
+
+function toNum(v: unknown): number {
+  const n = typeof v === 'number' ? v : Number(v);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function normalizeStatus(value: unknown): OutboundStatus | null {
+  const s = String(value ?? '').trim().toUpperCase();
+  const allowed: OutboundStatus[] = ['DRAFT', 'PICKED', 'DISPATCHED', 'DELIVERED', 'CANCELLED'];
+  return (allowed as string[]).includes(s) ? (s as OutboundStatus) : null;
+}
+
+async function getCurrentSaldo(db: any, kodeBarang: string): Promise<number> {
+  const [barangRows, inboundAgg, outboundAgg, opnameAgg] = await Promise.all([
+    db.select({ stokAwal: masterBarang.stokAwal }).from(masterBarang).where(eq(masterBarang.kodeBarang, kodeBarang)).limit(1),
+    db.select({ total: sql<string>`coalesce(sum(${inboundLog.qtyLolosQc}), 0)` }).from(inboundLog).where(eq(inboundLog.kodeBarang, kodeBarang)),
+    db.select({ total: sql<string>`coalesce(sum(${outboundLog.qty}), 0)` }).from(outboundLog).where(and(eq(outboundLog.kodeBarang, kodeBarang), ne(outboundLog.status, 'CANCELLED'))),
+    db.select({ total: sql<string>`coalesce(sum(${stockOpname.selisih}), 0)` }).from(stockOpname).where(and(eq(stockOpname.kodeBarang, kodeBarang), sql`${stockOpname.statusRekonsiliasi} = 'APPROVED'`)),
+  ]);
+  const stokAwal = toNum(barangRows[0]?.stokAwal);
+  const totalInbound = toNum(inboundAgg[0]?.total);
+  const totalOutbound = toNum(outboundAgg[0]?.total);
+  const penyesuaian = toNum(opnameAgg[0]?.total);
+  return computeStockSaldo({
+    stokAwal,
+    totalInboundLolosQc: totalInbound,
+    totalOutboundNonCancelled: totalOutbound,
+    penyesuaianOpnameApproved: penyesuaian,
+  });
+}
+
+export async function GET(
+  request: Request,
+  { params }: { params: Promise<{ entity: string }> }
+) {
+  try {
+    const { entity: entityParam } = await params;
+    const ctx = await requireWarehouseContext(entityParam);
+    if (!ctx.ok) return ctx.response;
+    const { db, entity } = ctx;
+
+    const url = new URL(request.url);
+    const month = normalizeMonthFilter(url.searchParams.get('month'));
+    const q = (url.searchParams.get('q') || '').trim();
+    const statusFilter = normalizeStatus(url.searchParams.get('status'));
+    const limit = Math.min(300, Math.max(1, Number(url.searchParams.get('limit') || 150)));
+
+    const conditions = [] as any[];
+    if (month) {
+      const { start, end } = monthRange(month);
+      conditions.push(gte(outboundLog.tanggalOrder, start));
+      conditions.push(lte(outboundLog.tanggalOrder, end));
+    }
+    if (statusFilter) conditions.push(eq(outboundLog.status, statusFilter));
+    if (q) {
+      const like = `%${q}%`;
+      conditions.push(or(ilike(outboundLog.noDo, like), ilike(outboundLog.namaOutlet, like), ilike(outboundLog.kodeOutlet, like)));
+    }
+
+    const rows = await db
+      .select({
+        id: outboundLog.id,
+        noDo: outboundLog.noDo,
+        tanggalOrder: outboundLog.tanggalOrder,
+        tanggalPick: outboundLog.tanggalPick,
+        tanggalDispatch: outboundLog.tanggalDispatch,
+        tglAktualTiba: outboundLog.tglAktualTiba,
+        kodeOutlet: outboundLog.kodeOutlet,
+        namaOutlet: outboundLog.namaOutlet,
+        kodeBarang: outboundLog.kodeBarang,
+        namaBarang: outboundLog.namaBarang,
+        qty: outboundLog.qty,
+        status: outboundLog.status,
+        ekspedisi: outboundLog.ekspedisi,
+        noResi: outboundLog.noResi,
+        leadTimeHari: outboundLog.leadTimeHari,
+        selisihHari: outboundLog.selisihHari,
+        pic: outboundLog.pic,
+        catatan: outboundLog.catatan,
+      })
+      .from(outboundLog)
+      .where(conditions.length ? and(...conditions) : undefined)
+      .orderBy(desc(outboundLog.tanggalOrder), desc(outboundLog.id))
+      .limit(limit);
+
+    return NextResponse.json({
+      ok: true,
+      entity,
+      filters: { month, q, status: statusFilter },
+      rows: rows.map((r) => ({ ...r, qty: toNum(r.qty) })),
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unknown error';
+    return NextResponse.json(
+      { ok: false, error: 'Gagal memuat data outbound.', detail: process.env.NODE_ENV === 'production' ? undefined : message },
+      { status: 500 }
+    );
+  }
+}
+
+export async function POST(
+  request: Request,
+  { params }: { params: Promise<{ entity: string }> }
+) {
+  try {
+    const { entity: entityParam } = await params;
+    const ctx = await requireWarehouseContext(entityParam);
+    if (!ctx.ok) return ctx.response;
+    const { db, entity, session } = ctx;
+
+    const body = await request.json().catch(() => null) as Record<string, unknown> | null;
+    if (!body) return jsonError('Body JSON tidak valid.');
+
+    const noDo = String(body.noDo ?? '').trim();
+    const kodeOutlet = String(body.kodeOutlet ?? '').trim();
+    const kodeBarang = String(body.kodeBarang ?? '').trim();
+    const qty = normalizeNumber(body.qty, NaN);
+    const tanggalOrder = normalizeDateToWitaIso(body.tanggalOrder) || getTodayWitaIso();
+    const ekspedisi = String(body.ekspedisi ?? '').trim() || null;
+    const catatan = String(body.catatan ?? '').trim() || null;
+
+    if (!noDo) return jsonError('noDo wajib diisi.');
+    if (!kodeOutlet) return jsonError('kodeOutlet wajib diisi.');
+    if (!kodeBarang) return jsonError('kodeBarang wajib diisi.');
+    if (!Number.isFinite(qty) || qty <= 0) return jsonError('qty harus lebih dari 0.');
+
+    const [skuRows, outletRows, leadRows] = await Promise.all([
+      db.select({ kodeBarang: masterBarang.kodeBarang, namaBarang: masterBarang.namaBarang, aktif: masterBarang.aktif }).from(masterBarang).where(eq(masterBarang.kodeBarang, kodeBarang)).limit(1),
+      dbMaster.select({ kodeOutlet: masterOutlet.kodeOutlet, namaOutlet: masterOutlet.namaOutlet }).from(masterOutlet).where(eq(masterOutlet.kodeOutlet, kodeOutlet)).limit(1),
+      dbMaster.select({ kodeOutlet: leadTimeOutlet.kodeOutlet, namaOutlet: leadTimeOutlet.namaOutlet, leadTimeHari: leadTimeOutlet.leadTimeHari }).from(leadTimeOutlet).where(eq(leadTimeOutlet.kodeOutlet, kodeOutlet)).limit(1),
+    ]);
+
+    const sku = skuRows[0];
+    if (!sku) return jsonError(`SKU ${kodeBarang} tidak ditemukan di master_barang ${entity}.`, 404);
+    if (!sku.aktif) return jsonError(`SKU ${kodeBarang} tidak aktif.`);
+
+    const saldo = await getCurrentSaldo(db, kodeBarang);
+    if (qty > saldo) {
+      return jsonError(`Stok tidak cukup untuk ${kodeBarang}. Saldo: ${saldo}, diminta: ${qty}.`, 409);
+    }
+
+    const outlet = outletRows[0];
+    const lead = leadRows[0];
+    const namaOutlet = String(body.namaOutlet ?? '').trim() || outlet?.namaOutlet || lead?.namaOutlet || kodeOutlet;
+    const leadTimeHari = lead?.leadTimeHari ?? (Number.isFinite(Number(body.leadTimeHari)) ? Number(body.leadTimeHari) : null);
+    const namaBarang = String(body.namaBarang ?? '').trim() || sku.namaBarang;
+    const pic = session.namaLengkap || session.username;
+
+    const inserted = await db.insert(outboundLog).values({
+      noDo,
+      tanggalOrder,
+      kodeOutlet,
+      namaOutlet,
+      kodeBarang,
+      namaBarang,
+      qty: String(qty),
+      status: 'DRAFT',
+      ekspedisi,
+      leadTimeHari: leadTimeHari ?? null,
+      pic,
+      catatan,
+    }).returning({
+      id: outboundLog.id,
+      noDo: outboundLog.noDo,
+      tanggalOrder: outboundLog.tanggalOrder,
+      kodeOutlet: outboundLog.kodeOutlet,
+      namaOutlet: outboundLog.namaOutlet,
+      kodeBarang: outboundLog.kodeBarang,
+      namaBarang: outboundLog.namaBarang,
+      qty: outboundLog.qty,
+      status: outboundLog.status,
+      leadTimeHari: outboundLog.leadTimeHari,
+      pic: outboundLog.pic,
+    });
+
+    const row = inserted[0];
+    return NextResponse.json({
+      ok: true,
+      entity,
+      row: row ? { ...row, qty: toNum(row.qty) } : null,
+    }, { status: 201 });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unknown error';
+    return NextResponse.json(
+      { ok: false, error: 'Gagal menyimpan outbound DO.', detail: process.env.NODE_ENV === 'production' ? undefined : message },
+      { status: 500 }
+    );
+  }
+}
+
+export async function PATCH(
+  request: Request,
+  { params }: { params: Promise<{ entity: string }> }
+) {
+  try {
+    const { entity: entityParam } = await params;
+    const ctx = await requireWarehouseContext(entityParam);
+    if (!ctx.ok) return ctx.response;
+    const { db, entity } = ctx;
+
+    const body = await request.json().catch(() => null) as Record<string, unknown> | null;
+    if (!body) return jsonError('Body JSON tidak valid.');
+
+    const noDo = String(body.noDo ?? '').trim();
+    const id = body.id !== undefined && body.id !== null ? Number(body.id) : null;
+    const nextStatus = normalizeStatus(body.status);
+    if (!nextStatus) return jsonError('Status tujuan tidak valid.');
+    if (!noDo && !id) return jsonError('noDo atau id wajib diisi.');
+
+    const rows = await db
+      .select()
+      .from(outboundLog)
+      .where(noDo ? eq(outboundLog.noDo, noDo) : eq(outboundLog.id, id as number));
+
+    if (rows.length === 0) return jsonError('DO tidak ditemukan.', 404);
+
+    const currentStatus = normalizeStatus(rows[0].status) || 'DRAFT';
+    if (!canTransitionOutboundStatus(currentStatus, nextStatus)) {
+      return jsonError(`Transisi status tidak diizinkan: ${currentStatus} -> ${nextStatus}.`, 409);
+    }
+
+    const today = getTodayWitaIso();
+    const updates: Record<string, unknown> = { status: nextStatus };
+
+    if (nextStatus === 'PICKED') {
+      updates.tanggalPick = normalizeDateToWitaIso(body.tanggalPick) || today;
+    }
+    if (nextStatus === 'DISPATCHED') {
+      updates.tanggalDispatch = normalizeDateToWitaIso(body.tanggalDispatch) || today;
+      if (body.noResi !== undefined) updates.noResi = String(body.noResi ?? '').trim() || null;
+      if (body.ekspedisi !== undefined) updates.ekspedisi = String(body.ekspedisi ?? '').trim() || null;
+    }
+    if (nextStatus === 'DELIVERED') {
+      const tglAktualTiba = normalizeDateToWitaIso(body.tglAktualTiba) || today;
+      updates.tglAktualTiba = tglAktualTiba;
+      // compute selisihHari per row (same formula; leadTime may differ per row but usually same)
+      // We'll set per-row in loop below.
+    }
+    if (nextStatus === 'CANCELLED') {
+      updates.catatan = String(body.catatan ?? rows[0].catatan ?? '').trim() || rows[0].catatan;
+    }
+    if (body.catatan !== undefined && nextStatus !== 'CANCELLED') {
+      updates.catatan = String(body.catatan ?? '').trim() || null;
+    }
+
+    const updatedRows = [] as any[];
+    for (const row of rows) {
+      const rowUpdates = { ...updates };
+      if (nextStatus === 'DELIVERED') {
+        const tglAktualTiba = String(rowUpdates.tglAktualTiba || getTodayWitaIso());
+        const leadTimeHari = row.leadTimeHari ?? null;
+        const selisih = computeSelisihHari({ tanggalOrder: row.tanggalOrder, tglAktualTiba, leadTimeHari });
+        rowUpdates.selisihHari = selisih;
+      }
+
+      const updated = await db
+        .update(outboundLog)
+        .set(rowUpdates)
+        .where(eq(outboundLog.id, row.id))
+        .returning({
+          id: outboundLog.id,
+          noDo: outboundLog.noDo,
+          status: outboundLog.status,
+          tanggalPick: outboundLog.tanggalPick,
+          tanggalDispatch: outboundLog.tanggalDispatch,
+          tglAktualTiba: outboundLog.tglAktualTiba,
+          selisihHari: outboundLog.selisihHari,
+          noResi: outboundLog.noResi,
+        });
+      if (updated[0]) updatedRows.push(updated[0]);
+    }
+
+    return NextResponse.json({
+      ok: true,
+      entity,
+      noDo: noDo || rows[0].noDo,
+      from: currentStatus,
+      to: nextStatus,
+      updatedCount: updatedRows.length,
+      rows: updatedRows,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unknown error';
+    return NextResponse.json(
+      { ok: false, error: 'Gagal memperbarui status DO.', detail: process.env.NODE_ENV === 'production' ? undefined : message },
+      { status: 500 }
+    );
+  }
+}
