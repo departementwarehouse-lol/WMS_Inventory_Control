@@ -311,19 +311,27 @@ test('backend: registrasi route HR publik dibatasi hanya HR_CABANG_DASHBOARD, HR
   });
 
   // WAREHOUSE_EXECUTIVE_OVERVIEW adalah endpoint baca publik tunggal yang
-  // ditambahkan untuk halaman Warehouse Overview. Tidak ada route tulis/mutasi
-  // publik baru selain LOGIN bawaan dan tiga route HR di atas.
+  // ditambahkan untuk halaman Warehouse Overview.
+  // EXPORT_MIGRATION_SNAPSHOT adalah endpoint ekspor READ-ONLY untuk migrasi
+  // data ke Neon (dilindungi MIGRATION_SECRET, bukan JWT) — tidak memutasi sheet.
   const execDef = defs.WAREHOUSE_EXECUTIVE_OVERVIEW;
   assert.ok(execDef, 'WAREHOUSE_EXECUTIVE_OVERVIEW harus terdaftar');
   assert.equal(execDef.isPublic, true, 'WAREHOUSE_EXECUTIVE_OVERVIEW harus isPublic: true');
   assert.equal(execDef.requiredRole, null, 'WAREHOUSE_EXECUTIVE_OVERVIEW harus requiredRole: null');
   assert.equal(execDef.requireWarehouse, false, 'WAREHOUSE_EXECUTIVE_OVERVIEW harus requireWarehouse: false');
 
+  const migrationDef = defs.EXPORT_MIGRATION_SNAPSHOT;
+  assert.ok(migrationDef, 'EXPORT_MIGRATION_SNAPSHOT harus terdaftar');
+  assert.equal(migrationDef.isPublic, true, 'EXPORT_MIGRATION_SNAPSHOT harus isPublic: true');
+  assert.equal(migrationDef.requiredRole, null, 'EXPORT_MIGRATION_SNAPSHOT harus requiredRole: null');
+  assert.equal(migrationDef.requireWarehouse, false, 'EXPORT_MIGRATION_SNAPSHOT harus requireWarehouse: false');
+  assert.equal(migrationDef.method, 'POST', 'EXPORT_MIGRATION_SNAPSHOT harus POST-only');
+
   const publicActions = Object.keys(defs).filter(function (action) { return defs[action].isPublic === true; }).sort();
   assert.deepEqual(
     publicActions,
-    ['HR_CABANG_DASHBOARD', 'HR_WATCHLIST_SAVE', 'HR_WATCHLIST_TOGGLE', 'LOGIN', 'WAREHOUSE_EXECUTIVE_OVERVIEW'],
-    'tidak ada route publik baru di luar HR, LOGIN, dan WAREHOUSE_EXECUTIVE_OVERVIEW'
+    ['EXPORT_MIGRATION_SNAPSHOT', 'HR_CABANG_DASHBOARD', 'HR_WATCHLIST_SAVE', 'HR_WATCHLIST_TOGGLE', 'LOGIN', 'WAREHOUSE_EXECUTIVE_OVERVIEW'],
+    'tidak ada route publik baru di luar HR, LOGIN, WAREHOUSE_EXECUTIVE_OVERVIEW, dan EXPORT_MIGRATION_SNAPSHOT (read-only, secret-protected)'
   );
 });
 

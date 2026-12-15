@@ -1235,3 +1235,18 @@ registerRoute('TRANSFER_HPP_RECONCILE', {
     return InventoryService.reconcileTransferAndHpp(context);
   }
 });
+
+/* --------------------------------------------------------------------------
+ * Migrasi satu-kali — Export snapshot READ-ONLY (MASTER/EPIC/GEA)
+ * ------------------------------------------------------------------------ */
+
+registerRoute('EXPORT_MIGRATION_SNAPSHOT', {
+  method: 'POST',
+  isPublic: true,
+  requireWarehouse: false,
+  requiredRole: null,
+  successMessage: 'Snapshot migrasi berhasil diekspor (READ-ONLY).',
+  handler: function (context) {
+    return exportMigrationSnapshot(context.params || {});
+  }
+});

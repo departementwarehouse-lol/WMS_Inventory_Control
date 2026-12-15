@@ -23,24 +23,6 @@ export const masterBarang = pgTable('master_barang', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
-export const bom = pgTable('bom', {
-  id: serial('id').primaryKey(),
-  kodePaket: varchar('kode_paket', { length: 100 }).notNull().unique(),
-  namaPaket: varchar('nama_paket', { length: 255 }).notNull(),
-  kategori: varchar('kategori', { length: 100 }),
-  aktif: boolean('aktif').notNull().default(true),
-  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-});
-
-export const bomItems = pgTable('bom_items', {
-  id: serial('id').primaryKey(),
-  kodePaket: varchar('kode_paket', { length: 100 }).notNull(),
-  kodeKomponen: varchar('kode_komponen', { length: 100 }).notNull(),
-  namaKomponen: varchar('nama_komponen', { length: 255 }),
-  qtyPerPaket: numeric('qty_per_paket', { precision: 18, scale: 3 }).notNull(),
-  satuan: varchar('satuan', { length: 50 }),
-});
-
 export const inboundLog = pgTable('inbound_log', {
   id: serial('id').primaryKey(),
   noDokumen: varchar('no_dokumen', { length: 150 }).notNull(),
@@ -121,10 +103,6 @@ export const pengajuanOrder = pgTable('pengajuan_order', {
 
 export type MasterBarang = typeof masterBarang.$inferSelect;
 export type NewMasterBarang = typeof masterBarang.$inferInsert;
-export type Bom = typeof bom.$inferSelect;
-export type NewBom = typeof bom.$inferInsert;
-export type BomItem = typeof bomItems.$inferSelect;
-export type NewBomItem = typeof bomItems.$inferInsert;
 export type InboundLog = typeof inboundLog.$inferSelect;
 export type NewInboundLog = typeof inboundLog.$inferInsert;
 export type OutboundLog = typeof outboundLog.$inferSelect;
