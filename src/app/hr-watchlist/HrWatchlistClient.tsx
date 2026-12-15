@@ -1,0 +1,455 @@
+﻿'use client';
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+
+type SessionUser = {
+  id: number;
+  username: string;
+  namaLengkap: string;
+  role: string;
+};
+
+type MasterOutletOption = {
+  kodeOutlet: string;
+  namaOutlet: string;
+  kotaKab: string | null;
+};
+
+type HrRow = {
+  id: number;
+  kodeOutlet: string;
+  namaOutlet: string;
+  kotaKab: string | null;
+  tanggalMonitoring: string | null;
+  statusPemantauan: string;
+  catatan: string | null;
+  updatedBy: string | null;
+  updatedAt: string;
+};
+
+type ApiListResponse = {
+  ok: boolean;
+  error?: string;
+  rows?: HrRow[];
+};
+
+const STATUS_OPTIONS = [
+  { value: 'ALL', label: 'Semua Status' },
+  { value: 'AKTIF', label: 'Aktif' },
+  { value: 'SELESAI', label: 'Selesai' },
+] as const;
+
+type StatusFilter = (typeof STATUS_OPTIONS)[number]['value'];
+
+function getTodayWitaIso(): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Makassar',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date());
+  const y = parts.find((p) => p.type === 'year')?.value ?? '1970';
+  const m = parts.find((p) => p.type === 'month')?.value ?? '01';
+  const d = parts.find((p) => p.type === 'day')?.value ?? '01';
+  return `${y}-${m}-${d}`;
+}
+
+export default function HrWatchlistClient({
+  user,
+  outletOptions,
+}: {
+  user: SessionUser | null;
+  outletOptions: MasterOutletOption[];
+}) {
+  const isLoggedIn = !!user;
+  const role = String(user?.role || '').trim().toUpperCase();
+  const isSpv = role === 'SPV';
+
+  const [rows, setRows] = useState<HrRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [q, setQ] = useState('');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
+
+  const [kodeOutlet, setKodeOutlet] = useState('');
+  const [namaOutlet, setNamaOutlet] = useState('');
+  const [kotaKab, setKotaKab] = useState('');
+  const [tanggalMonitoring, setTanggalMonitoring] = useState(getTodayWitaIso());
+  const [statusPemantauan, setStatusPemantauan] = useState<'AKTIF' | 'SELESAI'>('AKTIF');
+  const [catatan, setCatatan] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const params = new URLSearchParams();
+      if (statusFilter !== 'ALL') params.set('status', statusFilter);
+      if (q.trim()) params.set('q', q.trim());
+      const res = await fetch(`/api/hr-watchlist?${params.toString()}`, { cache: 'no-store' });
+      const json = (await res.json()) as ApiListResponse;
+      if (!res.ok || !json.ok) {
+        setError(json.error || 'Gagal memuat data HR Watchlist.');
+        setRows([]);
+        return;
+      }
+      setRows(Array.isArray(json.rows) ? json.rows : []);
+    } catch {
+      setError('Tidak dapat terhubung ke server.');
+      setRows([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [q, statusFilter]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const counts = useMemo(() => {
+    let aktif = 0;
+    let selesai = 0;
+    for (const r of rows) {
+      const s = String(r.statusPemantauan || '').toUpperCase();
+      if (s === 'SELESAI') selesai += 1;
+      else aktif += 1;
+    }
+    return { aktif, selesai, total: rows.length };
+  }, [rows]);
+
+  function onSelectOutlet(value: string) {
+    setKodeOutlet(value);
+    const found = outletOptions.find((o) => o.kodeOutlet === value);
+    if (found) {
+      setNamaOutlet(found.namaOutlet);
+      setKotaKab(found.kotaKab || '');
+    } else {
+      setNamaOutlet('');
+      setKotaKab('');
+    }
+  }
+
+  async function handleCreate(e: React.FormEvent) {
+    e.preventDefault();
+    setNotice(null);
+    setError(null);
+    if (!kodeOutlet.trim()) {
+      setError('Pilih outlet terlebih dahulu.');
+      return;
+    }
+    setSaving(true);
+    try {
+      const res = await fetch('/api/hr-watchlist', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          kodeOutlet,
+          namaOutlet,
+          kotaKab,
+          tanggalMonitoring,
+          statusPemantauan,
+          catatan,
+        }),
+      });
+      const json = (await res.json()) as { ok: boolean; error?: string };
+      if (!res.ok || !json.ok) {
+        setError(json.error || 'Gagal menyimpan data.');
+        return;
+      }
+      setNotice('Cabang pemantauan berhasil disimpan.');
+      setKodeOutlet('');
+      setNamaOutlet('');
+      setKotaKab('');
+      setCatatan('');
+      setStatusPemantauan('AKTIF');
+      setTanggalMonitoring(getTodayWitaIso());
+      await load();
+    } catch {
+      setError('Tidak dapat terhubung ke server.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleToggleStatus(row: HrRow) {
+    const next = String(row.statusPemantauan).toUpperCase() === 'AKTIF' ? 'SELESAI' : 'AKTIF';
+    setBusyKey(row.kodeOutlet);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await fetch('/api/hr-watchlist', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kodeOutlet: row.kodeOutlet, statusPemantauan: next }),
+      });
+      const json = (await res.json()) as { ok: boolean; error?: string };
+      if (!res.ok || !json.ok) {
+        setError(json.error || 'Gagal memperbarui status.');
+        return;
+      }
+      setNotice(`Status ${row.namaOutlet} diubah menjadi ${next}.`);
+      await load();
+    } catch {
+      setError('Tidak dapat terhubung ke server.');
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function handleDelete(row: HrRow) {
+    const ok = window.confirm(`Hapus ${row.namaOutlet} (${row.kodeOutlet}) dari HR Watchlist?`);
+    if (!ok) return;
+    setBusyKey(row.kodeOutlet);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await fetch(`/api/hr-watchlist?kodeOutlet=${encodeURIComponent(row.kodeOutlet)}`, { method: 'DELETE' });
+      const json = (await res.json()) as { ok: boolean; error?: string };
+      if (!res.ok || !json.ok) {
+        setError(json.error || 'Gagal menghapus data.');
+        return;
+      }
+      setNotice(`${row.namaOutlet} dihapus dari watchlist.`);
+      await load();
+    } catch {
+      setError('Tidak dapat terhubung ke server.');
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  return (
+    <main style={pageStyle}>
+      <header style={headerStyle}>
+        <div style={{ minWidth: 0 }}>
+          <p style={eyebrowStyle}>WMS INVENTORY CONTROL</p>
+          <h1 style={titleStyle}>Pemantauan Cabang Anemone — HR Watchlist</h1>
+          <p style={subStyle}>
+            {isLoggedIn
+              ? `Login: ${user?.namaLengkap || user?.username} (${role})`
+              : 'Akses publik read-only untuk tim HR. Login WMS diperlukan untuk perubahan data.'}
+          </p>
+        </div>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+          {!isLoggedIn && (
+            <a href="/login" style={loginBtnStyle}>Login WMS</a>
+          )}
+          {isLoggedIn && <span style={userBadgeStyle}>{role}</span>}
+        </div>
+      </header>
+
+      {isLoggedIn && (
+        <nav style={navStyle}>
+          <a href="/overview" style={navLink}>Executive Overview</a>
+          <a href="/epic" style={navLink}>CV. EPIC</a>
+          <a href="/gea" style={navLink}>PT. GEA</a>
+          <a href="/hr-watchlist" style={navLinkActive}>HR Watchlist</a>
+        </nav>
+      )}
+
+      {error && <div style={errorBox}>{error}</div>}
+      {notice && <div style={noticeBox}>{notice}</div>}
+
+      <section style={{ marginTop: 16 }}>
+        <div style={kpiGrid}>
+          <div style={panelStyle}>
+            <div style={kpiLabel}>Cabang Aktif</div>
+            <div style={{ ...kpiValue, color: '#B45309' }}>{counts.aktif}</div>
+          </div>
+          <div style={panelStyle}>
+            <div style={kpiLabel}>Selesai</div>
+            <div style={{ ...kpiValue, color: '#047857' }}>{counts.selesai}</div>
+          </div>
+          <div style={panelStyle}>
+            <div style={kpiLabel}>Total Tampil</div>
+            <div style={{ ...kpiValue, color: '#111827' }}>{counts.total}</div>
+          </div>
+        </div>
+      </section>
+
+      {isSpv && (
+        <section style={{ ...panelStyle, marginTop: 16 }}>
+          <h2 style={sectionTitle}>Tambah / Perbarui Cabang Pemantauan</h2>
+          <form onSubmit={handleCreate} style={formGrid}>
+            <label style={labelStyle}>
+              Outlet (Master Outlet)
+              <select value={kodeOutlet} onChange={(e) => onSelectOutlet(e.target.value)} style={inputStyle} required>
+                <option value="">-- Pilih Outlet --</option>
+                {outletOptions.map((o) => (
+                  <option key={o.kodeOutlet} value={o.kodeOutlet}>
+                    {o.kodeOutlet} - {o.namaOutlet}{o.kotaKab ? ` (${o.kotaKab})` : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label style={labelStyle}>
+              Nama Outlet
+              <input value={namaOutlet} onChange={(e) => setNamaOutlet(e.target.value)} style={inputStyle} placeholder="Otomatis dari master outlet" />
+            </label>
+            <label style={labelStyle}>
+              Kota/Kab
+              <input value={kotaKab} onChange={(e) => setKotaKab(e.target.value)} style={inputStyle} placeholder="Otomatis dari master outlet" />
+            </label>
+            <label style={labelStyle}>
+              Tgl Monitoring
+              <input type="date" value={tanggalMonitoring} onChange={(e) => setTanggalMonitoring(e.target.value)} style={inputStyle} />
+            </label>
+            <label style={labelStyle}>
+              Status
+              <select value={statusPemantauan} onChange={(e) => setStatusPemantauan(e.target.value as 'AKTIF' | 'SELESAI')} style={inputStyle}>
+                <option value="AKTIF">AKTIF</option>
+                <option value="SELESAI">SELESAI</option>
+              </select>
+            </label>
+            <label style={{ ...labelStyle, gridColumn: '1 / -1' }}>
+              Catatan
+              <input value={catatan} onChange={(e) => setCatatan(e.target.value)} style={inputStyle} placeholder="Catatan pemantauan (opsional)" />
+            </label>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+              <button type="submit" style={primaryBtn} disabled={saving}>{saving ? 'Menyimpan...' : 'Simpan / Update'}</button>
+              <button type="button" style={secondaryBtn} onClick={() => { setKodeOutlet(''); setNamaOutlet(''); setKotaKab(''); setCatatan(''); setStatusPemantauan('AKTIF'); setTanggalMonitoring(getTodayWitaIso()); }}>
+                Reset
+              </button>
+            </div>
+          </form>
+          {outletOptions.length === 0 && (
+            <p style={{ marginTop: 10, fontSize: 12, color: '#92400e' }}>
+              Daftar master outlet belum tersedia. Pastikan data master_outlet sudah diisi.
+            </p>
+          )}
+        </section>
+      )}
+
+      <section style={{ ...panelStyle, marginTop: 16 }}>
+        <div style={toolbarStyle}>
+          <div>
+            <h2 style={{ ...sectionTitle, margin: 0 }}>Daftar Cabang Pemantauan</h2>
+            <p style={{ margin: '4px 0 0', fontSize: 12, color: '#6b7280' }}>
+              {loading ? 'Memuat data...' : `Menampilkan ${rows.length} cabang`}
+            </p>
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+            <label style={labelStyle}>
+              Cari
+              <input
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="Kode / nama / kota / catatan"
+                style={{ ...inputStyle, minWidth: 220 }}
+              />
+            </label>
+            <label style={labelStyle}>
+              Status
+              <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as StatusFilter)} style={inputStyle}>
+                {STATUS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </select>
+            </label>
+            <button type="button" style={secondaryBtn} onClick={() => void load()} disabled={loading}>
+              {loading ? 'Memuat...' : 'Refresh'}
+            </button>
+          </div>
+        </div>
+
+        <div style={{ overflowX: 'auto', marginTop: 12 }}>
+          <table style={tableStyle}>
+            <thead>
+              <tr>
+                <th style={thStyle}>Kode Outlet</th>
+                <th style={thStyle}>Nama Outlet</th>
+                <th style={thStyle}>Kota/Kab</th>
+                <th style={thStyle}>Tgl Monitoring</th>
+                <th style={thStyle}>Status</th>
+                <th style={thStyle}>Catatan</th>
+                {isSpv && <th style={thStyle}>Aksi (SPV)</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.length === 0 ? (
+                <tr>
+                  <td style={tdStyle} colSpan={isSpv ? 7 : 6}>
+                    <span style={{ color: '#6b7280' }}>{loading ? 'Memuat data...' : 'Belum ada data watchlist untuk filter ini.'}</span>
+                  </td>
+                </tr>
+              ) : (
+                rows.map((row) => {
+                  const isAktif = String(row.statusPemantauan).toUpperCase() === 'AKTIF';
+                  const busy = busyKey === row.kodeOutlet;
+                  return (
+                    <tr key={row.kodeOutlet}>
+                      <td style={tdStyle}><span style={monoStyle}>{row.kodeOutlet}</span></td>
+                      <td style={tdStyle}>{row.namaOutlet}</td>
+                      <td style={tdStyle}>{row.kotaKab || '-'}</td>
+                      <td style={tdStyle}>{row.tanggalMonitoring || '-'}</td>
+                      <td style={tdStyle}>
+                        <span style={statusPill(isAktif)}>{isAktif ? 'AKTIF' : 'SELESAI'}</span>
+                      </td>
+                      <td style={{ ...tdStyle, minWidth: 180 }}>{row.catatan || '-'}</td>
+                      {isSpv && (
+                        <td style={tdStyle}>
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                            <button type="button" style={smallBtn} disabled={busy} onClick={() => void handleToggleStatus(row)}>
+                              {busy ? '...' : (isAktif ? 'Selesai' : 'Aktifkan')}
+                            </button>
+                            <button type="button" style={smallDangerBtn} disabled={busy} onClick={() => void handleDelete(row)}>
+                              Hapus
+                            </button>
+                          </div>
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  );
+}
+
+function statusPill(active: boolean): React.CSSProperties {
+  return {
+    display: 'inline-block',
+    padding: '3px 10px',
+    borderRadius: 999,
+    fontSize: 11,
+    fontWeight: 700,
+    color: active ? '#92400E' : '#065F46',
+    background: active ? '#FEF3C7' : '#D1FAE5',
+    border: `1px solid ${active ? '#FCD34D' : '#6EE7B7'}`,
+    whiteSpace: 'nowrap',
+  };
+}
+
+const pageStyle: React.CSSProperties = { maxWidth: 1280, margin: '0 auto', padding: '20px 16px 40px' };
+const headerStyle: React.CSSProperties = { display: 'flex', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', alignItems: 'flex-start', padding: '18px 20px', background: '#ffffff', border: '1px solid #e5e7eb', borderRadius: 12 };
+const eyebrowStyle: React.CSSProperties = { margin: 0, fontSize: 12, fontWeight: 700, color: '#6b7280', letterSpacing: 0.4 };
+const titleStyle: React.CSSProperties = { margin: '4px 0 6px', fontSize: 28, lineHeight: 1.2, color: '#111827' };
+const subStyle: React.CSSProperties = { margin: 0, fontSize: 13, color: '#4b5563' };
+const loginBtnStyle: React.CSSProperties = { display: 'inline-block', padding: '9px 14px', borderRadius: 8, border: '1px solid #111827', background: '#111827', color: '#fff', textDecoration: 'none', fontSize: 13, fontWeight: 700, whiteSpace: 'nowrap' };
+const userBadgeStyle: React.CSSProperties = { display: 'inline-block', padding: '6px 10px', borderRadius: 999, border: '1px solid #d1d5db', background: '#f9fafb', color: '#374151', fontSize: 12, fontWeight: 700 };
+const navStyle: React.CSSProperties = { display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 };
+const navLink: React.CSSProperties = { display: 'inline-block', padding: '8px 12px', borderRadius: 8, border: '1px solid #d1d5db', background: '#fff', color: '#374151', textDecoration: 'none', fontSize: 13, fontWeight: 600 };
+const navLinkActive: React.CSSProperties = { ...navLink, border: '1px solid #111827', color: '#111827', background: '#f9fafb' };
+const panelStyle: React.CSSProperties = { background: '#ffffff', border: '1px solid #e5e7eb', borderRadius: 12, padding: 16 };
+const kpiGrid: React.CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12 };
+const kpiLabel: React.CSSProperties = { fontSize: 12, color: '#6b7280', fontWeight: 600 };
+const kpiValue: React.CSSProperties = { marginTop: 6, fontSize: 28, fontWeight: 800, lineHeight: 1.1 };
+const sectionTitle: React.CSSProperties = { margin: '0 0 10px', fontSize: 16, color: '#111827' };
+const formGrid: React.CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10, alignItems: 'end' };
+const toolbarStyle: React.CSSProperties = { display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', alignItems: 'flex-end' };
+const labelStyle: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: '#4b5563', fontWeight: 600 };
+const inputStyle: React.CSSProperties = { padding: '9px 10px', borderRadius: 8, border: '1px solid #d1d5db', background: '#fff', fontSize: 13, color: '#111827', minWidth: 0 };
+const primaryBtn: React.CSSProperties = { padding: '10px 14px', borderRadius: 8, border: '1px solid #111827', background: '#111827', color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer' };
+const secondaryBtn: React.CSSProperties = { padding: '10px 14px', borderRadius: 8, border: '1px solid #d1d5db', background: '#fff', color: '#374151', fontSize: 13, fontWeight: 600, cursor: 'pointer' };
+const smallBtn: React.CSSProperties = { padding: '6px 10px', borderRadius: 7, border: '1px solid #d1d5db', background: '#fff', color: '#374151', fontSize: 12, fontWeight: 600, cursor: 'pointer' };
+const smallDangerBtn: React.CSSProperties = { ...smallBtn, border: '1px solid #fecaca', color: '#b91c1c', background: '#fff5f5' };
+const tableStyle: React.CSSProperties = { width: '100%', borderCollapse: 'collapse', fontSize: 13 };
+const thStyle: React.CSSProperties = { textAlign: 'left', padding: '10px 8px', borderBottom: '1px solid #d1d5db', color: '#374151', fontWeight: 700, whiteSpace: 'nowrap' };
+const tdStyle: React.CSSProperties = { padding: '10px 8px', borderBottom: '1px solid #f3f4f6', color: '#111827', verticalAlign: 'top' };
+const monoStyle: React.CSSProperties = { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', fontSize: 12 };
+const errorBox: React.CSSProperties = { marginTop: 12, padding: '10px 12px', borderRadius: 8, background: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c', fontSize: 13 };
+const noticeBox: React.CSSProperties = { marginTop: 12, padding: '10px 12px', borderRadius: 8, background: '#ecfdf5', border: '1px solid #a7f3d0', color: '#065f46', fontSize: 13 };
