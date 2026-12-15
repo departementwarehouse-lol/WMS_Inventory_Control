@@ -6,13 +6,11 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test": "node --test tests",
+    "test": "node --import tsx --test tests",
     "db:push:master": "drizzle-kit push --config=drizzle.master.config.ts --force",
     "db:push:epic": "drizzle-kit push --config=drizzle.epic.config.ts --force",
     "db:push:gea": "drizzle-kit push --config=drizzle.gea.config.ts --force",
-    "db:push:all": "npm run db:push:master && npm run db:push:epic && npm run db:push:gea",
-    "migrate:sheets": "tsx scripts/migrate-from-sheets.ts",
-    "migrate:verify": "tsx scripts/verify-migration.ts"
+    "db:push:all": "npm run db:push:master && npm run db:push:epic && npm run db:push:gea"
   },
   "dependencies": {
     "@neondatabase/serverless": "^0.10.4",

@@ -27,9 +27,8 @@
     "next-env.d.ts",
     "src/**/*.ts",
     "src/**/*.tsx",
-    "scripts/**/*.ts",
     "drizzle.*.config.ts",
     ".next/types/**/*.ts"
   ],
-  "exclude": ["node_modules", "backend-gas", "tests", "js", "css", "assets"]
+  "exclude": ["node_modules", "tests"]
 }

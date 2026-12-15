@@ -1,6 +1,4 @@
-﻿.clasp.json
-
-# Environment variables
+﻿# Environment variables
 .env
 .env.local
 .env*.local
