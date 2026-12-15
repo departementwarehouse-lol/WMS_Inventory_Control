@@ -1,8 +1,15 @@
-﻿export default function HomePage() {
-  return (
-    <main style={{ padding: '2rem', fontFamily: 'sans-serif' }}>
-      <h1>WMS Inventory Control</h1>
-      <p>Backend foundation is ready. API health check: <code>/api/health</code></p>
-    </main>
-  );
+﻿import { redirect } from 'next/navigation';
+
+import { getSessionFromCookies } from '@/lib/server-auth';
+
+export default async function HomePage() {
+  let hasSession = false;
+  try {
+    const session = await getSessionFromCookies();
+    hasSession = !!session;
+  } catch {
+    hasSession = false;
+  }
+
+  redirect(hasSession ? '/overview' : '/login');
 }

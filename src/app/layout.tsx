@@ -2,7 +2,7 @@
 
 export const metadata: Metadata = {
   title: 'WMS Inventory Control',
-  description: 'WMS Inventory Control - Backend Foundation',
+  description: 'WMS Inventory Control - CV. EPIC & PT. GEA',
 };
 
 export default function RootLayout({
@@ -12,7 +12,16 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="id">
-      <body>{children}</body>
+      <body
+        style={{
+          margin: 0,
+          fontFamily: 'system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif',
+          background: '#f6f7f9',
+          color: '#111827',
+        }}
+      >
+        {children}
+      </body>
     </html>
   );
 }
