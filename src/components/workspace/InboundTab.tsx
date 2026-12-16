@@ -1,18 +1,21 @@
 'use client';
 
-import { useState } from 'react';
-import type { InboundItem, WarehouseEntity } from './types';
-import { Field, StatusPill, buttonGhost, buttonPrimary, formGrid, h3, inputStyle, panel, tableStyle, td, th } from './shared';
+import { useMemo, useState } from 'react';
+import SearchableSelect, { type SearchableOption } from '@/components/ui/SearchableSelect';
+import type { InboundItem, StockItem, WarehouseEntity } from './types';
+import { Field, StatusPill, buttonGhost, buttonPrimary, formGrid, h3, inputStyle, panel, tableStyle, td, th, todayWitaIso } from './shared';
 
 type InboundForm = {
   noDokumen: string; tanggal: string; supplier: string; kodeBarang: string; namaBarang: string;
   qtyDiterima: string; qtyLolosQc: string; qtyReject: string; statusQc: string; catatan: string;
 };
 
-const emptyForm: InboundForm = { noDokumen: '', tanggal: '', supplier: '', kodeBarang: '', namaBarang: '', qtyDiterima: '', qtyLolosQc: '', qtyReject: '0', statusQc: 'PASSED', catatan: '' };
+function makeEmptyForm(): InboundForm {
+  return { noDokumen: '', tanggal: todayWitaIso(), supplier: '', kodeBarang: '', namaBarang: '', qtyDiterima: '', qtyLolosQc: '', qtyReject: '0', statusQc: 'PASSED', catatan: '' };
+}
 
 export default function InboundTab({
-  entity, color, busy, rows, query, onQueryChange, onSearch, onSubmit,
+  color, busy, rows, query, onQueryChange, onSearch, onSubmit, stockOptions,
 }: {
   entity: WarehouseEntity;
   color: string;
@@ -22,13 +25,23 @@ export default function InboundTab({
   onQueryChange: (v: string) => void;
   onSearch: () => void;
   onSubmit: (form: InboundForm) => Promise<boolean>;
+  stockOptions: StockItem[];
 }) {
-  const [form, setForm] = useState<InboundForm>(emptyForm);
+  const [form, setForm] = useState<InboundForm>(makeEmptyForm);
+
+  const skuOptions = useMemo<SearchableOption[]>(() => {
+    return stockOptions.map((s) => ({
+      value: s.kodeBarang,
+      label: `${s.kodeBarang} — ${s.namaBarang}`,
+      subLabel: `Stok Aktif: ${s.saldo} ${s.satuan || 'Pcs'}`,
+      keywords: `${s.namaBarang} ${s.kodeBarang}`,
+    }));
+  }, [stockOptions]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     const ok = await onSubmit(form);
-    if (ok) setForm(emptyForm);
+    if (ok) setForm(makeEmptyForm());
   }
 
   return (
@@ -39,7 +52,19 @@ export default function InboundTab({
           <Field label="No Dokumen"><input style={inputStyle} value={form.noDokumen} onChange={(e) => setForm({ ...form, noDokumen: e.target.value })} required /></Field>
           <Field label="Tanggal"><input style={inputStyle} type="date" value={form.tanggal} onChange={(e) => setForm({ ...form, tanggal: e.target.value })} /></Field>
           <Field label="Supplier"><input style={inputStyle} value={form.supplier} onChange={(e) => setForm({ ...form, supplier: e.target.value })} /></Field>
-          <Field label="Kode Barang"><input style={inputStyle} value={form.kodeBarang} onChange={(e) => setForm({ ...form, kodeBarang: e.target.value })} required /></Field>
+          <Field label="Kode Barang">
+            <SearchableSelect
+              value={form.kodeBarang}
+              onChange={(v) => setForm((prev) => ({ ...prev, kodeBarang: v }))}
+              onSelectOption={(opt) => {
+                const found = stockOptions.find((s) => s.kodeBarang === opt?.value);
+                setForm((prev) => ({ ...prev, kodeBarang: opt?.value ?? prev.kodeBarang, namaBarang: found?.namaBarang ?? prev.namaBarang }));
+              }}
+              options={skuOptions}
+              placeholder="Cari kode / nama barang..."
+              required
+            />
+          </Field>
           <Field label="Qty Diterima"><input style={inputStyle} type="number" step="any" value={form.qtyDiterima} onChange={(e) => setForm({ ...form, qtyDiterima: e.target.value })} required /></Field>
           <Field label="Qty Lolos QC"><input style={inputStyle} type="number" step="any" value={form.qtyLolosQc} onChange={(e) => setForm({ ...form, qtyLolosQc: e.target.value })} required /></Field>
           <Field label="Qty Reject"><input style={inputStyle} type="number" step="any" value={form.qtyReject} onChange={(e) => setForm({ ...form, qtyReject: e.target.value })} /></Field>

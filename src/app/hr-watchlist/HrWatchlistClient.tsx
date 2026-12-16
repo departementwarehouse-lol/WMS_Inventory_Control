@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import AppNav from '@/components/AppNav';
 import DialogModal from '@/components/ui/DialogModal';
 import { ToastBanner } from '@/components/ui/ToastBanner';
+import SearchableSelect, { type SearchableOption } from '@/components/ui/SearchableSelect';
 
 type SessionUser = {
   id: number;
@@ -123,13 +124,22 @@ export default function HrWatchlistClient({
     return { aktif, selesai, total: rows.length };
   }, [rows]);
 
+  const outletSelectOptions = useMemo<SearchableOption[]>(() => {
+    return outletOptions.map((o) => ({
+      value: o.kodeOutlet,
+      label: `${o.kodeOutlet} — ${o.namaOutlet}`,
+      subLabel: o.kotaKab ? `Wilayah ${o.kotaKab}` : undefined,
+      keywords: `${o.namaOutlet} ${o.kodeOutlet} ${o.kotaKab || ''}`,
+    }));
+  }, [outletOptions]);
+
   function onSelectOutlet(value: string) {
     setKodeOutlet(value);
     const found = outletOptions.find((o) => o.kodeOutlet === value);
     if (found) {
       setNamaOutlet(found.namaOutlet);
       setKotaKab(found.kotaKab || '');
-    } else {
+    } else if (!value) {
       setNamaOutlet('');
       setKotaKab('');
     }
@@ -268,14 +278,23 @@ export default function HrWatchlistClient({
           <form onSubmit={handleCreate} style={formGrid}>
             <label style={labelStyle}>
               Outlet (Master Outlet)
-              <select value={kodeOutlet} onChange={(e) => onSelectOutlet(e.target.value)} style={inputStyle} required>
-                <option value="">-- Pilih Outlet --</option>
-                {outletOptions.map((o) => (
-                  <option key={o.kodeOutlet} value={o.kodeOutlet}>
-                    {o.kodeOutlet} - {o.namaOutlet}{o.kotaKab ? ` (${o.kotaKab})` : ''}
-                  </option>
-                ))}
-              </select>
+              <SearchableSelect
+                value={kodeOutlet}
+                onChange={(v) => onSelectOutlet(v)}
+                onSelectOption={(opt) => {
+                  const found = outletOptions.find((o) => o.kodeOutlet === opt?.value);
+                  if (found) {
+                    setKodeOutlet(found.kodeOutlet);
+                    setNamaOutlet(found.namaOutlet);
+                    setKotaKab(found.kotaKab || '');
+                  } else if (!opt) {
+                    // manual clear handled by onChange
+                  }
+                }}
+                options={outletSelectOptions}
+                placeholder="Cari kode / nama outlet / wilayah..."
+                required
+              />
             </label>
             <label style={labelStyle}>
               Nama Outlet

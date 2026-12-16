@@ -1,15 +1,18 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import DialogModal from '@/components/ui/DialogModal';
-import type { ProcurementItem, WarehouseEntity } from './types';
-import { Field, StatusPill, buttonGhost, buttonPrimary, formGrid, h3, inputStyle, panel, smallBtn, tableStyle, td, th } from './shared';
+import SearchableSelect, { type SearchableOption } from '@/components/ui/SearchableSelect';
+import type { ProcurementItem, StockItem, WarehouseEntity } from './types';
+import { Field, StatusPill, buttonGhost, buttonPrimary, formGrid, h3, inputStyle, panel, smallBtn, tableStyle, td, th, todayWitaIso } from './shared';
 
 type ProcForm = { noPoSupplier: string; tanggalPengajuan: string; supplier: string; kodeBarang: string; qtyOrder: string; estimasiTiba: string; catatan: string };
-const emptyForm: ProcForm = { noPoSupplier: '', tanggalPengajuan: '', supplier: '', kodeBarang: '', qtyOrder: '', estimasiTiba: '', catatan: '' };
+function makeEmptyForm(): ProcForm {
+  return { noPoSupplier: '', tanggalPengajuan: todayWitaIso(), supplier: '', kodeBarang: '', qtyOrder: '', estimasiTiba: '', catatan: '' };
+}
 
 export default function ProcurementTab({
-  entity, color, busy, rows, query, onQueryChange, onSearch, postJson, pushToast, setBusy, onReload,
+  entity, color, busy, rows, query, onQueryChange, onSearch, postJson, pushToast, setBusy, onReload, stockOptions,
 }: {
   entity: WarehouseEntity;
   color: string;
@@ -22,10 +25,20 @@ export default function ProcurementTab({
   pushToast: (tone: 'success' | 'error' | 'info' | 'warning', message: string) => void;
   setBusy: (v: boolean) => void;
   onReload: () => Promise<void>;
+  stockOptions: StockItem[];
 }) {
-  const [form, setForm] = useState<ProcForm>(emptyForm);
+  const [form, setForm] = useState<ProcForm>(makeEmptyForm());
   const [poModal, setPoModal] = useState<{ row: ProcurementItem; qtyTerealisasi: string; status: string } | null>(null);
   const apiBase = `/api/warehouse/${entity.toLowerCase()}/procurement`;
+
+  const skuOptions = useMemo<SearchableOption[]>(() => {
+    return stockOptions.map((s) => ({
+      value: s.kodeBarang,
+      label: `${s.kodeBarang} — ${s.namaBarang}`,
+      subLabel: `Stok Saat Ini: ${s.saldo} ${s.satuan || 'Pcs'} · Min: ${s.minStok}`,
+      keywords: `${s.namaBarang} ${s.kodeBarang}`,
+    }));
+  }, [stockOptions]);
 
   async function submitProc(e: React.FormEvent) {
     e.preventDefault();
@@ -33,7 +46,7 @@ export default function ProcurementTab({
     try {
       await postJson(apiBase, 'POST', { ...form, qtyOrder: Number(form.qtyOrder) });
       pushToast('success', 'Pengajuan order berhasil dibuat.');
-      setForm(emptyForm);
+      setForm(makeEmptyForm());
       await onReload();
     } catch (err: any) {
       pushToast('error', err.message || 'Terjadi kesalahan.');
@@ -78,7 +91,15 @@ export default function ProcurementTab({
           <Field label="No PO Supplier"><input style={inputStyle} value={form.noPoSupplier} onChange={(e) => setForm({ ...form, noPoSupplier: e.target.value })} required /></Field>
           <Field label="Tanggal Pengajuan"><input style={inputStyle} type="date" value={form.tanggalPengajuan} onChange={(e) => setForm({ ...form, tanggalPengajuan: e.target.value })} /></Field>
           <Field label="Supplier"><input style={inputStyle} value={form.supplier} onChange={(e) => setForm({ ...form, supplier: e.target.value })} /></Field>
-          <Field label="Kode Barang"><input style={inputStyle} value={form.kodeBarang} onChange={(e) => setForm({ ...form, kodeBarang: e.target.value })} required /></Field>
+          <Field label="Kode Barang">
+            <SearchableSelect
+              value={form.kodeBarang}
+              onChange={(v) => setForm((prev) => ({ ...prev, kodeBarang: v }))}
+              options={skuOptions}
+              placeholder="Cari kode / nama barang..."
+              required
+            />
+          </Field>
           <Field label="Qty Order"><input style={inputStyle} type="number" step="any" value={form.qtyOrder} onChange={(e) => setForm({ ...form, qtyOrder: e.target.value })} required /></Field>
           <Field label="Estimasi Tiba"><input style={inputStyle} type="date" value={form.estimasiTiba} onChange={(e) => setForm({ ...form, estimasiTiba: e.target.value })} /></Field>
           <div style={{ alignSelf: 'end' }}><button type="submit" style={buttonPrimary(color)} disabled={busy}>Simpan PO</button></div>

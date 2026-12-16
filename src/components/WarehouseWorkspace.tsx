@@ -30,6 +30,13 @@ type SummaryResponse = {
   stock?: StockItem[];
 };
 
+type OutletLookupRow = {
+  kodeOutlet: string;
+  namaOutlet: string;
+  kotaKab: string | null;
+  leadTimeHari: number | null;
+};
+
 export default function WarehouseWorkspace({ entity, user }: { entity: WarehouseEntity; user: WorkspaceUser }) {
   const router = useRouter();
   const color = entityColor(entity);
@@ -58,6 +65,8 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
 
   const [procRows, setProcRows] = useState<ProcurementItem[]>([]);
   const [procQ, setProcQ] = useState('');
+
+  const [outletOptions, setOutletOptions] = useState<OutletLookupRow[]>([]);
 
   const pushToast = useCallback((tone: ToastTone, message: string) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -155,6 +164,18 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
     }
   }, [api, entity, procQ, router, pushToast]);
 
+  const loadOutletOptions = useCallback(async () => {
+    try {
+      const res = await api('/api/master-outlet/lookup');
+      const json = await res.json();
+      if (res.status === 401) return;
+      if (!json.ok) return;
+      setOutletOptions(Array.isArray(json.rows) ? (json.rows as OutletLookupRow[]) : []);
+    } catch {
+      // non-blocking (autocomplete fallback: manual input masih bisa)
+    }
+  }, [api]);
+
   // Load active tab data
   useEffect(() => {
     if (tab === 'stok') void loadSummary();
@@ -170,6 +191,16 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
     if (tab !== 'opname') void loadOpname({ silent: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entity, month, opnamePeriode, tab]);
+
+  // Prefetch master data for autocomplete (SKU from summary/stock, outlet lookup).
+  useEffect(() => {
+    void loadOutletOptions();
+  }, [loadOutletOptions]);
+
+  useEffect(() => {
+    if (tab !== 'stok') void loadSummary({ silent: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entity, month, tab]);
 
   const refreshCurrent = useCallback(() => {
     if (tab === 'stok') void loadSummary();
@@ -236,6 +267,7 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
           query={inboundQ}
           onQueryChange={setInboundQ}
           onSearch={() => void loadInbound()}
+          stockOptions={stock}
           onSubmit={async (form) => {
             setBusy(true);
             try {
@@ -274,6 +306,8 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
           pushToast={pushToast}
           setBusy={setBusy}
           onReload={async () => { await loadOutbound({ silent: true }); await loadSummary({ silent: true }); }}
+          stockOptions={stock}
+          outletOptions={outletOptions}
         />
       )}
 
@@ -291,6 +325,7 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
           setBusy={setBusy}
           onReload={async () => { await loadOpname({ silent: true }); await loadSummary({ silent: true }); }}
           user={user}
+          stockOptions={stock}
         />
       )}
 
@@ -307,6 +342,7 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
           pushToast={pushToast}
           setBusy={setBusy}
           onReload={async () => { await loadProc({ silent: true }); }}
+          stockOptions={stock}
         />
       )}
     </main>

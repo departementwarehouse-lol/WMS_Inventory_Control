@@ -1,14 +1,15 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import DialogModal from '@/components/ui/DialogModal';
-import type { OpnameItem, WarehouseEntity, WorkspaceUser } from './types';
-import { Field, StatusPill, buttonGhost, buttonPrimary, controlLabel, formGrid, h3, inputStyle, panel, smallBtn, tableStyle, td, th, thisMonthWita } from './shared';
+import SearchableSelect, { type SearchableOption } from '@/components/ui/SearchableSelect';
+import type { OpnameItem, StockItem, WarehouseEntity, WorkspaceUser } from './types';
+import { Field, StatusPill, buttonGhost, buttonPrimary, formGrid, h3, inputStyle, panel, smallBtn, tableStyle, td, th, thisMonthWita, todayWitaIso } from './shared';
 
 type OpnameForm = { periode: string; tanggalSo: string; kodeBarang: string; stokSistem: string; stokFisik: string; alasanSelisih: string };
 
 export default function OpnameTab({
-  entity, color, busy, rows, periode, onPeriodeChange, onSearch, postJson, pushToast, setBusy, onReload, user,
+  entity, color, busy, rows, periode, onPeriodeChange, onSearch, postJson, pushToast, setBusy, onReload, user, stockOptions,
 }: {
   entity: WarehouseEntity;
   color: string;
@@ -22,10 +23,22 @@ export default function OpnameTab({
   setBusy: (v: boolean) => void;
   onReload: () => Promise<void>;
   user: WorkspaceUser;
+  stockOptions: StockItem[];
 }) {
-  const [form, setForm] = useState<OpnameForm>({ periode: periode || thisMonthWita(), tanggalSo: '', kodeBarang: '', stokSistem: '', stokFisik: '', alasanSelisih: '' });
+  const [form, setForm] = useState<OpnameForm>({ periode: periode || thisMonthWita(), tanggalSo: todayWitaIso(), kodeBarang: '', stokSistem: '', stokFisik: '', alasanSelisih: '' });
   const [opnameModal, setOpnameModal] = useState<{ row: OpnameItem; alasanSelisih: string } | null>(null);
   const apiBase = `/api/warehouse/${entity.toLowerCase()}/opname`;
+
+  const skuOptions = useMemo<SearchableOption[]>(() => {
+    return stockOptions.map((s) => ({
+      value: s.kodeBarang,
+      label: `${s.kodeBarang} — ${s.namaBarang}`,
+      subLabel: `Stok Sistem Saat Ini: ${s.saldo} ${s.satuan || 'Pcs'}`,
+      keywords: `${s.namaBarang} ${s.kodeBarang}`,
+    }));
+  }, [stockOptions]);
+
+  const selectedStock = stockOptions.find((s) => s.kodeBarang === form.kodeBarang) || null;
 
   // Keep form.periode in sync when shell periode changes (user changes filter then wants same default)
   // but don't overwrite if user is editing; simple approach: when periode prop changes, update form default only if it was equal to previous? Easier: use periode for display and set on submit.
@@ -41,7 +54,7 @@ export default function OpnameTab({
         stokFisik: Number(form.stokFisik),
       });
       pushToast('success', 'Stock opname berhasil disimpan (OPEN).');
-      setForm({ periode: periode, tanggalSo: '', kodeBarang: '', stokSistem: '', stokFisik: '', alasanSelisih: '' });
+      setForm({ periode: periode, tanggalSo: todayWitaIso(), kodeBarang: '', stokSistem: '', stokFisik: '', alasanSelisih: '' });
       await onReload();
     } catch (err: any) {
       pushToast('error', err.message || 'Terjadi kesalahan.');
@@ -82,12 +95,36 @@ export default function OpnameTab({
         <form onSubmit={submitOpname} style={formGrid}>
           <Field label="Periode (YYYY-MM)"><input style={inputStyle} value={form.periode} onChange={(e) => setForm({ ...form, periode: e.target.value })} placeholder="2026-03" required /></Field>
           <Field label="Tanggal SO"><input style={inputStyle} type="date" value={form.tanggalSo} onChange={(e) => setForm({ ...form, tanggalSo: e.target.value })} /></Field>
-          <Field label="Kode Barang"><input style={inputStyle} value={form.kodeBarang} onChange={(e) => setForm({ ...form, kodeBarang: e.target.value })} required /></Field>
-          <Field label="Stok Sistem"><input style={inputStyle} type="number" step="any" value={form.stokSistem} onChange={(e) => setForm({ ...form, stokSistem: e.target.value })} required /></Field>
+          <Field label="Kode Barang">
+            <SearchableSelect
+              value={form.kodeBarang}
+              onChange={(v) => setForm((prev) => ({ ...prev, kodeBarang: v }))}
+              onSelectOption={(opt) => {
+                const found = stockOptions.find((s) => s.kodeBarang === opt?.value);
+                setForm((prev) => ({
+                  ...prev,
+                  kodeBarang: opt?.value ?? prev.kodeBarang,
+                  stokSistem: found ? String(found.saldo) : prev.stokSistem,
+                }));
+              }}
+              options={skuOptions}
+              placeholder="Cari kode / nama barang..."
+              required
+            />
+          </Field>
+          <Field label="Stok Sistem">
+            <input style={inputStyle} type="number" step="any" value={form.stokSistem} onChange={(e) => setForm({ ...form, stokSistem: e.target.value })} required />
+          </Field>
           <Field label="Stok Fisik"><input style={inputStyle} type="number" step="any" value={form.stokFisik} onChange={(e) => setForm({ ...form, stokFisik: e.target.value })} required /></Field>
           <Field label="Alasan Selisih (opsional)"><input style={inputStyle} value={form.alasanSelisih} onChange={(e) => setForm({ ...form, alasanSelisih: e.target.value })} /></Field>
           <div style={{ alignSelf: 'end' }}><button type="submit" style={buttonPrimary(color)} disabled={busy}>Simpan Opname</button></div>
         </form>
+        {selectedStock && (
+          <p style={{ margin: '8px 0 0', fontSize: 12, color: '#475569' }}>
+            Stok sistem saat ini untuk <strong>{selectedStock.kodeBarang}</strong>: <strong>{selectedStock.saldo} {selectedStock.satuan || 'Pcs'}</strong>
+            {selectedStock.status === 'MENIPIS' ? ' (Menipis)' : selectedStock.status === 'HABIS' ? ' (Habis)' : ''}
+          </p>
+        )}
       </div>
 
       <div style={{ ...panel, marginTop: 12 }}>
