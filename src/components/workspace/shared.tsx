@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import type React from 'react';
 
@@ -23,43 +23,43 @@ export function KpiCard({ label, value, accent }: { label: string; value: number
 export function StatusPill({ status }: { status: string }) {
   const s = (status || '').toUpperCase();
   const map: Record<string, { bg: string; fg: string; bd: string }> = {
-    AMAN: { bg: '#ecfdf5', fg: '#047857', bd: '#a7f3d0' },
-    MENIPIS: { bg: '#fffbeb', fg: '#b45309', bd: '#fde68a' },
-    HABIS: { bg: '#f3f4f6', fg: '#6b7280', bd: '#d1d5db' },
-    MINUS: { bg: '#FEF2F2', fg: '#DC2626', bd: '#fecaca' },
-    DELIVERED: { bg: '#ecfdf5', fg: '#047857', bd: '#a7f3d0' },
-    COMPLETED: { bg: '#ecfdf5', fg: '#047857', bd: '#a7f3d0' },
-    APPROVED: { bg: '#ecfdf5', fg: '#047857', bd: '#a7f3d0' },
-    PASSED: { bg: '#ecfdf5', fg: '#047857', bd: '#a7f3d0' },
-    DISPATCHED: { bg: '#eff6ff', fg: '#1d4ed8', bd: '#bfdbfe' },
-    PICKED: { bg: '#fff7ed', fg: '#c2410c', bd: '#fed7aa' },
-    DRAFT: { bg: '#f3f4f6', fg: '#374151', bd: '#d1d5db' },
-    ON_PROGRESS: { bg: '#fff7ed', fg: '#c2410c', bd: '#fed7aa' },
-    PARTIAL: { bg: '#fffbeb', fg: '#b45309', bd: '#fde68a' },
-    OPEN: { bg: '#fff7ed', fg: '#c2410c', bd: '#fed7aa' },
-    CANCELLED: { bg: '#fef2f2', fg: '#b91c1c', bd: '#fecaca' },
-    REJECTED: { bg: '#fef2f2', fg: '#b91c1c', bd: '#fecaca' },
+    AMAN: { bg: '#EDF7F1', fg: '#4E8A67', bd: 'transparent' },
+    MENIPIS: { bg: '#FBF4E6', fg: '#B07A2E', bd: 'transparent' },
+    HABIS: { bg: '#F3F4F6', fg: '#7B8088', bd: 'transparent' },
+    MINUS: { bg: '#FBECEC', fg: '#D96C6C', bd: 'transparent' },
+    DELIVERED: { bg: '#EDF7F1', fg: '#4E8A67', bd: 'transparent' },
+    COMPLETED: { bg: '#EDF7F1', fg: '#4E8A67', bd: 'transparent' },
+    APPROVED: { bg: '#EDF7F1', fg: '#4E8A67', bd: 'transparent' },
+    PASSED: { bg: '#EDF7F1', fg: '#4E8A67', bd: 'transparent' },
+    DISPATCHED: { bg: '#EEF4FB', fg: '#4F78B8', bd: 'transparent' },
+    PICKED: { bg: '#FBF1EC', fg: '#C96A3A', bd: 'transparent' },
+    DRAFT: { bg: '#F3F4F6', fg: '#6B7280', bd: 'transparent' },
+    ON_PROGRESS: { bg: '#FBF1EC', fg: '#C96A3A', bd: 'transparent' },
+    PARTIAL: { bg: '#FBF4E6', fg: '#B07A2E', bd: 'transparent' },
+    OPEN: { bg: '#FBF1EC', fg: '#C96A3A', bd: 'transparent' },
+    CANCELLED: { bg: '#FBECEC', fg: '#D96C6C', bd: 'transparent' },
+    REJECTED: { bg: '#FBECEC', fg: '#D96C6C', bd: 'transparent' },
   };
-  const c = map[s] || { bg: '#f3f4f6', fg: '#374151', bd: '#d1d5db' };
+  const c = map[s] || { bg: '#F3F4F6', fg: '#6B7280', bd: 'transparent' };
   return (
-    <span style={{ display: 'inline-block', padding: '2px 8px', borderRadius: 999, fontSize: 11, fontWeight: 700, color: c.fg, background: c.bg, border: `1px solid ${c.bd}` }}>
+    <span style={{ display: 'inline-block', padding: '5px 10px', borderRadius: 999, fontSize: 11, fontWeight: 700, color: c.fg, background: c.bg, border: `1px solid ${c.bd}` }}>
       {s || '-'}
     </span>
   );
 }
 
-export const panel: React.CSSProperties = { background: '#fff', border: '1px solid #e5e7eb', borderRadius: 12, padding: 16 };
-export const h3: React.CSSProperties = { margin: '0 0 10px', fontSize: 15, color: '#111827' };
+export const panel: React.CSSProperties = { background: '#FFFFFF', border: '1px solid rgba(226,232,240,0.75)', borderRadius: 16, padding: 18, boxShadow: '0 2px 8px rgba(15, 23, 42, 0.04)' };
+export const h3: React.CSSProperties = { margin: '0 0 10px', fontSize: 15, color: '#1F2937' };
 export const kpiGrid: React.CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12 };
 export const formGrid: React.CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 };
-export const controlLabel: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: '#4b5563', fontWeight: 600 };
-export const inputStyle: React.CSSProperties = { padding: '9px 10px', borderRadius: 8, border: '1px solid #d1d5db', background: '#fff', fontSize: 13, color: '#111827', minWidth: 0, minHeight: 40 };
-export const buttonPrimary = (color: string): React.CSSProperties => ({ padding: '10px 14px', borderRadius: 8, border: `1px solid ${color}`, background: color, color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer', minHeight: 40 });
-export const buttonGhost: React.CSSProperties = { padding: '10px 14px', borderRadius: 8, border: '1px solid #d1d5db', background: '#fff', color: '#374151', fontSize: 13, fontWeight: 600, cursor: 'pointer', minHeight: 40 };
-export const smallBtn = (color: string): React.CSSProperties => ({ padding: '6px 10px', borderRadius: 7, border: `1px solid ${color}`, background: '#fff', color, fontSize: 12, fontWeight: 700, cursor: 'pointer', minHeight: 34 });
-export const tableStyle: React.CSSProperties = { width: '100%', borderCollapse: 'collapse', fontSize: 13 };
-export const th: React.CSSProperties = { textAlign: 'left', padding: '10px 8px', borderBottom: '1px solid #d1d5db', color: '#374151', fontWeight: 700, whiteSpace: 'nowrap' };
-export const td: React.CSSProperties = { padding: '9px 8px', borderBottom: '1px solid #f3f4f6', color: '#111827', verticalAlign: 'top', whiteSpace: 'nowrap' };
+export const controlLabel: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12, color: '#64748B', fontWeight: 600 };
+export const inputStyle: React.CSSProperties = { padding: '9px 14px', borderRadius: 12, border: '1px solid #D7DFE8', background: '#fff', fontSize: 13, color: '#1F2937', minWidth: 0, minHeight: 38, height: 38, outline: 'none' };
+export const buttonPrimary = (color: string): React.CSSProperties => ({ padding: '9px 14px', borderRadius: 10, border: `1px solid ${color}`, background: color, color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer', minHeight: 38 });
+export const buttonGhost: React.CSSProperties = { padding: '9px 14px', borderRadius: 10, border: '1px solid #D7DFE8', background: '#fff', color: '#475569', fontSize: 13, fontWeight: 600, cursor: 'pointer', minHeight: 38 };
+export const smallBtn = (color: string): React.CSSProperties => ({ padding: '6px 10px', borderRadius: 8, border: `1px solid ${color}`, background: '#fff', color, fontSize: 12, fontWeight: 700, cursor: 'pointer', minHeight: 32 });
+export const tableStyle: React.CSSProperties = { width: '100%', borderCollapse: 'separate', borderSpacing: '0 6px', fontSize: 13 };
+export const th: React.CSSProperties = { textAlign: 'left', padding: '8px 14px', borderBottom: 'none', color: '#64748B', fontWeight: 700, whiteSpace: 'nowrap', fontSize: 11, letterSpacing: '0.05em', textTransform: 'uppercase' as const, background: 'transparent' };
+export const td: React.CSSProperties = { padding: '14px 14px', borderBottom: 'none', background: '#FFFFFF', color: '#334155', verticalAlign: 'middle', whiteSpace: 'nowrap', boxShadow: '0 1px 3px rgba(15,23,42,0.03)' };
 
 export function entityColor(entity: 'EPIC' | 'GEA') {
   return entity === 'EPIC' ? '#EA580C' : '#1D4ED8';

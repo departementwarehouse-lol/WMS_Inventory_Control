@@ -17,7 +17,7 @@ function sanitizeNext(value: string | null): string | null {
   const v = value.trim();
   if (!v.startsWith('/')) return null;
   if (v.startsWith('//')) return null;
-  const allowed = new Set(['/', '/overview', '/epic', '/gea', '/hr-watchlist']);
+  const allowed = new Set(['/', '/overview', '/epic', '/gea', '/hr-watchlist', '/users']);
   const pathOnly = v.split('?')[0];
   return allowed.has(pathOnly) ? v : null;
 }
@@ -46,7 +46,7 @@ function targetEntityToPath(target: LoginTargetEntity): string {
 function targetEntityColor(target: LoginTargetEntity | null): string {
   if (target === 'EPIC') return EPIC_COLOR;
   if (target === 'GEA') return GEA_COLOR;
-  return '#374151';
+  return '#475569';
 }
 
 function scopeDefaultPath(scopeRaw: string | undefined): string {
@@ -62,7 +62,7 @@ function isAllowedNext(next: string, scopeRaw: string | undefined): boolean {
   if (pathOnly === '/epic') return scope === 'ALL' || scope === 'EPIC';
   if (pathOnly === '/gea') return scope === 'ALL' || scope === 'GEA';
   if (pathOnly === '/overview') return scope === 'ALL';
-  return pathOnly === '/' || pathOnly === '/hr-watchlist';
+  return pathOnly === '/' || pathOnly === '/hr-watchlist' || pathOnly === '/users';
 }
 
 function resolvePostLoginPath(next: string | null, scopeRaw: string | undefined, target: LoginTargetEntity | null): { path: string; notice: string | null } {
@@ -179,14 +179,16 @@ function LoginPageInner() {
     }
   }
 
+  const themeClass = selectedTarget === 'EPIC' ? 'wms-theme-epic' : selectedTarget === 'GEA' ? 'wms-theme-gea' : '';
   return (
-    <main style={pageStyle}>
+    <main style={pageStyle} className={themeClass}>
       <div style={cardStyle}>
-        <div style={{ height: 4, background: accent, borderRadius: '14px 14px 0 0', margin: '-28px -28px 24px' }} />
+        <div style={{ height: 4, background: `linear-gradient(90deg, ${accent}, ${accent}99)`, margin: '-30px -30px 24px' }} />
+
         <div style={pillRowStyle}>
-          <button type="button" onClick={() => chooseTarget('EPIC')} style={pillStyle(selectedTarget === 'EPIC', EPIC_COLOR)}>CV. EPIC</button>
-          <button type="button" onClick={() => chooseTarget('GEA')} style={pillStyle(selectedTarget === 'GEA', GEA_COLOR)}>PT. GEA</button>
-          <button type="button" onClick={() => chooseTarget('OVERVIEW')} style={pillStyle(selectedTarget === 'OVERVIEW', '#374151')}>Overview</button>
+          <Pill active={selectedTarget === 'EPIC'} color={EPIC_COLOR} label="CV. EPIC" onClick={() => chooseTarget('EPIC')} />
+          <Pill active={selectedTarget === 'GEA'} color={GEA_COLOR} label="PT. GEA" onClick={() => chooseTarget('GEA')} />
+          <Pill active={selectedTarget === 'OVERVIEW'} color="#475569" label="Overview" onClick={() => chooseTarget('OVERVIEW')} />
         </div>
 
         <div style={logoWrapStyle}>
@@ -198,14 +200,14 @@ function LoginPageInner() {
         <p style={companyStyle}>{companyName}</p>
 
         {checking ? (
-          <p style={{ fontSize: 14, color: '#64748B', textAlign: 'center', margin: '22px 0 0' }}>Memeriksa sesi...</p>
+          <p style={{ fontSize: 14, color: '#64748B', textAlign: 'center', margin: '24px 0 0' }}>Memeriksa sesi...</p>
         ) : (
-          <form onSubmit={onSubmit} style={{ marginTop: 22 }}>
+          <form onSubmit={onSubmit} style={{ marginTop: 24 }}>
             <label style={labelStyle} htmlFor="username">Username</label>
-            <input id="username" name="username" type="text" autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} style={inputStyle} placeholder="Masukkan username" required />
+            <input id="username" name="username" type="text" autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} style={inputStyle} className="wms-soft-input" placeholder="Masukkan username" required />
 
             <label style={{ ...labelStyle, marginTop: 14 }} htmlFor="password">Password</label>
-            <input id="password" name="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} style={inputStyle} placeholder="Masukkan password" required />
+            <input id="password" name="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} style={inputStyle} className="wms-soft-input" placeholder="Masukkan password" required />
 
             {notice && <div role="status" style={noticeBoxStyle}>{notice}</div>}
             {error && <div role="alert" style={errorBoxStyle}>{error}</div>}
@@ -222,6 +224,29 @@ function LoginPageInner() {
   );
 }
 
+function Pill({ active, color, label, onClick }: { active: boolean; color: string; label: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      style={{
+        padding: '9px 16px',
+        borderRadius: 999,
+        border: 'none',
+        background: active ? '#FFFFFF' : 'transparent',
+        color: active ? color : '#6B7280',
+        fontSize: 12,
+        fontWeight: 700,
+        cursor: 'pointer',
+        boxShadow: active ? `0 1px 4px rgba(15,23,42,0.08), inset 0 0 0 1px ${color}33` : 'none',
+        transition: 'all .15s ease',
+      }}
+    >
+      {label}
+    </button>
+  );
+}
+
 export default function LoginPage() {
   return (
     <Suspense fallback={<main style={pageStyle}><p style={{ color: '#64748B' }}>Memuat...</p></main>}>
@@ -230,18 +255,17 @@ export default function LoginPage() {
   );
 }
 
-const pageStyle: React.CSSProperties = { minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '24px', background: '#F1F5F9', fontFamily: 'system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif' };
-const cardStyle: React.CSSProperties = { width: '100%', maxWidth: 440, background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: 14, padding: '28px 28px 24px', boxShadow: '0 1px 2px rgba(15,23,42,0.04)', overflow: 'hidden' };
-const logoWrapStyle: React.CSSProperties = { width: 68, height: 68, margin: '0 auto 16px', borderRadius: 16, background: '#F8FAFC', border: '1px solid #E2E8F0', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 10 };
+const pageStyle: React.CSSProperties = { minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '28px 20px', background: '#F4F6F9', fontFamily: 'system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif' };
+const cardStyle: React.CSSProperties = { width: '100%', maxWidth: 460, background: '#FFFFFF', border: '1px solid rgba(226,232,240,0.75)', borderRadius: 20, padding: '30px 30px 26px', boxShadow: '0 8px 28px rgba(15, 23, 42, 0.06)', overflow: 'hidden' };
+const logoWrapStyle: React.CSSProperties = { width: 72, height: 72, margin: '0 auto 18px', borderRadius: 18, background: '#F8FAFC', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 12, boxShadow: '0 1px 2px rgba(15,23,42,0.03)' };
 const logoStyle: React.CSSProperties = { width: '100%', height: '100%', objectFit: 'contain', display: 'block' };
 const eyebrowStyle: React.CSSProperties = { margin: 0, fontSize: 11, fontWeight: 800, letterSpacing: 1.1, color: '#94A3B8', textAlign: 'center' };
-const titleStyle: React.CSSProperties = { margin: '8px 0 0', fontSize: 28, lineHeight: 1.2, color: '#0F172A', fontWeight: 800, textAlign: 'center', letterSpacing: -0.2 };
-const companyStyle: React.CSSProperties = { margin: '10px 0 0', fontSize: 11, lineHeight: 1.7, color: '#64748B', textAlign: 'center', letterSpacing: 0.8, fontWeight: 700, textTransform: 'uppercase', minHeight: 18 };
-const pillRowStyle: React.CSSProperties = { marginBottom: 22, display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' };
-function pillStyle(active: boolean, color: string): React.CSSProperties { return { padding: '8px 14px', borderRadius: 999, border: `1px solid ${active ? color : '#CBD5E1'}`, background: active ? '#FFFFFF' : '#F8FAFC', color: active ? color : '#64748B', fontSize: 12, fontWeight: 700, cursor: 'pointer', boxShadow: active ? `inset 0 0 0 1px ${color}` : 'none' }; }
-const labelStyle: React.CSSProperties = { display: 'block', marginBottom: 6, fontSize: 13, fontWeight: 600, color: '#334155' };
-const inputStyle: React.CSSProperties = { width: '100%', padding: '12px 13px', borderRadius: 10, border: '1px solid #CBD5E1', fontSize: 14, outline: 'none', boxSizing: 'border-box', background: '#FFFFFF', color: '#0F172A' };
-const noticeBoxStyle: React.CSSProperties = { marginTop: 14, padding: '10px 12px', borderRadius: 10, background: '#FFFBEB', color: '#92400E', border: '1px solid #FDE68A', fontSize: 13, lineHeight: 1.5 };
-const errorBoxStyle: React.CSSProperties = { marginTop: 14, padding: '10px 12px', borderRadius: 10, background: '#FEF2F2', color: '#B91C1C', border: '1px solid #FECACA', fontSize: 13, lineHeight: 1.5 };
-function submitStyle(color: string, loading: boolean): React.CSSProperties { return { marginTop: 20, width: '100%', padding: '13px 16px', borderRadius: 10, border: `1px solid ${loading ? '#94A3B8' : color}`, background: loading ? '#94A3B8' : color, color: '#FFFFFF', fontSize: 14, fontWeight: 700, cursor: loading ? 'not-allowed' : 'pointer' }; }
-const backLinkStyle: React.CSSProperties = { display: 'block', marginTop: 18, textAlign: 'center', fontSize: 12, color: '#64748B', textDecoration: 'none', fontWeight: 600 };
+const titleStyle: React.CSSProperties = { margin: '8px 0 0', fontSize: 30, lineHeight: 1.2, color: '#2F343A', fontWeight: 800, textAlign: 'center', letterSpacing: -0.4 };
+const companyStyle: React.CSSProperties = { margin: '10px 0 0', fontSize: 11, lineHeight: 1.75, color: '#7B8794', textAlign: 'center', letterSpacing: 0.8, fontWeight: 700, textTransform: 'uppercase', minHeight: 18 };
+const pillRowStyle: React.CSSProperties = { marginBottom: 24, display: 'inline-flex', gap: 4, justifyContent: 'center', flexWrap: 'wrap', padding: 4, background: '#F4F6F9', borderRadius: 999, marginLeft: 'auto', marginRight: 'auto', width: 'fit-content' };
+const labelStyle: React.CSSProperties = { display: 'block', marginBottom: 6, fontSize: 13, fontWeight: 600, color: '#475569' };
+const inputStyle: React.CSSProperties = { width: '100%', minHeight: 42, padding: '10px 14px', borderRadius: 12, border: '1px solid #D7DFE8', fontSize: 14, outline: 'none', boxSizing: 'border-box', background: '#FFFFFF', color: '#1F2937' };
+const noticeBoxStyle: React.CSSProperties = { marginTop: 14, padding: '11px 13px', borderRadius: 12, background: '#FFF9EE', color: '#92400E', fontSize: 13, lineHeight: 1.6 };
+const errorBoxStyle: React.CSSProperties = { marginTop: 14, padding: '11px 13px', borderRadius: 12, background: '#FEF5F5', color: '#B91C1C', fontSize: 13, lineHeight: 1.6 };
+function submitStyle(color: string, loading: boolean): React.CSSProperties { return { marginTop: 20, width: '100%', minHeight: 44, padding: '12px 16px', borderRadius: 12, border: 'none', background: loading ? '#94A3B8' : color, color: '#FFFFFF', fontSize: 14, fontWeight: 700, cursor: loading ? 'not-allowed' : 'pointer', boxShadow: loading ? 'none' : '0 6px 16px rgba(15,23,42,0.08)' }; }
+const backLinkStyle: React.CSSProperties = { display: 'block', marginTop: 20, textAlign: 'center', fontSize: 12, color: '#64748B', textDecoration: 'none', fontWeight: 600 };

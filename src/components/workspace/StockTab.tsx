@@ -375,17 +375,14 @@ export default function StockTab({
                 <tr><td style={td} colSpan={8}><span style={{ color: '#6b7280' }}>Tidak ada data stok.</span></td></tr>
               ) : (
                 pagedStock.map((r) => (
-                  <tr key={r.kodeBarang} onClick={() => void openLedger(r)} style={{ cursor: 'pointer' }} onMouseEnter={(e) => { (e.currentTarget as HTMLTableRowElement).style.background = '#f8fafc'; }} onMouseLeave={(e) => { (e.currentTarget as HTMLTableRowElement).style.background = ''; }}>
+                  <tr key={r.kodeBarang} onClick={() => void openLedger(r)} style={{ cursor: 'pointer' }} >
                     <td style={{ ...td, fontWeight: 600, color: '#0f172a' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         <span>{r.kodeBarang}</span>
                         {!r.aktif && <span style={{ fontSize: 10, padding: '2px 6px', borderRadius: 999, background: '#f1f5f9', color: '#64748b', border: '1px solid #e2e8f0' }}>Nonaktif</span>}
                       </div>
                     </td>
-                    <td style={td}>
-                      <div style={{ color: '#111827' }}>{r.namaBarang}</div>
-                      <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 2 }}>{r.satuan || 'PCS'}{r.kategori ? ` · ${r.kategori}` : ''}</div>
-                    </td>
+                    <td style={{ ...td, color: '#1F2937', fontWeight: 500 }}>{r.namaBarang}</td>
                     <td style={numTd}>{fmtNum(r.stokAwal)}</td>
                     <td style={{ ...numTd, color: '#047857' }}>{fmtNum(r.stokMasuk)}</td>
                     <td style={{ ...numTd, color: '#b45309' }}>{fmtNum(r.stokKeluar)}</td>

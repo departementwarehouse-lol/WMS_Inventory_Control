@@ -146,8 +146,9 @@ export default function AppShell({
     return <a href={href} className={className} style={style} title={label} onClick={() => setMobileOpen(false)}>{content}</a>;
   };
 
+  const theme = activeModule === 'epic' ? 'epic' : activeModule === 'gea' ? 'gea' : undefined;
   return (
-    <div className="wms-shell">
+    <div className="wms-shell" data-entity-theme={theme}>
       <div className={`wms-shell-overlay ${mobileOpen ? 'is-mobile-open' : ''}`} onClick={() => setMobileOpen(false)} />
 
       <aside className={`wms-shell-sidebar ${collapsed ? 'is-collapsed' : ''} ${mobileOpen ? 'is-mobile-open' : ''}`}>
@@ -187,7 +188,7 @@ export default function AppShell({
                       className={`wms-side-link ${active ? 'is-active' : ''}`}
                       onClick={() => { workspaceNav.onTabChange(t.key); setMobileOpen(false); }}
                       title={t.label}
-                      style={active ? { color: brandColor, background: brandSoft, borderColor: `${brandColor}22` } : undefined}
+                      style={active ? { color: brandColor, background: brandSoft, borderColor: 'transparent' } : undefined}
                     >
                       <span className="wms-side-link-icon" style={{ color: active ? brandColor : undefined }}><Icon name={t.icon} /></span>
                       {!collapsed && <span style={{ flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t.label}</span>}
