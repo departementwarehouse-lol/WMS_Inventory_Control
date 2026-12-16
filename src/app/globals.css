@@ -115,11 +115,13 @@ button:disabled { cursor: not-allowed; opacity: 0.72; }
   font-size: 11px; font-weight: 700; border: 1px solid var(--border); background: #F8FAFC; color: var(--text-muted); white-space: nowrap;
 }
 
-.wms-modal-backdrop { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.42); display: flex; align-items: center; justify-content: center; padding: 20px; z-index: 1000; }
-.wms-modal-card { width: 100%; max-width: 520px; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow-md); padding: 20px; }
+.wms-modal-backdrop { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.42); display: flex; align-items: flex-start; justify-content: center; padding: 20px 16px; overflow-y: auto; z-index: 1000; }
+.wms-modal-card { width: 100%; max-width: 520px; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow-md); padding: 20px; margin: auto 0; display: flex; flex-direction: column; max-height: 85vh; overflow: hidden; }
+.wms-modal-header { flex-shrink: 0; padding-bottom: 14px; border-bottom: 1px solid #eef2f7; }
+.wms-modal-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-top: 16px; padding-bottom: 4px; }
 .wms-modal-title { margin: 0; font-size: 20px; line-height: 1.25; color: var(--text-main); }
 .wms-modal-desc { margin: 8px 0 0; font-size: 14px; color: var(--text-muted); line-height: 1.6; }
-.wms-modal-actions { margin-top: 18px; display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
+.wms-modal-actions { margin-top: 14px; padding-top: 14px; border-top: 1px solid #eef2f7; display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; flex-shrink: 0; }
 .wms-field-label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; color: #334155; }
 .wms-field-hint { font-size: 12px; color: var(--text-soft); font-weight: 400; }
 .wms-inline-error { margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: var(--danger-soft); border: 1px solid #FECACA; color: #B91C1C; font-size: 13px; }

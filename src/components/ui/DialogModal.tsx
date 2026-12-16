@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import { useEffect, useId, useRef } from 'react';
 
@@ -65,24 +65,28 @@ export default function DialogModal({
       }}
     >
       <div className="wms-modal-card" ref={cardRef} style={maxWidth ? { maxWidth } : undefined}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'flex-start' }}>
-          <div>
-            <h2 id={titleId} className="wms-modal-title">{title}</h2>
-            {description ? <p className="wms-modal-desc">{description}</p> : null}
+        <div className="wms-modal-header">
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'flex-start' }}>
+            <div style={{ minWidth: 0 }}>
+              <h2 id={titleId} className="wms-modal-title">{title}</h2>
+              {description ? <p className="wms-modal-desc">{description}</p> : null}
+            </div>
+            <button
+              type="button"
+              data-modal-close
+              onClick={onClose}
+              disabled={busy}
+              aria-label="Tutup"
+              style={{ border: '1px solid #e2e8f0', background: '#fff', color: '#475569', borderRadius: 8, width: 36, height: 36, fontSize: 18, lineHeight: 1, flexShrink: 0 }}
+            >
+              ×
+            </button>
           </div>
-          <button
-            type="button"
-            data-modal-close
-            onClick={onClose}
-            disabled={busy}
-            aria-label="Tutup"
-            style={{ border: '1px solid #e2e8f0', background: '#fff', color: '#475569', borderRadius: 8, width: 36, height: 36, fontSize: 18, lineHeight: 1 }}
-          >
-            ×
-          </button>
         </div>
 
-        {children ? <div style={{ marginTop: 16 }}>{children}</div> : null}
+        <div className="wms-modal-body">
+          {children ? children : <div style={{ minHeight: 8 }} />}
+        </div>
 
         <div className="wms-modal-actions">
           <button type="button" className="wms-btn" onClick={onClose} disabled={busy}>

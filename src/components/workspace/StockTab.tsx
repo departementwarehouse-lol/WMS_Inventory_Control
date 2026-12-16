@@ -420,7 +420,7 @@ export default function StockTab({
         title="Kartu Stok"
         description={skuInfo ? `${skuInfo.kodeBarang} — ${skuInfo.namaBarang}` : 'Detail mutasi stok SKU'}
         cancelLabel="Tutup"
-        maxWidth={980}
+        maxWidth={880}
         onClose={() => setLedgerOpen(false)}
       >
         {skuInfo && (
