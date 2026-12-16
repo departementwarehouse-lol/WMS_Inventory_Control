@@ -1,4 +1,4 @@
-export type WarehouseEntity = 'EPIC' | 'GEA';
+﻿export type WarehouseEntity = 'EPIC' | 'GEA';
 
 export type WorkspaceUser = {
   id: number;
@@ -13,15 +13,21 @@ export type WorkspaceTabKey = 'stok' | 'inbound' | 'outbound' | 'opname' | 'proc
 export type StockItem = {
   kodeBarang: string;
   namaBarang: string;
+  kategori?: string | null;
   satuan: string;
-  saldo: number;
+  stokAwal: number;
+  stokMasuk: number;
+  stokKeluar: number;
+  sisa: number;
+  saldo: number; // alias sisa (kompatibilitas)
   minStok: number;
-  status: 'AMAN' | 'MENIPIS' | 'HABIS';
+  status: 'AMAN' | 'MENIPIS' | 'HABIS' | 'MINUS';
   aktif: boolean;
 };
 
 export type WorkspaceSummary = {
   totalSkuAktif: number;
+  jumlahMinus?: number;
   jumlahMenipis: number;
   jumlahHabis: number;
   totalDoBulanBerjalan: number;

@@ -1,9 +1,9 @@
-import { and, gte, lte, ne, sql } from 'drizzle-orm';
+﻿import { and, eq, gte, lt, lte, ne, sql } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 
-import { inboundLog, masterBarang, outboundLog, stockOpname } from '@/db/schema/warehouse';
+import { inboundLog, masterBarang, outboundLog } from '@/db/schema/warehouse';
 import { WITA_TIME_ZONE } from '@/lib/normalize';
-import { getStockStatus, monthRange } from '@/lib/warehouse';
+import { getStockStatus, monthRange, normalizeDateRange } from '@/lib/warehouse';
 import { requireWarehouseContext } from '@/lib/warehouse-api';
 
 function getWitaYearMonth(now = new Date()): string {
@@ -17,6 +17,16 @@ function getWitaYearMonth(now = new Date()): string {
   return `${y}-${m}`;
 }
 
+function toNum(v: unknown): number {
+  const n = typeof v === 'number' ? v : Number(v);
+  return Number.isFinite(n) ? n : 0;
+}
+
+// Inbound diterima/lolos QC (case-insensitive), kompatibel data lama.
+const INBOUND_ACCEPTED_SQL = sql`upper(trim(replace(${inboundLog.statusQc}, '_', ' '))) in ('PASSED', 'RECEIVED', 'PUTAWAY COMPLETED')`;
+// Outbound yang benar-benar keluar gudang (stok berkurang mulai PICKED).
+const OUTBOUND_DEDUCTED_SQL = sql`upper(trim(${outboundLog.status})) in ('PICKED', 'DISPATCHED', 'DELIVERED')`;
+
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ entity: string }> }
@@ -28,12 +38,25 @@ export async function GET(
     const { db, entity } = ctx;
 
     const url = new URL(request.url);
-    const month = /^\d{4}-\d{2}$/.test(url.searchParams.get('month') || '')
-      ? (url.searchParams.get('month') as string)
-      : getWitaYearMonth();
-    const { start, end } = monthRange(month);
+    const fallbackMonth = getWitaYearMonth();
+    const range = normalizeDateRange(
+      {
+        month: url.searchParams.get('month'),
+        from: url.searchParams.get('from'),
+        to: url.searchParams.get('to'),
+      },
+      fallbackMonth
+    );
+    if (!range) {
+      return NextResponse.json(
+        { ok: false, error: 'Parameter tanggal tidak valid. Gunakan month=YYYY-MM dan/atau from/to=YYYY-MM-DD (from <= to).' },
+        { status: 400 }
+      );
+    }
+    const { month, from, to } = range;
+    const { start: monthStart, end: monthEnd } = monthRange(month);
 
-    const [barangRows, inboundAgg, outboundAgg, opnameAgg, inboundMonthRows, outboundMonthRows] = await Promise.all([
+    const [barangRows, inboundBefore, inboundInRange, outboundBefore, outboundInRange, inboundMonthRows, outboundMonthRows] = await Promise.all([
       db
         .select({
           kodeBarang: masterBarang.kodeBarang,
@@ -51,6 +74,15 @@ export async function GET(
           total: sql<string>`coalesce(sum(${inboundLog.qtyLolosQc}), 0)`,
         })
         .from(inboundLog)
+        .where(and(INBOUND_ACCEPTED_SQL, lt(inboundLog.tanggal, from)))
+        .groupBy(inboundLog.kodeBarang),
+      db
+        .select({
+          kodeBarang: inboundLog.kodeBarang,
+          total: sql<string>`coalesce(sum(${inboundLog.qtyLolosQc}), 0)`,
+        })
+        .from(inboundLog)
+        .where(and(INBOUND_ACCEPTED_SQL, gte(inboundLog.tanggal, from), lte(inboundLog.tanggal, to)))
         .groupBy(inboundLog.kodeBarang),
       db
         .select({
@@ -58,72 +90,74 @@ export async function GET(
           total: sql<string>`coalesce(sum(${outboundLog.qty}), 0)`,
         })
         .from(outboundLog)
-        .where(ne(outboundLog.status, 'CANCELLED'))
+        .where(and(OUTBOUND_DEDUCTED_SQL, lt(outboundLog.tanggalOrder, from)))
         .groupBy(outboundLog.kodeBarang),
       db
         .select({
-          kodeBarang: stockOpname.kodeBarang,
-          total: sql<string>`coalesce(sum(${stockOpname.selisih}), 0)`,
+          kodeBarang: outboundLog.kodeBarang,
+          total: sql<string>`coalesce(sum(${outboundLog.qty}), 0)`,
         })
-        .from(stockOpname)
-        .where(sql`${stockOpname.statusRekonsiliasi} = 'APPROVED'`)
-        .groupBy(stockOpname.kodeBarang),
+        .from(outboundLog)
+        .where(and(OUTBOUND_DEDUCTED_SQL, gte(outboundLog.tanggalOrder, from), lte(outboundLog.tanggalOrder, to)))
+        .groupBy(outboundLog.kodeBarang),
+      // KPI bulan berjalan (berdasarkan month terpilih)
       db
         .select({ id: inboundLog.id })
         .from(inboundLog)
-        .where(and(gte(inboundLog.tanggal, start), lte(inboundLog.tanggal, end))),
+        .where(and(INBOUND_ACCEPTED_SQL, gte(inboundLog.tanggal, monthStart), lte(inboundLog.tanggal, monthEnd))),
       db
         .select({ noDo: outboundLog.noDo })
         .from(outboundLog)
-        .where(and(gte(outboundLog.tanggalOrder, start), lte(outboundLog.tanggalOrder, end), ne(outboundLog.status, 'CANCELLED'))),
+        .where(and(OUTBOUND_DEDUCTED_SQL, gte(outboundLog.tanggalOrder, monthStart), lte(outboundLog.tanggalOrder, monthEnd))),
     ]);
 
-    const inboundMap = new Map(inboundAgg.map((r) => [r.kodeBarang, Number(r.total) || 0]));
-    const outboundMap = new Map(outboundAgg.map((r) => [r.kodeBarang, Number(r.total) || 0]));
-    const opnameMap = new Map(opnameAgg.map((r) => [r.kodeBarang, Number(r.total) || 0]));
+    const inBeforeMap = new Map(inboundBefore.map((r) => [r.kodeBarang, toNum(r.total)]));
+    const inRangeMap = new Map(inboundInRange.map((r) => [r.kodeBarang, toNum(r.total)]));
+    const outBeforeMap = new Map(outboundBefore.map((r) => [r.kodeBarang, toNum(r.total)]));
+    const outRangeMap = new Map(outboundInRange.map((r) => [r.kodeBarang, toNum(r.total)]));
 
     const stock = barangRows.map((row) => {
-      const stokAwal = Number(row.stokAwal) || 0;
-      const minStok = Number(row.minStok) || 0;
-      const totalInbound = inboundMap.get(row.kodeBarang) || 0;
-      const totalOutbound = outboundMap.get(row.kodeBarang) || 0;
-      const penyesuaian = opnameMap.get(row.kodeBarang) || 0;
-      const saldo = stokAwal + totalInbound - totalOutbound + penyesuaian;
-      const status = getStockStatus(saldo, minStok);
+      const masterStokAwal = toNum(row.stokAwal);
+      const minStok = toNum(row.minStok);
+      const inBefore = inBeforeMap.get(row.kodeBarang) || 0;
+      const outBefore = outBeforeMap.get(row.kodeBarang) || 0;
+      const stokMasuk = inRangeMap.get(row.kodeBarang) || 0;
+      const stokKeluar = outRangeMap.get(row.kodeBarang) || 0;
+      // Stok awal periode = saldo kumulatif sebelum `from` (tanpa adjustment SO di jalur mutasi utama).
+      const stokAwal = masterStokAwal + inBefore - outBefore;
+      const sisa = stokAwal + stokMasuk - stokKeluar;
+      const status = getStockStatus(sisa, minStok);
       return {
         kodeBarang: row.kodeBarang,
         namaBarang: row.namaBarang,
         kategori: row.kategori,
         satuan: row.satuan,
         stokAwal,
+        stokMasuk,
+        stokKeluar,
+        sisa,
+        saldo: sisa, // alias kompatibilitas
         minStok,
-        totalInboundLolosQc: totalInbound,
-        totalOutboundNonCancelled: totalOutbound,
-        penyesuaianOpnameApproved: penyesuaian,
-        saldo,
         status,
         aktif: row.aktif,
       };
     });
 
     const activeStock = stock.filter((s) => s.aktif);
-    const totalSkuAktif = activeStock.length;
-    const jumlahMenipis = activeStock.filter((s) => s.status === 'MENIPIS').length;
-    const jumlahHabis = activeStock.filter((s) => s.status === 'HABIS').length;
-    const totalInboundBulanBerjalan = inboundMonthRows.length;
-    const totalDoBulanBerjalan = new Set(outboundMonthRows.map((r) => r.noDo)).size;
+    const summary = {
+      totalSkuAktif: activeStock.length,
+      jumlahMinus: activeStock.filter((s) => s.status === 'MINUS').length,
+      jumlahMenipis: activeStock.filter((s) => s.status === 'MENIPIS').length,
+      jumlahHabis: activeStock.filter((s) => s.status === 'HABIS').length,
+      totalDoBulanBerjalan: new Set(outboundMonthRows.map((r) => r.noDo)).size,
+      totalInboundBulanBerjalan: inboundMonthRows.length,
+    };
 
     return NextResponse.json({
       ok: true,
       entity,
-      period: { month },
-      summary: {
-        totalSkuAktif,
-        jumlahMenipis,
-        jumlahHabis,
-        totalDoBulanBerjalan,
-        totalInboundBulanBerjalan,
-      },
+      period: { month, from, to },
+      summary,
       stock,
     });
   } catch (error) {

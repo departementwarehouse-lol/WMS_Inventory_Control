@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, ilike, lte, ne, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, ilike, inArray, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 
 import { dbMaster } from '@/db';
@@ -27,11 +27,14 @@ function normalizeStatus(value: unknown): OutboundStatus | null {
   return (allowed as string[]).includes(s) ? (s as OutboundStatus) : null;
 }
 
+const INBOUND_ACCEPTED_SQL = sql`upper(trim(replace(${inboundLog.statusQc}, '_', ' '))) in ('PASSED', 'RECEIVED', 'PUTAWAY COMPLETED')`;
+const OUTBOUND_DEDUCTED_SQL = sql`upper(trim(${outboundLog.status})) in ('PICKED', 'DISPATCHED', 'DELIVERED')`;
+
 async function getCurrentSaldo(db: any, kodeBarang: string): Promise<number> {
   const [barangRows, inboundAgg, outboundAgg, opnameAgg] = await Promise.all([
     db.select({ stokAwal: masterBarang.stokAwal }).from(masterBarang).where(eq(masterBarang.kodeBarang, kodeBarang)).limit(1),
-    db.select({ total: sql<string>`coalesce(sum(${inboundLog.qtyLolosQc}), 0)` }).from(inboundLog).where(eq(inboundLog.kodeBarang, kodeBarang)),
-    db.select({ total: sql<string>`coalesce(sum(${outboundLog.qty}), 0)` }).from(outboundLog).where(and(eq(outboundLog.kodeBarang, kodeBarang), ne(outboundLog.status, 'CANCELLED'))),
+    db.select({ total: sql<string>`coalesce(sum(${inboundLog.qtyLolosQc}), 0)` }).from(inboundLog).where(and(eq(inboundLog.kodeBarang, kodeBarang), INBOUND_ACCEPTED_SQL)),
+    db.select({ total: sql<string>`coalesce(sum(${outboundLog.qty}), 0)` }).from(outboundLog).where(and(eq(outboundLog.kodeBarang, kodeBarang), OUTBOUND_DEDUCTED_SQL)),
     db.select({ total: sql<string>`coalesce(sum(${stockOpname.selisih}), 0)` }).from(stockOpname).where(and(eq(stockOpname.kodeBarang, kodeBarang), sql`${stockOpname.statusRekonsiliasi} = 'APPROVED'`)),
   ]);
   const stokAwal = toNum(barangRows[0]?.stokAwal);
@@ -234,6 +237,20 @@ export async function PATCH(
     const currentStatus = normalizeStatus(rows[0].status) || 'DRAFT';
     if (!canTransitionOutboundStatus(currentStatus, nextStatus)) {
       return jsonError(`Transisi status tidak diizinkan: ${currentStatus} -> ${nextStatus}.`, 409);
+    }
+
+    // Saat DO mulai dipick (keluar gudang), pastikan stok cukup. DRAFT tidak memotong stok.
+    if (nextStatus === 'PICKED' && currentStatus === 'DRAFT') {
+      const qtyBySku = new Map<string, number>();
+      for (const row of rows) {
+        qtyBySku.set(row.kodeBarang, (qtyBySku.get(row.kodeBarang) || 0) + toNum(row.qty));
+      }
+      for (const [kodeBarang, qtyNeeded] of qtyBySku.entries()) {
+        const saldo = await getCurrentSaldo(db, kodeBarang);
+        if (qtyNeeded > saldo) {
+          return jsonError(`Stok tidak cukup untuk ${kodeBarang} saat PICKED. Saldo: ${saldo}, diminta: ${qtyNeeded}.`, 409);
+        }
+      }
     }
 
     const today = getTodayWitaIso();

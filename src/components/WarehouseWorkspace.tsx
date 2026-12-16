@@ -9,7 +9,7 @@ import InboundTab from '@/components/workspace/InboundTab';
 import OutboundTab from '@/components/workspace/OutboundTab';
 import OpnameTab from '@/components/workspace/OpnameTab';
 import ProcurementTab from '@/components/workspace/ProcurementTab';
-import { entityColor, entityLabel, thisMonthWita } from '@/components/workspace/shared';
+import { entityColor, entityLabel, monthRange, thisMonthWita } from '@/components/workspace/shared';
 import type {
   InboundItem,
   OpnameItem,
@@ -32,6 +32,8 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
 
   const [tab, setTab] = useState<WorkspaceTabKey>('stok');
   const [month, setMonth] = useState(thisMonthWita());
+  const [fromDate, setFromDate] = useState(() => monthRange(thisMonthWita()).start);
+  const [toDate, setToDate] = useState(() => monthRange(thisMonthWita()).end);
   const [busy, setBusy] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
@@ -63,10 +65,13 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
     return json;
   }, [api, router]);
 
-  const loadSummary = useCallback(async (opts?: { silent?: boolean }) => {
+  const loadSummary = useCallback(async (opts?: { silent?: boolean; from?: string; to?: string }) => {
     if (!opts?.silent) setBusy(true);
     try {
-      const res = await api(`/api/warehouse/${entity.toLowerCase()}/summary?month=${encodeURIComponent(month)}`);
+      const f = opts?.from ?? fromDate;
+      const t = opts?.to ?? toDate;
+      const qs = new URLSearchParams({ month, from: f, to: t });
+      const res = await api(`/api/warehouse/${entity.toLowerCase()}/summary?${qs.toString()}`);
       const json = (await res.json()) as SummaryResponse;
       if (res.status === 401) return router.replace('/login');
       if (!json.ok) throw new Error(json.error || 'Gagal memuat summary.');
@@ -74,7 +79,7 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
       setStock((json.stock ?? []) as StockItem[]);
     } catch (e: any) { if (!opts?.silent) pushToast('error', e.message || 'Gagal memuat summary.'); }
     finally { if (!opts?.silent) setBusy(false); }
-  }, [api, entity, month, router, pushToast]);
+  }, [api, entity, month, fromDate, toDate, router, pushToast]);
 
   const loadInbound = useCallback(async (opts?: { silent?: boolean }) => {
     if (!opts?.silent) setBusy(true);
@@ -151,6 +156,12 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
   }, [entity, month, opnamePeriode, tab]);
 
   useEffect(() => { void loadOutletOptions(); }, [loadOutletOptions]);
+  useEffect(() => {
+    const r = monthRange(month);
+    setFromDate(r.start);
+    setToDate(r.end);
+  }, [month]);
+
   useEffect(() => { if (tab !== 'stok') void loadSummary({ silent: true }); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [entity, month, tab]);
 
   const refreshCurrent = useCallback(() => {
@@ -190,7 +201,23 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
     >
       <ToastStack items={toasts} onClose={closeToast} />
 
-      {tab === 'stok' && <StockTab color={color} summary={summary} stock={stock} />}
+      {tab === 'stok' && (
+        <StockTab
+          color={color}
+          summary={summary}
+          stock={stock}
+          entity={entity}
+          user={user}
+          fromDate={fromDate}
+          toDate={toDate}
+          onFromDateChange={setFromDate}
+          onToDateChange={setToDate}
+          onApplyRange={() => void loadSummary()}
+          onReload={() => void loadSummary()}
+          pushToast={pushToast}
+          busy={busy}
+        />
+      )}
       {tab === 'inbound' && (
         <InboundTab entity={entity} color={color} busy={busy} rows={inboundRows} query={inboundQ} onQueryChange={setInboundQ} onSearch={() => void loadInbound()} stockOptions={stock}
           onSubmit={async (form) => { setBusy(true); try { await postJson(`/api/warehouse/${entity.toLowerCase()}/inbound`, 'POST', { ...form, qtyDiterima: Number(form.qtyDiterima), qtyLolosQc: Number(form.qtyLolosQc), qtyReject: Number(form.qtyReject || 0) }); pushToast('success', 'Inbound berhasil disimpan.'); await loadInbound({ silent: true }); await loadSummary({ silent: true }); return true; } catch (e: any) { pushToast('error', e.message || 'Terjadi kesalahan.'); return false; } finally { setBusy(false); } }} />

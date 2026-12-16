@@ -25,7 +25,8 @@ export function StatusPill({ status }: { status: string }) {
   const map: Record<string, { bg: string; fg: string; bd: string }> = {
     AMAN: { bg: '#ecfdf5', fg: '#047857', bd: '#a7f3d0' },
     MENIPIS: { bg: '#fffbeb', fg: '#b45309', bd: '#fde68a' },
-    HABIS: { bg: '#fef2f2', fg: '#b91c1c', bd: '#fecaca' },
+    HABIS: { bg: '#f3f4f6', fg: '#6b7280', bd: '#d1d5db' },
+    MINUS: { bg: '#FEF2F2', fg: '#DC2626', bd: '#fecaca' },
     DELIVERED: { bg: '#ecfdf5', fg: '#047857', bd: '#a7f3d0' },
     COMPLETED: { bg: '#ecfdf5', fg: '#047857', bd: '#a7f3d0' },
     APPROVED: { bg: '#ecfdf5', fg: '#047857', bd: '#a7f3d0' },
@@ -84,4 +85,13 @@ export function todayWitaIso() {
   const m = parts.find((p) => p.type === 'month')?.value ?? '01';
   const d = parts.find((p) => p.type === 'day')?.value ?? '01';
   return `${y}-${m}-${d}`;
+}
+
+export function monthRange(month: string): { start: string; end: string } {
+  const [yStr, mStr] = month.split('-');
+  const year = Number(yStr);
+  const m = Number(mStr);
+  const lastDay = new Date(Date.UTC(year, m, 0)).getUTCDate();
+  const mm = String(m).padStart(2, '0');
+  return { start: `${year}-${mm}-01`, end: `${year}-${mm}-${String(lastDay).padStart(2, '0')}` };
 }

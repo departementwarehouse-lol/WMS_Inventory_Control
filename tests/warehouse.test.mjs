@@ -1,4 +1,4 @@
-import test from 'node:test';
+﻿import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
@@ -8,10 +8,12 @@ import {
   diffDaysIso,
   getStockStatus,
   getTodayWitaIso,
+  isInboundAcceptedStatus,
+  isOutboundDeductStatus,
   monthRange,
 } from '../src/lib/warehouse.ts';
 
-test('computeStockSaldo uses stok_awal + inbound_lolos_qc - outbound_non_cancelled + penyesuaian_opname_approved', () => {
+test('computeStockSaldo uses stok_awal + inbound_lolos_qc - outbound_keluar + penyesuaian_opname_approved', () => {
   assert.equal(
     computeStockSaldo({
       stokAwal: 100,
@@ -33,12 +35,35 @@ test('computeStockSaldo uses stok_awal + inbound_lolos_qc - outbound_non_cancell
   );
 });
 
-test('getStockStatus marks HABIS/MENIPIS/AMAN with correct priority', () => {
+test('getStockStatus marks MINUS/HABIS/MENIPIS/AMAN with correct priority', () => {
+  assert.equal(getStockStatus(-2, 10), 'MINUS');
+  assert.equal(getStockStatus(-0.01, 10), 'MINUS');
   assert.equal(getStockStatus(0, 10), 'HABIS');
-  assert.equal(getStockStatus(-2, 10), 'HABIS');
   assert.equal(getStockStatus(1, 10), 'MENIPIS');
   assert.equal(getStockStatus(10, 10), 'MENIPIS'); // <= min_stok
   assert.equal(getStockStatus(11, 10), 'AMAN');
+});
+
+test('outbound stock deduction: DRAFT/CANCELLED do not deduct, PICKED+ deducts', () => {
+  assert.equal(isOutboundDeductStatus('DRAFT'), false);
+  assert.equal(isOutboundDeductStatus('CANCELLED'), false);
+  assert.equal(isOutboundDeductStatus('PICKED'), true);
+  assert.equal(isOutboundDeductStatus('DISPATCHED'), true);
+  assert.equal(isOutboundDeductStatus('DELIVERED'), true);
+  // case-insensitive / robustness
+  assert.equal(isOutboundDeductStatus('picked'), true);
+  assert.equal(isOutboundDeductStatus('draft'), false);
+});
+
+test('inbound accepted statuses include PASSED/RECEIVED/PUTAWAY_COMPLETED (case-insensitive) and exclude rejected/cancelled', () => {
+  assert.equal(isInboundAcceptedStatus('PASSED'), true);
+  assert.equal(isInboundAcceptedStatus('RECEIVED'), true);
+  assert.equal(isInboundAcceptedStatus('PUTAWAY_COMPLETED'), true);
+  assert.equal(isInboundAcceptedStatus('PUTAWAY COMPLETED'), true);
+  assert.equal(isInboundAcceptedStatus('passed'), true);
+  assert.equal(isInboundAcceptedStatus('REJECTED'), false);
+  assert.equal(isInboundAcceptedStatus('CANCELLED'), false);
+  assert.equal(isInboundAcceptedStatus('DRAFT'), false);
 });
 
 test('canTransitionOutboundStatus enforces DRAFT->PICKED->DISPATCHED->DELIVERED and allows CANCELLED', () => {

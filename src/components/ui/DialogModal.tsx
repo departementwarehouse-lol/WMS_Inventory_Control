@@ -14,6 +14,7 @@ export default function DialogModal({
   busy = false,
   confirmDisabled = false,
   danger = false,
+  maxWidth,
 }: {
   open: boolean;
   title: string;
@@ -26,6 +27,7 @@ export default function DialogModal({
   busy?: boolean;
   confirmDisabled?: boolean;
   danger?: boolean;
+  maxWidth?: number;
 }) {
   const titleId = useId();
   const cardRef = useRef<HTMLDivElement | null>(null);
@@ -62,7 +64,7 @@ export default function DialogModal({
         if (e.target === e.currentTarget && !busy) onClose();
       }}
     >
-      <div className="wms-modal-card" ref={cardRef}>
+      <div className="wms-modal-card" ref={cardRef} style={maxWidth ? { maxWidth } : undefined}>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'flex-start' }}>
           <div>
             <h2 id={titleId} className="wms-modal-title">{title}</h2>
