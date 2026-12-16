@@ -1,6 +1,7 @@
 ﻿'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import TablePagination, { paginate } from '@/components/ui/TablePagination';
 import type { StockItem, WorkspaceSummary } from './types';
 import { StatusPill, inputStyle, panel, tableStyle, td, th, buttonGhost } from './shared';
 
@@ -15,6 +16,7 @@ export default function StockTab({
 }) {
   const [stockFilter, setStockFilter] = useState<'ALL' | 'AMAN' | 'MENIPIS' | 'HABIS'>('ALL');
   const [stockQ, setStockQ] = useState('');
+  const [page, setPage] = useState(1);
 
   const filteredStock = useMemo(() => {
     const q = stockQ.trim().toLowerCase();
@@ -24,6 +26,9 @@ export default function StockTab({
       return s.kodeBarang.toLowerCase().includes(q) || (s.namaBarang || '').toLowerCase().includes(q);
     });
   }, [stock, stockFilter, stockQ]);
+
+  useEffect(() => { setPage(1); }, [stockFilter, stockQ]);
+  const pagedStock = paginate(filteredStock, page, 10);
 
   const metrics = [
     { label: 'Total SKU Aktif', value: summary?.totalSkuAktif ?? 0, accent: color },
@@ -77,10 +82,10 @@ export default function StockTab({
               </tr>
             </thead>
             <tbody>
-              {filteredStock.length === 0 ? (
+              {pagedStock.length === 0 ? (
                 <tr><td style={td} colSpan={6}><span style={{ color: '#6b7280' }}>Tidak ada data stok.</span></td></tr>
               ) : (
-                filteredStock.map((r) => (
+                pagedStock.map((r) => (
                   <tr key={r.kodeBarang}>
                     <td style={td}>{r.kodeBarang}</td>
                     <td style={td}>{r.namaBarang}</td>
@@ -93,6 +98,7 @@ export default function StockTab({
               )}
             </tbody>
           </table>
+          <TablePagination total={filteredStock.length} page={page} pageSize={10} onPageChange={setPage} />
         </div>
       </div>
     </section>

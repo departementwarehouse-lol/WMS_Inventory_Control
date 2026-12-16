@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import { FormEvent, Suspense, useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -73,10 +73,7 @@ function resolvePostLoginPath(next: string | null, scopeRaw: string | undefined,
     const fallback = scopeDefaultPath(scope);
     const targetLabel = desired.startsWith('/gea') ? 'PT. GEA' : desired.startsWith('/epic') ? 'CV. EPIC' : desired.startsWith('/overview') ? 'Executive Overview' : desired;
     const scopeLabel = scope === 'EPIC' ? 'CV. EPIC' : scope === 'GEA' ? 'PT. GEA' : 'ALL';
-    return {
-      path: fallback,
-      notice: `Akses ke ${targetLabel} tidak diizinkan untuk scope ${scopeLabel}. Anda diarahkan ke halaman yang sesuai.`,
-    };
+    return { path: fallback, notice: `Akses ke ${targetLabel} tidak diizinkan untuk scope ${scopeLabel}. Anda diarahkan ke halaman yang sesuai.` };
   }
   return { path: scopeDefaultPath(scope), notice: null };
 }
@@ -125,9 +122,7 @@ function LoginPageInner() {
         if (active) setChecking(false);
       }
     })();
-    return () => {
-      active = false;
-    };
+    return () => { active = false; };
   }, [router, nextParam, selectedTarget]);
 
   const accent = targetEntityColor(selectedTarget);
@@ -144,18 +139,8 @@ function LoginPageInner() {
     return 'Jaringan Distribusi Anemone';
   }, [selectedTarget]);
 
-  const headerLogoSrc =
-    selectedTarget === 'EPIC'
-      ? '/images/logo-epic.png'
-      : selectedTarget === 'GEA'
-        ? '/images/logo-gea.png'
-        : '/images/logo-anemone.png';
-  const headerLogoAlt =
-    selectedTarget === 'EPIC'
-      ? 'Logo CV. EPIC'
-      : selectedTarget === 'GEA'
-        ? 'Logo PT. GEA'
-        : 'Logo Anemone';
+  const headerLogoSrc = selectedTarget === 'EPIC' ? '/images/logo-epic.png' : selectedTarget === 'GEA' ? '/images/logo-gea.png' : '/images/logo-anemone.png';
+  const headerLogoAlt = selectedTarget === 'EPIC' ? 'Logo CV. EPIC' : selectedTarget === 'GEA' ? 'Logo PT. GEA' : 'Logo Anemone';
 
   function chooseTarget(target: LoginTargetEntity) {
     setError(null);
@@ -169,12 +154,7 @@ function LoginPageInner() {
     e.preventDefault();
     setError(null);
     setNotice(null);
-
-    if (!selectedTarget) {
-      setError('Pilih portal tujuan terlebih dahulu.');
-      return;
-    }
-
+    if (!selectedTarget) { setError('Pilih portal tujuan terlebih dahulu.'); return; }
     setLoading(true);
     try {
       const res = await fetch('/api/auth/login', {
@@ -183,17 +163,11 @@ function LoginPageInner() {
         body: JSON.stringify({ username, password, targetEntity: selectedTarget }),
       });
       const data = (await res.json()) as LoginResponse;
-      if (!res.ok || !data.ok) {
-        setError((!data.ok && data.error) || 'Username atau password salah.');
-        return;
-      }
+      if (!res.ok || !data.ok) { setError((!data.ok && data.error) || 'Username atau password salah.'); return; }
       const resolved = resolvePostLoginPath(nextParam, data.user.warehouseScope, selectedTarget);
       if (resolved.notice) {
         setNotice(resolved.notice);
-        setTimeout(() => {
-          router.replace(resolved.path);
-          router.refresh();
-        }, 900);
+        setTimeout(() => { router.replace(resolved.path); router.refresh(); }, 900);
         return;
       }
       router.replace(resolved.path);
@@ -207,49 +181,31 @@ function LoginPageInner() {
 
   return (
     <main style={pageStyle}>
-      <div style={{ ...cardStyle, borderTop: `4px solid ${accent}` }}>
-        <div style={logoWrapStyle}>
-          <img src={headerLogoSrc} alt={headerLogoAlt} style={logoStyle} />
-        </div>
-
-        <h1 style={titleStyle}>{headerTitle}</h1>
-        <p style={companyStyle}>{companyName}</p>
-
+      <div style={cardStyle}>
+        <div style={{ height: 4, background: accent, borderRadius: '14px 14px 0 0', margin: '-28px -28px 24px' }} />
         <div style={pillRowStyle}>
           <button type="button" onClick={() => chooseTarget('EPIC')} style={pillStyle(selectedTarget === 'EPIC', EPIC_COLOR)}>CV. EPIC</button>
           <button type="button" onClick={() => chooseTarget('GEA')} style={pillStyle(selectedTarget === 'GEA', GEA_COLOR)}>PT. GEA</button>
           <button type="button" onClick={() => chooseTarget('OVERVIEW')} style={pillStyle(selectedTarget === 'OVERVIEW', '#374151')}>Overview</button>
         </div>
 
+        <div style={logoWrapStyle}>
+          <img src={headerLogoSrc} alt={headerLogoAlt} style={logoStyle} />
+        </div>
+
+        <p style={eyebrowStyle}>WMS INVENTORY CONTROL</p>
+        <h1 style={titleStyle}>{headerTitle}</h1>
+        <p style={companyStyle}>{companyName}</p>
+
         {checking ? (
-          <p style={{ fontSize: 14, color: '#6b7280', textAlign: 'center', margin: '18px 0 0' }}>Memeriksa sesi...</p>
+          <p style={{ fontSize: 14, color: '#64748B', textAlign: 'center', margin: '22px 0 0' }}>Memeriksa sesi...</p>
         ) : (
           <form onSubmit={onSubmit} style={{ marginTop: 22 }}>
             <label style={labelStyle} htmlFor="username">Username</label>
-            <input
-              id="username"
-              name="username"
-              type="text"
-              autoComplete="username"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              style={inputStyle}
-              placeholder="Masukkan username"
-              required
-            />
+            <input id="username" name="username" type="text" autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} style={inputStyle} placeholder="Masukkan username" required />
 
             <label style={{ ...labelStyle, marginTop: 14 }} htmlFor="password">Password</label>
-            <input
-              id="password"
-              name="password"
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              style={inputStyle}
-              placeholder="Masukkan password"
-              required
-            />
+            <input id="password" name="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} style={inputStyle} placeholder="Masukkan password" required />
 
             {notice && <div role="status" style={noticeBoxStyle}>{notice}</div>}
             {error && <div role="alert" style={errorBoxStyle}>{error}</div>}
@@ -268,159 +224,24 @@ function LoginPageInner() {
 
 export default function LoginPage() {
   return (
-    <Suspense fallback={<main style={pageStyle}><p style={{ color: '#6b7280' }}>Memuat...</p></main>}>
+    <Suspense fallback={<main style={pageStyle}><p style={{ color: '#64748B' }}>Memuat...</p></main>}>
       <LoginPageInner />
     </Suspense>
   );
 }
 
-const pageStyle: React.CSSProperties = {
-  minHeight: '100vh',
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  padding: '24px',
-  background: '#f7f7f8',
-  fontFamily: 'system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif',
-};
-
-const cardStyle: React.CSSProperties = {
-  width: '100%',
-  maxWidth: 420,
-  background: '#ffffff',
-  border: '1px solid #e5e7eb',
-  borderRadius: 20,
-  padding: '32px 28px 24px',
-  boxShadow: '0 1px 2px rgba(0,0,0,0.04)',
-};
-
-const logoWrapStyle: React.CSSProperties = {
-  width: 72,
-  height: 72,
-  margin: '0 auto 18px',
-  borderRadius: 18,
-  background: '#fafafa',
-  border: '1px solid #ececec',
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  padding: 12,
-};
-
-const logoStyle: React.CSSProperties = {
-  width: '100%',
-  height: '100%',
-  objectFit: 'contain',
-  display: 'block',
-};
-
-const titleStyle: React.CSSProperties = {
-  margin: 0,
-  fontSize: 28,
-  lineHeight: 1.2,
-  color: '#111827',
-  fontWeight: 800,
-  textAlign: 'center',
-  letterSpacing: -0.2,
-};
-
-const companyStyle: React.CSSProperties = {
-  margin: '10px 0 0',
-  fontSize: 11,
-  lineHeight: 1.7,
-  color: '#6b7280',
-  textAlign: 'center',
-  letterSpacing: 0.8,
-  fontWeight: 700,
-  textTransform: 'uppercase',
-  minHeight: 18,
-};
-
-const pillRowStyle: React.CSSProperties = {
-  marginTop: 22,
-  display: 'flex',
-  gap: 8,
-  justifyContent: 'center',
-  flexWrap: 'wrap',
-};
-
-function pillStyle(active: boolean, color: string): React.CSSProperties {
-  return {
-    padding: '8px 14px',
-    borderRadius: 999,
-    border: `1px solid ${active ? color : '#d1d5db'}`,
-    background: active ? '#fff' : '#fafafa',
-    color: active ? color : '#6b7280',
-    fontSize: 12,
-    fontWeight: 700,
-    cursor: 'pointer',
-    boxShadow: active ? `inset 0 0 0 1px ${color}` : 'none',
-  };
-}
-
-const labelStyle: React.CSSProperties = {
-  display: 'block',
-  marginBottom: 6,
-  fontSize: 13,
-  fontWeight: 600,
-  color: '#374151',
-};
-
-const inputStyle: React.CSSProperties = {
-  width: '100%',
-  padding: '12px 13px',
-  borderRadius: 10,
-  border: '1px solid #d1d5db',
-  fontSize: 14,
-  outline: 'none',
-  boxSizing: 'border-box',
-  background: '#ffffff',
-  color: '#111827',
-};
-
-const noticeBoxStyle: React.CSSProperties = {
-  marginTop: 14,
-  padding: '10px 12px',
-  borderRadius: 10,
-  background: '#fffbeb',
-  color: '#92400e',
-  border: '1px solid #fde68a',
-  fontSize: 13,
-  lineHeight: 1.5,
-};
-
-const errorBoxStyle: React.CSSProperties = {
-  marginTop: 14,
-  padding: '10px 12px',
-  borderRadius: 10,
-  background: '#fef2f2',
-  color: '#b91c1c',
-  border: '1px solid #fecaca',
-  fontSize: 13,
-  lineHeight: 1.5,
-};
-
-function submitStyle(color: string, loading: boolean): React.CSSProperties {
-  return {
-    marginTop: 20,
-    width: '100%',
-    padding: '13px 16px',
-    borderRadius: 12,
-    border: `1px solid ${loading ? '#9ca3af' : color}`,
-    background: loading ? '#9ca3af' : color,
-    color: '#ffffff',
-    fontSize: 14,
-    fontWeight: 700,
-    cursor: loading ? 'not-allowed' : 'pointer',
-  };
-}
-
-const backLinkStyle: React.CSSProperties = {
-  display: 'block',
-  marginTop: 18,
-  textAlign: 'center',
-  fontSize: 12,
-  color: '#6b7280',
-  textDecoration: 'none',
-  fontWeight: 600,
-};
+const pageStyle: React.CSSProperties = { minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '24px', background: '#F1F5F9', fontFamily: 'system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif' };
+const cardStyle: React.CSSProperties = { width: '100%', maxWidth: 440, background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: 14, padding: '28px 28px 24px', boxShadow: '0 1px 2px rgba(15,23,42,0.04)', overflow: 'hidden' };
+const logoWrapStyle: React.CSSProperties = { width: 68, height: 68, margin: '0 auto 16px', borderRadius: 16, background: '#F8FAFC', border: '1px solid #E2E8F0', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 10 };
+const logoStyle: React.CSSProperties = { width: '100%', height: '100%', objectFit: 'contain', display: 'block' };
+const eyebrowStyle: React.CSSProperties = { margin: 0, fontSize: 11, fontWeight: 800, letterSpacing: 1.1, color: '#94A3B8', textAlign: 'center' };
+const titleStyle: React.CSSProperties = { margin: '8px 0 0', fontSize: 28, lineHeight: 1.2, color: '#0F172A', fontWeight: 800, textAlign: 'center', letterSpacing: -0.2 };
+const companyStyle: React.CSSProperties = { margin: '10px 0 0', fontSize: 11, lineHeight: 1.7, color: '#64748B', textAlign: 'center', letterSpacing: 0.8, fontWeight: 700, textTransform: 'uppercase', minHeight: 18 };
+const pillRowStyle: React.CSSProperties = { marginBottom: 22, display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' };
+function pillStyle(active: boolean, color: string): React.CSSProperties { return { padding: '8px 14px', borderRadius: 999, border: `1px solid ${active ? color : '#CBD5E1'}`, background: active ? '#FFFFFF' : '#F8FAFC', color: active ? color : '#64748B', fontSize: 12, fontWeight: 700, cursor: 'pointer', boxShadow: active ? `inset 0 0 0 1px ${color}` : 'none' }; }
+const labelStyle: React.CSSProperties = { display: 'block', marginBottom: 6, fontSize: 13, fontWeight: 600, color: '#334155' };
+const inputStyle: React.CSSProperties = { width: '100%', padding: '12px 13px', borderRadius: 10, border: '1px solid #CBD5E1', fontSize: 14, outline: 'none', boxSizing: 'border-box', background: '#FFFFFF', color: '#0F172A' };
+const noticeBoxStyle: React.CSSProperties = { marginTop: 14, padding: '10px 12px', borderRadius: 10, background: '#FFFBEB', color: '#92400E', border: '1px solid #FDE68A', fontSize: 13, lineHeight: 1.5 };
+const errorBoxStyle: React.CSSProperties = { marginTop: 14, padding: '10px 12px', borderRadius: 10, background: '#FEF2F2', color: '#B91C1C', border: '1px solid #FECACA', fontSize: 13, lineHeight: 1.5 };
+function submitStyle(color: string, loading: boolean): React.CSSProperties { return { marginTop: 20, width: '100%', padding: '13px 16px', borderRadius: 10, border: `1px solid ${loading ? '#94A3B8' : color}`, background: loading ? '#94A3B8' : color, color: '#FFFFFF', fontSize: 14, fontWeight: 700, cursor: loading ? 'not-allowed' : 'pointer' }; }
+const backLinkStyle: React.CSSProperties = { display: 'block', marginTop: 18, textAlign: 'center', fontSize: 12, color: '#64748B', textDecoration: 'none', fontWeight: 600 };

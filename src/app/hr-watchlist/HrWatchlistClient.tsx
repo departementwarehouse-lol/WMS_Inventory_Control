@@ -1,7 +1,8 @@
-﻿'use client';
+'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import AppNav from '@/components/AppNav';
+import AppShell from '@/components/AppShell';
+import TablePagination, { paginate } from '@/components/ui/TablePagination';
 import DialogModal from '@/components/ui/DialogModal';
 import { ToastBanner } from '@/components/ui/ToastBanner';
 import SearchableSelect, { type SearchableOption } from '@/components/ui/SearchableSelect';
@@ -85,6 +86,7 @@ export default function HrWatchlistClient({
   const [saving, setSaving] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<HrRow | null>(null);
+  const [page, setPage] = useState(1);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -123,6 +125,8 @@ export default function HrWatchlistClient({
     }
     return { aktif, selesai, total: rows.length };
   }, [rows]);
+  useEffect(() => { setPage(1); }, [q, statusFilter, rows.length]);
+  const pagedRows = paginate(rows, page, 10);
 
   const outletSelectOptions = useMemo<SearchableOption[]>(() => {
     return outletOptions.map((o) => ({
@@ -240,17 +244,12 @@ export default function HrWatchlistClient({
   }
 
   return (
-    <main style={pageStyle}>
-      <AppNav
-        user={user}
-        active="hr-watchlist"
-        title="HR Watchlist Cabang Baru"
-        subtitle={isLoggedIn
-          ? 'Pantau cabang baru dalam pemantauan HR. SPV dapat menambah/memperbarui status.'
-          : 'Akses publik read-only untuk tim HR. Login WMS diperlukan untuk perubahan data.'}
-        logoSrc="/images/logo-anemone.png"
-        logoAlt="Logo Anemone"
-      />
+    <AppShell
+      user={user}
+      activeModule="hr-watchlist"
+      pageTitle="HR Watchlist Cabang Baru"
+      pageSubtitle={isLoggedIn ? 'Pantau cabang baru dalam pemantauan HR.' : 'Akses publik read-only untuk tim HR.'}
+    >
 
       {error && <div style={{ marginTop: 12 }}><ToastBanner tone="error" message={error} onClose={() => setError(null)} /></div>}
       {notice && <div style={{ marginTop: 12 }}><ToastBanner tone="success" message={notice} onClose={() => setNotice(null)} /></div>}
@@ -385,7 +384,7 @@ export default function HrWatchlistClient({
                   </td>
                 </tr>
               ) : (
-                rows.map((row) => {
+                pagedRows.map((row) => {
                   const isAktif = String(row.statusPemantauan).toUpperCase() === 'AKTIF';
                   const busy = busyKey === row.kodeOutlet;
                   return (
@@ -417,6 +416,7 @@ export default function HrWatchlistClient({
             </tbody>
           </table>
         </div>
+        <TablePagination total={rows.length} page={page} pageSize={10} onPageChange={setPage} />
       </section>
 
       <DialogModal
@@ -430,7 +430,7 @@ export default function HrWatchlistClient({
         onClose={() => { if (busyKey !== deleteTarget?.kodeOutlet) setDeleteTarget(null); }}
         onConfirm={() => void confirmDelete()}
       />
-    </main>
+    </AppShell>
   );
 }
 

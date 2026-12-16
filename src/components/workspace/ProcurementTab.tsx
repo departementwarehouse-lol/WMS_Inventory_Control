@@ -1,6 +1,7 @@
-﻿'use client';
+'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import TablePagination, { paginate } from '@/components/ui/TablePagination';
 import DialogModal from '@/components/ui/DialogModal';
 import SearchableSelect, { type SearchableOption } from '@/components/ui/SearchableSelect';
 import type { ProcurementItem, StockItem, WarehouseEntity } from './types';
@@ -28,6 +29,8 @@ export default function ProcurementTab({
   stockOptions: StockItem[];
 }) {
   const [openCreate, setOpenCreate] = useState(false);
+  const [page, setPage] = useState(1);
+  useEffect(() => { setPage(1); }, [query, rows]);
   const [form, setForm] = useState<ProcForm>(makeEmptyForm());
   const [poModal, setPoModal] = useState<{ row: ProcurementItem; qtyTerealisasi: string; status: string } | null>(null);
   const apiBase = `/api/warehouse/${entity.toLowerCase()}/procurement`;
@@ -86,8 +89,8 @@ export default function ProcurementTab({
           <table style={tableStyle}>
             <thead><tr><th style={th}>No PO</th><th style={th}>Tanggal</th><th style={th}>Supplier</th><th style={th}>Kode</th><th style={th}>Nama</th><th style={th}>Order</th><th style={th}>Realisasi</th><th style={th}>ETA</th><th style={th}>Status</th><th style={th}>Aksi</th></tr></thead>
             <tbody>
-              {rows.length === 0 ? <tr><td style={td} colSpan={10}><span style={{ color: '#6b7280' }}>Belum ada pengajuan order.</span></td></tr> :
-                rows.map((r) => (
+              {paginate(rows, page, 10).length === 0 ? <tr><td style={td} colSpan={10}><span style={{ color: '#6b7280' }}>Belum ada pengajuan order.</span></td></tr> :
+                paginate(rows, page, 10).map((r) => (
                   <tr key={r.id}>
                     <td style={td}>{r.noPoSupplier}</td><td style={td}>{r.tanggalPengajuan}</td><td style={td}>{r.supplier || '-'}</td><td style={td}>{r.kodeBarang}</td><td style={td}>{r.namaBarang || '-'}</td>
                     <td style={td}>{r.qtyOrder}</td><td style={td}>{r.qtyTerealisasi}</td><td style={td}>{r.estimasiTiba || '-'}</td>
@@ -98,6 +101,7 @@ export default function ProcurementTab({
             </tbody>
           </table>
         </div>
+        <TablePagination total={rows.length} page={page} pageSize={10} onPageChange={setPage} />
       </div>
 
       <DialogModal open={openCreate} title="Ajukan PO Supplier" description="Buat pengajuan order/pembelian ke supplier." onClose={() => { if (!busy) setOpenCreate(false); }} confirmLabel="Simpan PO" cancelLabel="Batal" onConfirm={() => { const formEl = document.getElementById('proc-form') as HTMLFormElement | null; formEl?.requestSubmit(); }} busy={busy}>

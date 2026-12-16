@@ -2,9 +2,10 @@
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import AppNav from '@/components/AppNav';
+import AppShell from '@/components/AppShell';
 import DialogModal from '@/components/ui/DialogModal';
 import { ToastBanner } from '@/components/ui/ToastBanner';
+import TablePagination, { paginate } from '@/components/ui/TablePagination';
 
 type SessionUser = { id: number; username: string; namaLengkap: string; role: string; warehouseScope: string };
 type UserRow = {
@@ -49,6 +50,7 @@ export default function UsersClient({ user }: { user: SessionUser }) {
   const [editScope, setEditScope] = useState<'ALL' | 'EPIC' | 'GEA'>('ALL');
   const [editPassword, setEditPassword] = useState('');
   const [statusConfirm, setStatusConfirm] = useState<UserRow | null>(null);
+  const [page, setPage] = useState(1);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -182,16 +184,16 @@ export default function UsersClient({ user }: { user: SessionUser }) {
     }
   }
 
+  useEffect(() => { setPage(1); }, [rows.length]);
+  const pagedRows = paginate(rows, page, 10);
+
   return (
-    <main style={pageStyle}>
-      <AppNav
-        user={user}
-        active="users"
-        title="Manajemen Pengguna"
-        subtitle="Kelola akun, role, dan akses gudang (khusus SPV/SUPERVISOR/HOD)."
-        logoSrc="/images/logo-anemone.png"
-        logoAlt="Logo Anemone"
-      />
+    <AppShell
+      user={user}
+      activeModule="users"
+      pageTitle="Manajemen Pengguna"
+      pageSubtitle="Kelola akun, role, dan akses gudang (khusus SPV/SUPERVISOR/HOD)."
+    >
 
       {error && <div style={{ marginTop: 12 }}><ToastBanner tone="error" message={error} onClose={() => setError(null)} /></div>}
       {notice && <div style={{ marginTop: 12 }}><ToastBanner tone="success" message={notice} onClose={() => setNotice(null)} /></div>}
@@ -256,7 +258,7 @@ export default function UsersClient({ user }: { user: SessionUser }) {
             <tbody>
               {rows.length === 0 ? (
                 <tr><td style={td} colSpan={6}><span style={{ color: '#6b7280' }}>{loading ? 'Memuat data...' : 'Belum ada user.'}</span></td></tr>
-              ) : rows.map((row) => {
+              ) : pagedRows.map((row) => {
                 const isEditing = editingId === row.id;
                 const isSelf = row.id === user.id;
                 return (
@@ -308,6 +310,7 @@ export default function UsersClient({ user }: { user: SessionUser }) {
             </tbody>
           </table>
         </div>
+        <TablePagination total={rows.length} page={page} pageSize={10} onPageChange={setPage} />
       </section>
 
       <DialogModal
@@ -321,7 +324,7 @@ export default function UsersClient({ user }: { user: SessionUser }) {
         onClose={() => { if (!busy) setStatusConfirm(null); }}
         onConfirm={() => void confirmToggleActive()}
       />
-    </main>
+    </AppShell>
   );
 }
 

@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import AppNav from '@/components/AppNav';
+import AppShell from '@/components/AppShell';
+import TablePagination, { paginate } from '@/components/ui/TablePagination';
 
 type EntityMetrics = {
   totalPo: number;
@@ -94,6 +95,7 @@ export default function OverviewClient({
   const [month, setMonth] = useState<number>(initial.month);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [delayPage, setDelayPage] = useState(1);
   const [data, setData] = useState<OverviewResponse | null>(null);
 
   const years = useMemo(() => {
@@ -135,16 +137,15 @@ export default function OverviewClient({
   const trend = data?.monthlyTrend ?? [];
   const delays = data?.delayList ?? [];
 
+  useEffect(() => { setDelayPage(1); }, [month, year, delays.length]);
+
   return (
-    <main style={{ maxWidth: 1280, margin: '0 auto', padding: '20px 16px 40px' }}>
-      <AppNav
-        user={user}
-        active="overview"
-        title="Executive Overview"
-        subtitle="Ringkasan performa pengiriman lintas gudang (CV. EPIC & PT. GEA)."
-        logoSrc="/images/logo-anemone.png"
-        logoAlt="Logo Anemone"
-      />
+    <AppShell
+      user={user}
+      activeModule="overview"
+      pageTitle="Executive Overview"
+      pageSubtitle="Ringkasan performa pengiriman lintas gudang (CV. EPIC & PT. GEA)."
+    >
 
       <section className="wms-card" style={{ padding: 14, marginBottom: 12 }}>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
@@ -231,7 +232,7 @@ export default function OverviewClient({
                   </td>
                 </tr>
               ) : (
-                delays.map((d) => (
+                paginate(delays, delayPage, 10).map((d) => (
                   <tr key={`${d.entityKey}-${d.noDo}`}>
                     <td style={tdStyle}>
                       <span style={{ color: d.entityKey === 'epic' ? EPIC_COLOR : GEA_COLOR, fontWeight: 700 }}>
@@ -250,8 +251,9 @@ export default function OverviewClient({
             </tbody>
           </table>
         </div>
+        <TablePagination total={delays.length} page={delayPage} pageSize={10} onPageChange={setDelayPage} />
       </section>
-    </main>
+    </AppShell>
   );
 }
 

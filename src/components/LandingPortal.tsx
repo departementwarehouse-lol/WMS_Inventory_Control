@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
@@ -30,20 +30,14 @@ export default function LandingPortal({ user, denied }: { user: PortalUser; deni
   const canOverview = !isLoggedIn || scope === 'ALL';
   const canManageUsers = isLoggedIn && ['SPV', 'SUPERVISOR', 'HOD'].includes(String(user?.role || '').toUpperCase());
   const deniedMsg =
-    denied === 'epic'
-      ? 'Akses ke CV. EPIC dibatasi untuk akun ini.'
-      : denied === 'gea'
-        ? 'Akses ke PT. GEA dibatasi untuk akun ini.'
-        : null;
+    denied === 'epic' ? 'Akses ke CV. EPIC dibatasi untuk akun ini.'
+      : denied === 'gea' ? 'Akses ke PT. GEA dibatasi untuk akun ini.'
+      : null;
 
   async function handleLogout() {
     setLoggingOut(true);
-    try {
-      await fetch('/api/auth/logout', { method: 'POST' });
-    } finally {
-      router.refresh();
-      setLoggingOut(false);
-    }
+    try { await fetch('/api/auth/logout', { method: 'POST' }); }
+    finally { router.refresh(); setLoggingOut(false); }
   }
 
   function enterHref(entity: 'epic' | 'gea') {
@@ -52,81 +46,58 @@ export default function LandingPortal({ user, denied }: { user: PortalUser; deni
     return `/login?entity=${entityParam}&next=/${entity}`;
   }
 
-  const overviewHref = !isLoggedIn
-    ? '/login?entity=OVERVIEW&next=/overview'
-    : canOverview
-      ? '/overview'
-      : '#';
+  const overviewHref = !isLoggedIn ? '/login?entity=OVERVIEW&next=/overview' : canOverview ? '/overview' : '#';
 
   return (
-    <main style={pageStyle}>
-      <div style={shellStyle}>
-        <header style={topBarStyle}>
-          <div style={brandStyle}>
-            <img src="/images/logo-anemone.png" alt="Logo Anemone" style={brandLogoStyle} />
-            <span style={brandTextStyle}>WMS INVENTORY CONTROL</span>
+    <main style={{ minHeight: '100vh', background: '#F1F5F9', padding: '24px 20px 32px', color: '#0F172A', fontFamily: 'system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif' }}>
+      <div style={{ maxWidth: 1120, margin: '0 auto', minHeight: 'calc(100vh - 56px)', display: 'flex', flexDirection: 'column' }}>
+        <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, flexWrap: 'wrap', padding: '6px 2px 18px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <div style={{ width: 40, height: 40, borderRadius: 12, background: '#fff', border: '1px solid #E2E8F0', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 6, boxShadow: '0 1px 2px rgba(15,23,42,0.04)' }}>
+              <img src="/images/logo-anemone.png" alt="Logo Anemone" style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }} />
+            </div>
+            <div>
+              <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: 1.1, color: '#64748B' }}>WMS INVENTORY CONTROL</div>
+              <div style={{ fontSize: 13, color: '#94A3B8', marginTop: 2 }}>Portal Operasional Gudang</div>
+            </div>
           </div>
           <div>
             {isLoggedIn ? (
-              <div style={userRowStyle}>
-                {canManageUsers && <a href="/users" style={ghostBtnLinkStyle}>Kelola User</a>}
-                <span style={userNameStyle}>{user?.namaLengkap || user?.username}</span>
-                <span style={userMetaStyle}>{user?.role} · {scopeLabel(scope)}</span>
-                <button onClick={handleLogout} disabled={loggingOut} style={ghostBtnStyle}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <div style={{ textAlign: 'right' }}>
+                  <div style={{ fontSize: 13, fontWeight: 700, color: '#0F172A' }}>{user?.namaLengkap || user?.username}</div>
+                  <div style={{ fontSize: 12, color: '#64748B' }}>{user?.role} · {scopeLabel(scope)}</div>
+                </div>
+                <button onClick={() => void handleLogout()} disabled={loggingOut} className="wms-btn" style={{ minHeight: 38 }}>
                   {loggingOut ? 'Logout...' : 'Logout'}
                 </button>
               </div>
             ) : (
-              <a href="/login" style={ghostBtnLinkStyle}>Login</a>
+              <a href="/login" className="wms-btn wms-btn-primary" style={{ minHeight: 38 }}>Login</a>
             )}
           </div>
         </header>
 
-        {deniedMsg && <div style={noticeStyle}>{deniedMsg}</div>}
+        {deniedMsg && <div style={{ marginBottom: 16, padding: '12px 14px', borderRadius: 12, background: '#FFFBEB', border: '1px solid #FDE68A', color: '#92400E', fontSize: 13, fontWeight: 600 }}>{deniedMsg}</div>}
 
-        <section style={heroStyle}>
-          <p style={heroEyebrowStyle}>SISTEM MANAJEMEN GUDANG TERPADU</p>
-          <h1 style={heroTitleStyle}>Pilih Portal Operasional</h1>
-          <p style={heroSubStyle}>Masuk ke ruang kerja gudang sesuai entitas Anda.</p>
+        <section style={{ padding: '28px 0 18px' }}>
+          <p style={{ margin: 0, fontSize: 12, fontWeight: 700, letterSpacing: 1.4, color: '#64748B' }}>SISTEM MANAJEMEN GUDANG TERPADU</p>
+          <h1 style={{ margin: '10px 0 8px', fontSize: 40, lineHeight: 1.15, color: '#0F172A', fontWeight: 800, letterSpacing: -0.4 }}>Pilih Portal Operasional</h1>
+          <p style={{ margin: 0, fontSize: 15, color: '#64748B', maxWidth: 620 }}>Masuk ke ruang kerja gudang sesuai entitas dan hak akses akun Anda.</p>
         </section>
 
-        <section style={cardsWrapStyle}>
-          <div style={cardsGridStyle}>
-            <EntityCard
-              color={EPIC_COLOR}
-              badge="CV. EPIC"
-              title="Gudang CV. EPIC"
-              companyName="CV. EDUKASI PRATAMA INSAN CEMERLANG"
-              href={enterHref('epic')}
-              allowed={canEpic}
-              lockedReason="Akses terbatas untuk akun PT. GEA"
-              logoSrc="/images/logo-epic.png"
-              logoAlt="Logo CV. EPIC"
-            />
-            <EntityCard
-              color={GEA_COLOR}
-              badge="PT. GEA"
-              title="Gudang PT. GEA"
-              companyName="PT. GUDANG EDUKASI ANAK"
-              href={enterHref('gea')}
-              allowed={canGea}
-              lockedReason="Akses terbatas untuk akun CV. EPIC"
-              logoSrc="/images/logo-gea.png"
-              logoAlt="Logo PT. GEA"
-            />
-          </div>
+        <section style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 20, alignItems: 'stretch' }}>
+          <EntityCard color={EPIC_COLOR} soft="#FFF7ED" badge="CV. EPIC" title="Gudang CV. EPIC" companyName="CV. EDUKASI PRATAMA INSAN CEMERLANG" href={enterHref('epic')} allowed={canEpic} lockedReason="Akses terbatas untuk akun PT. GEA" logoSrc="/images/logo-epic.png" logoAlt="Logo CV. EPIC" />
+          <EntityCard color={GEA_COLOR} soft="#EFF6FF" badge="PT. GEA" title="Gudang PT. GEA" companyName="PT. GUDANG EDUKASI ANAK" href={enterHref('gea')} allowed={canGea} lockedReason="Akses terbatas untuk akun CV. EPIC" logoSrc="/images/logo-gea.png" logoAlt="Logo PT. GEA" />
         </section>
 
-        <section style={quickRowStyle}>
-          {(!isLoggedIn || canOverview) ? (
-            <a href={overviewHref} style={pillLinkStyle}>Executive Overview</a>
-          ) : (
-            <span style={pillLinkDisabledStyle} title="Khusus akun dengan scope ALL">Executive Overview</span>
-          )}
-          <a href="/hr-watchlist" style={pillLinkStyle}>HR Watchlist Cabang Baru</a>
+        <section style={{ marginTop: 20, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14 }}>
+          <QuickCard title="Executive Overview" desc="Pantau ringkasan lintas gudang & performa pengiriman." href={overviewHref} disabled={isLoggedIn && !canOverview} disabledNote="Khusus akun dengan scope ALL" />
+          <QuickCard title="HR Watchlist Cabang Baru" desc="Pantau outlet/cabang baru dalam masa pemantauan HR." href="/hr-watchlist" />
+          {canManageUsers && <QuickCard title="Kelola User" desc="Tambah, ubah role, dan atur akses gudang pengguna." href="/users" />}
         </section>
 
-        <footer style={footerStyle}>
+        <footer style={{ marginTop: 'auto', paddingTop: 32, display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', fontSize: 12, color: '#94A3B8' }}>
           <span>© {new Date().getFullYear()} Anemone</span>
           <span>WMS Inventory Control</span>
         </footer>
@@ -135,37 +106,26 @@ export default function LandingPortal({ user, denied }: { user: PortalUser; deni
   );
 }
 
-function EntityCard(props: {
-  color: string;
-  badge: string;
-  title: string;
-  companyName: string;
-  href: string;
-  allowed: boolean;
-  lockedReason: string;
-  logoSrc: string;
-  logoAlt: string;
-}) {
-  const { color, badge, title, companyName, href, allowed, lockedReason, logoSrc, logoAlt } = props;
+function EntityCard(props: { color: string; soft: string; badge: string; title: string; companyName: string; href: string; allowed: boolean; lockedReason: string; logoSrc: string; logoAlt: string }) {
+  const { color, soft, badge, title, companyName, href, allowed, lockedReason, logoSrc, logoAlt } = props;
   return (
-    <div style={{ ...cardStyle, borderTop: `4px solid ${color}`, opacity: allowed ? 1 : 0.78 }}>
-      <div style={cardTopStyle}>
-        <div style={logoCircleStyle}>
-          <img src={logoSrc} alt={logoAlt} style={logoImgStyle} />
+    <div style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: 14, padding: 24, boxShadow: '0 1px 2px rgba(15,23,42,0.04)', display: 'flex', flexDirection: 'column', minHeight: 300, position: 'relative', overflow: 'hidden', opacity: allowed ? 1 : 0.82 }}>
+      <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 4, background: color }} />
+      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16, marginBottom: 22 }}>
+        <div style={{ width: 72, height: 72, borderRadius: 16, background: soft, border: `1px solid ${color}22`, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 12 }}>
+          <img src={logoSrc} alt={logoAlt} style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }} />
         </div>
-        <span style={badgeStyle(color)}>{badge}</span>
+        <span style={{ display: 'inline-block', padding: '5px 10px', borderRadius: 999, background: soft, border: `1px solid ${color}22`, color, fontSize: 11, fontWeight: 800, letterSpacing: 0.4 }}>{badge}</span>
       </div>
-
-      <h2 style={cardTitleStyle}>{title}</h2>
-      <p style={companyNameStyle}>{companyName}</p>
-
-      <div style={{ marginTop: 'auto', paddingTop: 24, width: '100%' }}>
+      <h2 style={{ margin: 0, fontSize: 30, lineHeight: 1.2, color: '#0F172A', fontWeight: 800, letterSpacing: -0.3 }}>{title}</h2>
+      <p style={{ margin: '10px 0 0', fontSize: 12, lineHeight: 1.7, color: '#64748B', letterSpacing: 0.7, fontWeight: 600, textTransform: 'uppercase', maxWidth: 320 }}>{companyName}</p>
+      <div style={{ marginTop: 'auto', paddingTop: 24 }}>
         {allowed ? (
-          <a href={href} style={primaryBtnStyle(color)}>Masuk Portal →</a>
+          <a href={href} style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '100%', boxSizing: 'border-box', padding: '13px 18px', borderRadius: 10, background: color, color: '#fff', textDecoration: 'none', fontSize: 14, fontWeight: 700, border: `1px solid ${color}` }}>Masuk Portal →</a>
         ) : (
           <>
-            <button disabled style={disabledBtnStyle}>Portal Terkunci</button>
-            <p style={lockedTextStyle}>{lockedReason}</p>
+            <button disabled style={{ display: 'block', width: '100%', padding: '13px 18px', borderRadius: 10, background: '#F8FAFC', color: '#94A3B8', fontSize: 14, fontWeight: 700, border: '1px solid #E2E8F0', cursor: 'not-allowed' }}>Portal Terkunci</button>
+            <p style={{ margin: '10px 0 0', fontSize: 12, color: '#B45309', fontWeight: 600 }}>{lockedReason}</p>
           </>
         )}
       </div>
@@ -173,289 +133,15 @@ function EntityCard(props: {
   );
 }
 
-const pageStyle: React.CSSProperties = {
-  minHeight: '100vh',
-  background: '#f7f7f8',
-  padding: '20px 20px 32px',
-  color: '#111827',
-  fontFamily: 'system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif',
-};
-
-const shellStyle: React.CSSProperties = {
-  maxWidth: 1120,
-  margin: '0 auto',
-  minHeight: 'calc(100vh - 52px)',
-  display: 'flex',
-  flexDirection: 'column',
-};
-
-const topBarStyle: React.CSSProperties = {
-  display: 'flex',
-  justifyContent: 'space-between',
-  alignItems: 'center',
-  gap: 16,
-  flexWrap: 'wrap',
-  padding: '10px 4px',
-};
-
-const brandStyle: React.CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  gap: 12,
-};
-
-const brandLogoStyle: React.CSSProperties = {
-  width: 34,
-  height: 34,
-  objectFit: 'contain',
-  display: 'block',
-};
-
-const brandTextStyle: React.CSSProperties = {
-  fontSize: 12,
-  fontWeight: 800,
-  letterSpacing: 1.1,
-  color: '#374151',
-};
-
-const userRowStyle: React.CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  gap: 10,
-  flexWrap: 'wrap',
-};
-
-const userNameStyle: React.CSSProperties = {
-  fontSize: 13,
-  fontWeight: 700,
-  color: '#111827',
-};
-
-const userMetaStyle: React.CSSProperties = {
-  fontSize: 12,
-  color: '#6b7280',
-};
-
-const ghostBtnStyle: React.CSSProperties = {
-  padding: '9px 16px',
-  borderRadius: 999,
-  border: '1px solid #d1d5db',
-  background: '#fff',
-  color: '#374151',
-  fontSize: 13,
-  fontWeight: 600,
-  cursor: 'pointer',
-};
-
-const ghostBtnLinkStyle: React.CSSProperties = {
-  ...ghostBtnStyle,
-  textDecoration: 'none',
-  display: 'inline-block',
-};
-
-const noticeStyle: React.CSSProperties = {
-  marginTop: 18,
-  padding: '12px 14px',
-  borderRadius: 10,
-  background: '#fffbeb',
-  border: '1px solid #fde68a',
-  color: '#92400e',
-  fontSize: 13,
-  fontWeight: 600,
-  maxWidth: 820,
-  width: '100%',
-  alignSelf: 'center',
-};
-
-const heroStyle: React.CSSProperties = {
-  textAlign: 'center',
-  padding: '56px 16px 28px',
-};
-
-const heroEyebrowStyle: React.CSSProperties = {
-  margin: 0,
-  fontSize: 12,
-  fontWeight: 700,
-  letterSpacing: 1.6,
-  color: '#6b7280',
-};
-
-const heroTitleStyle: React.CSSProperties = {
-  margin: '14px 0 10px',
-  fontSize: 40,
-  lineHeight: 1.15,
-  color: '#111827',
-  fontWeight: 800,
-  letterSpacing: -0.4,
-};
-
-const heroSubStyle: React.CSSProperties = {
-  margin: 0,
-  fontSize: 15,
-  color: '#6b7280',
-};
-
-const cardsWrapStyle: React.CSSProperties = {
-  display: 'flex',
-  justifyContent: 'center',
-  padding: '10px 0 8px',
-};
-
-const cardsGridStyle: React.CSSProperties = {
-  width: '100%',
-  maxWidth: 820,
-  display: 'grid',
-  gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
-  gap: 24,
-};
-
-const cardStyle: React.CSSProperties = {
-  background: '#ffffff',
-  border: '1px solid #e5e7eb',
-  borderRadius: 20,
-  padding: '32px 28px 28px',
-  boxShadow: '0 1px 2px rgba(0,0,0,0.03)',
-  display: 'flex',
-  flexDirection: 'column',
-  alignItems: 'center',
-  textAlign: 'center',
-  minHeight: 320,
-};
-
-const cardTopStyle: React.CSSProperties = {
-  display: 'flex',
-  flexDirection: 'column',
-  alignItems: 'center',
-  gap: 14,
-  marginBottom: 22,
-};
-
-const logoCircleStyle: React.CSSProperties = {
-  width: 84,
-  height: 84,
-  borderRadius: 999,
-  background: '#fafafa',
-  border: '1px solid #ececec',
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  padding: 14,
-};
-
-const logoImgStyle: React.CSSProperties = {
-  width: '100%',
-  height: '100%',
-  objectFit: 'contain',
-  display: 'block',
-};
-
-function badgeStyle(color: string): React.CSSProperties {
-  return {
-    display: 'inline-block',
-    padding: '5px 12px',
-    borderRadius: 999,
-    background: '#fff',
-    border: `1px solid ${color}33`,
-    color,
-    fontSize: 11,
-    fontWeight: 800,
-    letterSpacing: 0.4,
-  };
+function QuickCard({ title, desc, href, disabled, disabledNote }: { title: string; desc: string; href: string; disabled?: boolean; disabledNote?: string }) {
+  const content = (
+    <>
+      <div style={{ fontSize: 15, fontWeight: 700, color: disabled ? '#94A3B8' : '#0F172A' }}>{title}</div>
+      <div style={{ marginTop: 6, fontSize: 13, color: '#64748B', lineHeight: 1.6 }}>{desc}</div>
+      {disabled && disabledNote && <div style={{ marginTop: 8, fontSize: 11, color: '#B45309', fontWeight: 600 }}>{disabledNote}</div>}
+    </>
+  );
+  const style: React.CSSProperties = { background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: 14, padding: 18, boxShadow: '0 1px 2px rgba(15,23,42,0.04)', textDecoration: 'none', display: 'block', minHeight: 96 };
+  if (disabled) return <div style={{ ...style, background: '#F8FAFC', color: '#94A3B8' }}>{content}</div>;
+  return <a href={href} style={style}>{content}</a>;
 }
-
-const cardTitleStyle: React.CSSProperties = {
-  margin: 0,
-  fontSize: 28,
-  lineHeight: 1.2,
-  color: '#111827',
-  fontWeight: 800,
-  letterSpacing: -0.2,
-};
-
-const companyNameStyle: React.CSSProperties = {
-  margin: '12px 0 0',
-  fontSize: 12,
-  lineHeight: 1.7,
-  color: '#6b7280',
-  letterSpacing: 0.8,
-  fontWeight: 600,
-  textTransform: 'uppercase',
-  maxWidth: 280,
-};
-
-function primaryBtnStyle(color: string): React.CSSProperties {
-  return {
-    display: 'block',
-    width: '100%',
-    boxSizing: 'border-box',
-    padding: '14px 18px',
-    borderRadius: 12,
-    background: color,
-    color: '#ffffff',
-    textDecoration: 'none',
-    fontSize: 14,
-    fontWeight: 700,
-    border: `1px solid ${color}`,
-    textAlign: 'center',
-  };
-}
-
-const disabledBtnStyle: React.CSSProperties = {
-  display: 'block',
-  width: '100%',
-  boxSizing: 'border-box',
-  padding: '14px 18px',
-  borderRadius: 12,
-  background: '#f3f4f6',
-  color: '#9ca3af',
-  fontSize: 14,
-  fontWeight: 700,
-  border: '1px solid #e5e7eb',
-  cursor: 'not-allowed',
-};
-
-const lockedTextStyle: React.CSSProperties = {
-  margin: '10px 0 0',
-  fontSize: 12,
-  color: '#b45309',
-  fontWeight: 600,
-};
-
-const quickRowStyle: React.CSSProperties = {
-  marginTop: 28,
-  display: 'flex',
-  justifyContent: 'center',
-  gap: 12,
-  flexWrap: 'wrap',
-};
-
-const pillLinkStyle: React.CSSProperties = {
-  display: 'inline-block',
-  padding: '11px 20px',
-  borderRadius: 999,
-  border: '1px solid #d1d5db',
-  background: '#ffffff',
-  color: '#374151',
-  textDecoration: 'none',
-  fontSize: 13,
-  fontWeight: 600,
-};
-
-const pillLinkDisabledStyle: React.CSSProperties = {
-  ...pillLinkStyle,
-  color: '#9ca3af',
-  background: '#f9fafb',
-  border: '1px solid #e5e7eb',
-  cursor: 'not-allowed',
-};
-
-const footerStyle: React.CSSProperties = {
-  marginTop: 'auto',
-  paddingTop: 36,
-  display: 'flex',
-  justifyContent: 'space-between',
-  gap: 12,
-  flexWrap: 'wrap',
-  fontSize: 12,
-  color: '#9ca3af',
-};

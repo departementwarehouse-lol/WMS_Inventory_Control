@@ -1,6 +1,7 @@
-﻿'use client';
+'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import TablePagination, { paginate } from '@/components/ui/TablePagination';
 import DialogModal from '@/components/ui/DialogModal';
 import SearchableSelect, { type SearchableOption } from '@/components/ui/SearchableSelect';
 import type { OpnameItem, StockItem, WarehouseEntity, WorkspaceUser } from './types';
@@ -26,6 +27,8 @@ export default function OpnameTab({
   stockOptions: StockItem[];
 }) {
   const [openCreate, setOpenCreate] = useState(false);
+  const [page, setPage] = useState(1);
+  useEffect(() => { setPage(1); }, [periode, rows]);
   const [form, setForm] = useState<OpnameForm>({ periode: periode || thisMonthWita(), tanggalSo: todayWitaIso(), kodeBarang: '', stokSistem: '', stokFisik: '', alasanSelisih: '' });
   const [opnameModal, setOpnameModal] = useState<{ row: OpnameItem; alasanSelisih: string } | null>(null);
   const apiBase = `/api/warehouse/${entity.toLowerCase()}/opname`;
@@ -91,8 +94,8 @@ export default function OpnameTab({
           <table style={tableStyle}>
             <thead><tr><th style={th}>Periode</th><th style={th}>Tanggal</th><th style={th}>Kode</th><th style={th}>Nama</th><th style={th}>Sistem</th><th style={th}>Fisik</th><th style={th}>Selisih</th><th style={th}>Status</th><th style={th}>Aksi</th></tr></thead>
             <tbody>
-              {rows.length === 0 ? <tr><td style={td} colSpan={9}><span style={{ color: '#6b7280' }}>Belum ada data opname.</span></td></tr> :
-                rows.map((r) => (
+              {paginate(rows, page, 10).length === 0 ? <tr><td style={td} colSpan={9}><span style={{ color: '#6b7280' }}>Belum ada data opname.</span></td></tr> :
+                paginate(rows, page, 10).map((r) => (
                   <tr key={r.id}>
                     <td style={td}>{r.periode}</td><td style={td}>{r.tanggalSo}</td><td style={td}>{r.kodeBarang}</td><td style={td}>{r.namaBarang || '-'}</td>
                     <td style={td}>{r.stokSistem}</td><td style={td}>{r.stokFisik}</td>
@@ -104,6 +107,7 @@ export default function OpnameTab({
             </tbody>
           </table>
         </div>
+        <TablePagination total={rows.length} page={page} pageSize={10} onPageChange={setPage} />
         <p style={{ margin: '10px 0 0', fontSize: 12, color: '#6b7280' }}>Hanya role SPV yang dapat approve rekonsiliasi (OPEN → APPROVED) dengan alasan selisih.</p>
       </div>
 

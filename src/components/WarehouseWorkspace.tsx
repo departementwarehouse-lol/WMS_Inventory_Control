@@ -1,10 +1,9 @@
-'use client';
+﻿'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import AppNav from '@/components/AppNav';
+import AppShell from '@/components/AppShell';
 import { ToastStack, type ToastItem, type ToastTone } from '@/components/ui/ToastBanner';
-import WorkspaceNav from '@/components/workspace/WorkspaceNav';
 import StockTab from '@/components/workspace/StockTab';
 import InboundTab from '@/components/workspace/InboundTab';
 import OutboundTab from '@/components/workspace/OutboundTab';
@@ -23,61 +22,39 @@ import type {
   WorkspaceUser,
 } from '@/components/workspace/types';
 
-type SummaryResponse = {
-  ok: boolean;
-  error?: string;
-  summary?: WorkspaceSummary;
-  stock?: StockItem[];
-};
-
-type OutletLookupRow = {
-  kodeOutlet: string;
-  namaOutlet: string;
-  kotaKab: string | null;
-  leadTimeHari: number | null;
-};
+type SummaryResponse = { ok: boolean; error?: string; summary?: WorkspaceSummary; stock?: StockItem[] };
+type OutletLookupRow = { kodeOutlet: string; namaOutlet: string; kotaKab: string | null; leadTimeHari: number | null };
 
 export default function WarehouseWorkspace({ entity, user }: { entity: WarehouseEntity; user: WorkspaceUser }) {
   const router = useRouter();
   const color = entityColor(entity);
   const label = entityLabel(entity);
-  const entityLogoSrc = entity === 'EPIC' ? '/images/logo-epic.png' : '/images/logo-gea.png';
-  const entityLogoAlt = entity === 'EPIC' ? 'Logo CV. EPIC' : 'Logo PT. GEA';
 
   const [tab, setTab] = useState<WorkspaceTabKey>('stok');
   const [month, setMonth] = useState(thisMonthWita());
   const [busy, setBusy] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
-  // Data state (shell owns loading/data)
   const [summary, setSummary] = useState<WorkspaceSummary | null>(null);
   const [stock, setStock] = useState<StockItem[]>([]);
-
   const [inboundRows, setInboundRows] = useState<InboundItem[]>([]);
   const [inboundQ, setInboundQ] = useState('');
-
   const [outboundRows, setOutboundRows] = useState<OutboundItem[]>([]);
   const [outboundQ, setOutboundQ] = useState('');
   const [outboundStatus, setOutboundStatus] = useState('');
-
   const [opnameRows, setOpnameRows] = useState<OpnameItem[]>([]);
   const [opnamePeriode, setOpnamePeriode] = useState(thisMonthWita());
-
   const [procRows, setProcRows] = useState<ProcurementItem[]>([]);
   const [procQ, setProcQ] = useState('');
-
   const [outletOptions, setOutletOptions] = useState<OutletLookupRow[]>([]);
 
   const pushToast = useCallback((tone: ToastTone, message: string) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     setToasts((prev) => [...prev, { id, tone, message }]);
   }, []);
-  const closeToast = useCallback((id: string) => {
-    setToasts((prev) => prev.filter((t) => t.id !== id));
-  }, []);
+  const closeToast = useCallback((id: string) => setToasts((prev) => prev.filter((t) => t.id !== id)), []);
 
   const api = useCallback((path: string, init?: RequestInit) => fetch(path, { cache: 'no-store', ...init }), []);
-
   const postJson = useCallback(async (url: string, method: string, body: any) => {
     const res = await api(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     const json = await res.json().catch(() => ({}));
@@ -95,11 +72,8 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
       if (!json.ok) throw new Error(json.error || 'Gagal memuat summary.');
       setSummary(json.summary ?? null);
       setStock((json.stock ?? []) as StockItem[]);
-    } catch (e: any) {
-      if (!opts?.silent) pushToast('error', e.message || 'Gagal memuat summary.');
-    } finally {
-      if (!opts?.silent) setBusy(false);
-    }
+    } catch (e: any) { if (!opts?.silent) pushToast('error', e.message || 'Gagal memuat summary.'); }
+    finally { if (!opts?.silent) setBusy(false); }
   }, [api, entity, month, router, pushToast]);
 
   const loadInbound = useCallback(async (opts?: { silent?: boolean }) => {
@@ -110,11 +84,8 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
       if (res.status === 401) return router.replace('/login');
       if (!json.ok) throw new Error(json.error || 'Gagal memuat inbound.');
       setInboundRows(json.rows ?? []);
-    } catch (e: any) {
-      if (!opts?.silent) pushToast('error', e.message || 'Gagal memuat inbound.');
-    } finally {
-      if (!opts?.silent) setBusy(false);
-    }
+    } catch (e: any) { if (!opts?.silent) pushToast('error', e.message || 'Gagal memuat inbound.'); }
+    finally { if (!opts?.silent) setBusy(false); }
   }, [api, entity, month, inboundQ, router, pushToast]);
 
   const loadOutbound = useCallback(async (opts?: { silent?: boolean }) => {
@@ -127,11 +98,8 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
       if (res.status === 401) return router.replace('/login');
       if (!json.ok) throw new Error(json.error || 'Gagal memuat outbound.');
       setOutboundRows(json.rows ?? []);
-    } catch (e: any) {
-      if (!opts?.silent) pushToast('error', e.message || 'Gagal memuat outbound.');
-    } finally {
-      if (!opts?.silent) setBusy(false);
-    }
+    } catch (e: any) { if (!opts?.silent) pushToast('error', e.message || 'Gagal memuat outbound.'); }
+    finally { if (!opts?.silent) setBusy(false); }
   }, [api, entity, month, outboundQ, outboundStatus, router, pushToast]);
 
   const loadOpname = useCallback(async (opts?: { silent?: boolean }) => {
@@ -142,11 +110,8 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
       if (res.status === 401) return router.replace('/login');
       if (!json.ok) throw new Error(json.error || 'Gagal memuat opname.');
       setOpnameRows(json.rows ?? []);
-    } catch (e: any) {
-      if (!opts?.silent) pushToast('error', e.message || 'Gagal memuat opname.');
-    } finally {
-      if (!opts?.silent) setBusy(false);
-    }
+    } catch (e: any) { if (!opts?.silent) pushToast('error', e.message || 'Gagal memuat opname.'); }
+    finally { if (!opts?.silent) setBusy(false); }
   }, [api, entity, opnamePeriode, router, pushToast]);
 
   const loadProc = useCallback(async (opts?: { silent?: boolean }) => {
@@ -157,11 +122,8 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
       if (res.status === 401) return router.replace('/login');
       if (!json.ok) throw new Error(json.error || 'Gagal memuat pengajuan order.');
       setProcRows(json.rows ?? []);
-    } catch (e: any) {
-      if (!opts?.silent) pushToast('error', e.message || 'Gagal memuat pengajuan order.');
-    } finally {
-      if (!opts?.silent) setBusy(false);
-    }
+    } catch (e: any) { if (!opts?.silent) pushToast('error', e.message || 'Gagal memuat pengajuan order.'); }
+    finally { if (!opts?.silent) setBusy(false); }
   }, [api, entity, procQ, router, pushToast]);
 
   const loadOutletOptions = useCallback(async () => {
@@ -171,12 +133,9 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
       if (res.status === 401) return;
       if (!json.ok) return;
       setOutletOptions(Array.isArray(json.rows) ? (json.rows as OutletLookupRow[]) : []);
-    } catch {
-      // non-blocking (autocomplete fallback: manual input masih bisa)
-    }
+    } catch { /* non-blocking */ }
   }, [api]);
 
-  // Load active tab data
   useEffect(() => {
     if (tab === 'stok') void loadSummary();
     if (tab === 'inbound') void loadInbound();
@@ -185,22 +144,14 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
     if (tab === 'procurement') void loadProc();
   }, [tab, loadSummary, loadInbound, loadOutbound, loadOpname, loadProc]);
 
-  // Light indicator prefetch (counts for nav badges) without blocking UI.
   useEffect(() => {
     if (tab !== 'outbound') void loadOutbound({ silent: true });
     if (tab !== 'opname') void loadOpname({ silent: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entity, month, opnamePeriode, tab]);
 
-  // Prefetch master data for autocomplete (SKU from summary/stock, outlet lookup).
-  useEffect(() => {
-    void loadOutletOptions();
-  }, [loadOutletOptions]);
-
-  useEffect(() => {
-    if (tab !== 'stok') void loadSummary({ silent: true });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [entity, month, tab]);
+  useEffect(() => { void loadOutletOptions(); }, [loadOutletOptions]);
+  useEffect(() => { if (tab !== 'stok') void loadSummary({ silent: true }); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [entity, month, tab]);
 
   const refreshCurrent = useCallback(() => {
     if (tab === 'stok') void loadSummary();
@@ -216,138 +167,43 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
     return { activeDo, openOpname };
   }, [outboundRows, opnameRows]);
 
+  const activeTabLabel: Record<WorkspaceTabKey, string> = { stok: 'Kontrol Stok', inbound: 'Inbound & QC', outbound: 'Outbound DO', opname: 'Stock Opname', procurement: 'Pengajuan Order' };
+
   return (
-    <main style={{ maxWidth: 1360, margin: '0 auto', padding: '16px 16px 40px' }}>
-      <AppNav
-        user={user}
-        active={entity === 'EPIC' ? 'epic' : 'gea'}
-        title={label}
-        accentColor={color}
-        logoSrc={entityLogoSrc}
-        logoAlt={entityLogoAlt}
-        variant="compact"
-        rightActions={
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: '#64748b', fontWeight: 600 }}>
-              <span style={{ whiteSpace: 'nowrap' }}>Bulan Kerja</span>
-              <input
-                type="month"
-                value={month}
-                onChange={(e) => setMonth(e.target.value)}
-                className="wms-input"
-                style={{ width: 150, minHeight: 36, padding: '7px 10px' }}
-              />
-            </label>
-            <button
-              type="button"
-              onClick={refreshCurrent}
-              className="wms-btn"
-              disabled={busy}
-              style={{ minHeight: 36, padding: '7px 12px', borderColor: color, color }}
-              title="Refresh data"
-            >
-              {busy ? 'Memuat…' : '↻ Refresh'}
-            </button>
-          </div>
-        }
-      />
-
-      <WorkspaceNav active={tab} onChange={setTab} accentColor={color} counts={counts} />
-
+    <AppShell
+      user={user}
+      activeModule={entity === 'EPIC' ? 'epic' : 'gea'}
+      pageTitle={`${activeTabLabel[tab]} — ${label}`}
+      pageSubtitle={`Workspace gudang ${label}`}
+      workspaceNav={{ activeTab: tab, onTabChange: setTab, counts }}
+      topbarRight={
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: '#64748b', fontWeight: 600 }}>
+            <span className="wms-hide-mobile">Bulan Kerja</span>
+            <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="wms-input" style={{ width: 150, minHeight: 34, padding: '6px 10px' }} />
+          </label>
+          <button type="button" onClick={refreshCurrent} className="wms-btn" disabled={busy} style={{ minHeight: 34, padding: '6px 10px', borderColor: color, color }}>
+            {busy ? 'Memuat…' : '↻ Refresh'}
+          </button>
+        </div>
+      }
+    >
       <ToastStack items={toasts} onClose={closeToast} />
 
-      {tab === 'stok' && (
-        <StockTab color={color} summary={summary} stock={stock} />
-      )}
-
+      {tab === 'stok' && <StockTab color={color} summary={summary} stock={stock} />}
       {tab === 'inbound' && (
-        <InboundTab
-          entity={entity}
-          color={color}
-          busy={busy}
-          rows={inboundRows}
-          query={inboundQ}
-          onQueryChange={setInboundQ}
-          onSearch={() => void loadInbound()}
-          stockOptions={stock}
-          onSubmit={async (form) => {
-            setBusy(true);
-            try {
-              await postJson(`/api/warehouse/${entity.toLowerCase()}/inbound`, 'POST', {
-                ...form,
-                qtyDiterima: Number(form.qtyDiterima),
-                qtyLolosQc: Number(form.qtyLolosQc),
-                qtyReject: Number(form.qtyReject || 0),
-              });
-              pushToast('success', 'Inbound berhasil disimpan.');
-              await loadInbound({ silent: true });
-              await loadSummary({ silent: true });
-              return true;
-            } catch (e: any) {
-              pushToast('error', e.message || 'Terjadi kesalahan.');
-              return false;
-            } finally {
-              setBusy(false);
-            }
-          }}
-        />
+        <InboundTab entity={entity} color={color} busy={busy} rows={inboundRows} query={inboundQ} onQueryChange={setInboundQ} onSearch={() => void loadInbound()} stockOptions={stock}
+          onSubmit={async (form) => { setBusy(true); try { await postJson(`/api/warehouse/${entity.toLowerCase()}/inbound`, 'POST', { ...form, qtyDiterima: Number(form.qtyDiterima), qtyLolosQc: Number(form.qtyLolosQc), qtyReject: Number(form.qtyReject || 0) }); pushToast('success', 'Inbound berhasil disimpan.'); await loadInbound({ silent: true }); await loadSummary({ silent: true }); return true; } catch (e: any) { pushToast('error', e.message || 'Terjadi kesalahan.'); return false; } finally { setBusy(false); } }} />
       )}
-
       {tab === 'outbound' && (
-        <OutboundTab
-          entity={entity}
-          color={color}
-          busy={busy}
-          rows={outboundRows}
-          query={outboundQ}
-          statusFilter={outboundStatus}
-          onQueryChange={setOutboundQ}
-          onStatusChange={setOutboundStatus}
-          onSearch={() => void loadOutbound()}
-          postJson={postJson}
-          pushToast={pushToast}
-          setBusy={setBusy}
-          onReload={async () => { await loadOutbound({ silent: true }); await loadSummary({ silent: true }); }}
-          stockOptions={stock}
-          outletOptions={outletOptions}
-        />
+        <OutboundTab entity={entity} color={color} busy={busy} rows={outboundRows} query={outboundQ} statusFilter={outboundStatus} onQueryChange={setOutboundQ} onStatusChange={setOutboundStatus} onSearch={() => void loadOutbound()} postJson={postJson} pushToast={pushToast} setBusy={setBusy} onReload={async () => { await loadOutbound({ silent: true }); await loadSummary({ silent: true }); }} stockOptions={stock} outletOptions={outletOptions} />
       )}
-
       {tab === 'opname' && (
-        <OpnameTab
-          entity={entity}
-          color={color}
-          busy={busy}
-          rows={opnameRows}
-          periode={opnamePeriode}
-          onPeriodeChange={setOpnamePeriode}
-          onSearch={() => void loadOpname()}
-          postJson={postJson}
-          pushToast={pushToast}
-          setBusy={setBusy}
-          onReload={async () => { await loadOpname({ silent: true }); await loadSummary({ silent: true }); }}
-          user={user}
-          stockOptions={stock}
-        />
+        <OpnameTab entity={entity} color={color} busy={busy} rows={opnameRows} periode={opnamePeriode} onPeriodeChange={setOpnamePeriode} onSearch={() => void loadOpname()} postJson={postJson} pushToast={pushToast} setBusy={setBusy} onReload={async () => { await loadOpname({ silent: true }); await loadSummary({ silent: true }); }} user={user} stockOptions={stock} />
       )}
-
       {tab === 'procurement' && (
-        <ProcurementTab
-          entity={entity}
-          color={color}
-          busy={busy}
-          rows={procRows}
-          query={procQ}
-          onQueryChange={setProcQ}
-          onSearch={() => void loadProc()}
-          postJson={postJson}
-          pushToast={pushToast}
-          setBusy={setBusy}
-          onReload={async () => { await loadProc({ silent: true }); }}
-          stockOptions={stock}
-        />
+        <ProcurementTab entity={entity} color={color} busy={busy} rows={procRows} query={procQ} onQueryChange={setProcQ} onSearch={() => void loadProc()} postJson={postJson} pushToast={pushToast} setBusy={setBusy} onReload={async () => { await loadProc({ silent: true }); }} stockOptions={stock} />
       )}
-    </main>
+    </AppShell>
   );
 }
-

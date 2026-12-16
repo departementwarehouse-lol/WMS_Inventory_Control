@@ -1,8 +1,9 @@
-﻿'use client';
+'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import DialogModal from '@/components/ui/DialogModal';
 import SearchableSelect, { type SearchableOption } from '@/components/ui/SearchableSelect';
+import TablePagination, { paginate } from '@/components/ui/TablePagination';
 import type { InboundItem, StockItem, WarehouseEntity } from './types';
 import { Field, StatusPill, buttonGhost, buttonPrimary, formGrid, inputStyle, panel, tableStyle, td, th, todayWitaIso } from './shared';
 
@@ -30,6 +31,8 @@ export default function InboundTab({
 }) {
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState<InboundForm>(makeEmptyForm);
+  const [page, setPage] = useState(1);
+  useEffect(() => { setPage(1); }, [query, rows]);
 
   const skuOptions = useMemo<SearchableOption[]>(() => {
     return stockOptions.map((s) => ({
@@ -67,13 +70,14 @@ export default function InboundTab({
           <table style={tableStyle}>
             <thead><tr><th style={th}>Tanggal</th><th style={th}>No Dokumen</th><th style={th}>Supplier</th><th style={th}>Kode</th><th style={th}>Nama</th><th style={th}>Lolos QC</th><th style={th}>Reject</th><th style={th}>Status</th><th style={th}>PIC</th></tr></thead>
             <tbody>
-              {rows.length === 0 ? <tr><td style={td} colSpan={9}><span style={{ color: '#6b7280' }}>Belum ada data inbound.</span></td></tr> :
-                rows.map((r) => (
+              {paginate(rows, page, 10).length === 0 ? <tr><td style={td} colSpan={9}><span style={{ color: '#6b7280' }}>Belum ada data inbound.</span></td></tr> :
+                paginate(rows, page, 10).map((r) => (
                   <tr key={r.id}><td style={td}>{r.tanggal}</td><td style={td}>{r.noDokumen}</td><td style={td}>{r.supplier || '-'}</td><td style={td}>{r.kodeBarang}</td><td style={td}>{r.namaBarang || '-'}</td><td style={td}>{r.qtyLolosQc}</td><td style={td}>{r.qtyReject}</td><td style={td}><StatusPill status={r.statusQc} /></td><td style={td}>{r.pic || '-'}</td></tr>
                 ))}
             </tbody>
           </table>
         </div>
+        <TablePagination total={rows.length} page={page} pageSize={10} onPageChange={setPage} />
       </div>
 
       <DialogModal
