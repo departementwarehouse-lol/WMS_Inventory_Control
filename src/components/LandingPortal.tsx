@@ -28,6 +28,7 @@ export default function LandingPortal({ user, denied }: { user: PortalUser; deni
   const canEpic = !isLoggedIn || scope === 'ALL' || scope === 'EPIC';
   const canGea = !isLoggedIn || scope === 'ALL' || scope === 'GEA';
   const canOverview = !isLoggedIn || scope === 'ALL';
+  const canManageUsers = isLoggedIn && ['SPV', 'SUPERVISOR', 'HOD'].includes(String(user?.role || '').toUpperCase());
   const deniedMsg =
     denied === 'epic'
       ? 'Akses ke CV. EPIC dibatasi untuk akun ini.'
@@ -68,6 +69,7 @@ export default function LandingPortal({ user, denied }: { user: PortalUser; deni
           <div>
             {isLoggedIn ? (
               <div style={userRowStyle}>
+                {canManageUsers && <a href="/users" style={ghostBtnLinkStyle}>Kelola User</a>}
                 <span style={userNameStyle}>{user?.namaLengkap || user?.username}</span>
                 <span style={userMetaStyle}>{user?.role} · {scopeLabel(scope)}</span>
                 <button onClick={handleLogout} disabled={loggingOut} style={ghostBtnStyle}>

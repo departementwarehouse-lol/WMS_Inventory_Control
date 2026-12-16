@@ -194,6 +194,7 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Entity; u
   const canEpic = scope === 'ALL' || scope === 'EPIC';
   const canGea = scope === 'ALL' || scope === 'GEA';
   const canOverview = scope === 'ALL';
+  const canManageUsers = ['SPV', 'SUPERVISOR', 'HOD'].includes(String(user.role || '').toUpperCase());
   const entityLogoSrc = entity === 'EPIC' ? '/images/logo-epic.png' : '/images/logo-gea.png';
   const entityLogoAlt = entity === 'EPIC' ? 'Logo CV. EPIC' : 'Logo PT. GEA';
 
@@ -324,6 +325,7 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Entity; u
         {canEpic ? <a href="/epic" style={entity === 'EPIC' ? navLinkActive(EPIC) : navLink}>CV. EPIC</a> : <span style={navLinkDisabled} title="Akses terbatas: khusus PT. GEA">CV. EPIC (terkunci)</span>}
         {canGea ? <a href="/gea" style={entity === 'GEA' ? navLinkActive(GEA) : navLink}>PT. GEA</a> : <span style={navLinkDisabled} title="Akses terbatas: khusus CV. EPIC">PT. GEA (terkunci)</span>}
         <a href="/hr-watchlist" style={navLink}>HR Watchlist</a>
+        {canManageUsers && <a href="/users" style={navLink}>Kelola User</a>}
       </nav>
 
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 14 }}>

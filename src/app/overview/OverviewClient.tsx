@@ -145,6 +145,7 @@ export default function OverviewClient({
   const scope = String(user.warehouseScope || 'ALL').toUpperCase();
   const canEpic = scope === 'ALL' || scope === 'EPIC';
   const canGea = scope === 'ALL' || scope === 'GEA';
+  const canManageUsers = ['SPV', 'SUPERVISOR', 'HOD'].includes(String(user.role || '').toUpperCase());
 
   return (
     <main style={{ maxWidth: 1280, margin: '0 auto', padding: '20px 16px 40px' }}>
@@ -197,6 +198,7 @@ export default function OverviewClient({
         {canEpic ? <a href="/epic" style={navLink}>CV. EPIC</a> : <span style={navLinkDisabled} title="Akses terbatas">CV. EPIC (terkunci)</span>}
         {canGea ? <a href="/gea" style={navLink}>PT. GEA</a> : <span style={navLinkDisabled} title="Akses terbatas">PT. GEA (terkunci)</span>}
         <a href="/hr-watchlist" style={navLink}>HR Watchlist</a>
+        {canManageUsers && <a href="/users" style={navLink}>Kelola User</a>}
       </nav>
 
       {error && (
