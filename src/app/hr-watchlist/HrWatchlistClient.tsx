@@ -223,14 +223,21 @@ export default function HrWatchlistClient({
   return (
     <main style={pageStyle}>
       <header style={headerStyle}>
-        <div style={{ minWidth: 0 }}>
-          <p style={eyebrowStyle}>WMS INVENTORY CONTROL</p>
-          <h1 style={titleStyle}>Pemantauan Cabang Anemone — HR Watchlist</h1>
-          <p style={subStyle}>
-            {isLoggedIn
-              ? `Login: ${user?.namaLengkap || user?.username} (${role})`
-              : 'Akses publik read-only untuk tim HR. Login WMS diperlukan untuk perubahan data.'}
-          </p>
+        <div style={{ display: 'flex', gap: 14, alignItems: 'flex-start', minWidth: 0 }}>
+          <img
+            src="/images/logo-anemone.png"
+            alt="Logo Anemone"
+            style={{ width: 56, height: 56, objectFit: 'contain', flexShrink: 0 }}
+          />
+          <div style={{ minWidth: 0 }}>
+            <p style={eyebrowStyle}>WMS INVENTORY CONTROL</p>
+            <h1 style={titleStyle}>Pemantauan Cabang Anemone - HR Watchlist</h1>
+            <p style={subStyle}>
+              {isLoggedIn
+                ? `Login: ${user?.namaLengkap || user?.username} (${role})`
+                : 'Akses publik read-only untuk tim HR. Login WMS diperlukan untuk perubahan data.'}
+            </p>
+          </div>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start', flexWrap: 'wrap' }}>
           {!isLoggedIn && (

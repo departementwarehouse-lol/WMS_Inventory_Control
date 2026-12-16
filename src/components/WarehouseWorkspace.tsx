@@ -194,6 +194,8 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Entity; u
   const canEpic = scope === 'ALL' || scope === 'EPIC';
   const canGea = scope === 'ALL' || scope === 'GEA';
   const canOverview = scope === 'ALL';
+  const entityLogoSrc = entity === 'EPIC' ? '/images/logo-epic.png' : '/images/logo-gea.png';
+  const entityLogoAlt = entity === 'EPIC' ? 'Logo CV. EPIC' : 'Logo PT. GEA';
 
   async function submitInbound(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setMsg(null);
@@ -292,14 +294,19 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Entity; u
   return (
     <main style={{ maxWidth: 1360, margin: '0 auto', padding: '20px 16px 40px' }}>
       <header style={headerStyle}>
-        <div>
-          <p style={{ margin: 0, fontSize: 12, fontWeight: 700, color: '#6b7280', letterSpacing: 0.4 }}>WMS INVENTORY CONTROL</p>
-          <h1 style={{ margin: '4px 0 6px', fontSize: 28, lineHeight: 1.2, color: '#111827' }}>
-            Workspace Gudang <span style={{ color }}>{label}</span>
-          </h1>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-            <span style={entityBadge(color)}>{label}</span>
-            <span style={{ fontSize: 13, color: '#4b5563' }}>Login: <strong>{user.namaLengkap || user.username}</strong> ({user.role})</span>
+        <div style={{ display: 'flex', gap: 14, alignItems: 'flex-start', minWidth: 0 }}>
+          <div style={{ width: 60, height: 60, borderRadius: 12, border: '1px solid #e5e7eb', background: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, padding: 6 }}>
+            <img src={entityLogoSrc} alt={entityLogoAlt} style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }} />
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <p style={{ margin: 0, fontSize: 12, fontWeight: 700, color: '#6b7280', letterSpacing: 0.4 }}>WMS INVENTORY CONTROL</p>
+            <h1 style={{ margin: '4px 0 6px', fontSize: 28, lineHeight: 1.2, color: '#111827' }}>
+              Workspace Gudang <span style={{ color }}>{label}</span>
+            </h1>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              <span style={entityBadge(color)}>{label}</span>
+              <span style={{ fontSize: 13, color: '#4b5563' }}>Login: <strong>{user.namaLengkap || user.username}</strong> ({user.role})</span>
+            </div>
           </div>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>

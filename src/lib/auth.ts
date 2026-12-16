@@ -43,6 +43,34 @@ export function canAccessOverview(
   return normalizeWarehouseScope(user.warehouseScope) === 'ALL';
 }
 
+export type LoginTargetEntity = 'EPIC' | 'GEA' | 'OVERVIEW';
+
+export function normalizeLoginTargetEntity(value: unknown): LoginTargetEntity | null {
+  const raw = String(value ?? '').trim().toUpperCase();
+  if (raw === 'EPIC' || raw === 'GEA' || raw === 'OVERVIEW') return raw;
+  return null;
+}
+
+export function getLoginTargetEntityAccessError(
+  targetEntity: LoginTargetEntity,
+  user: Pick<SessionUser, 'role' | 'warehouseScope'>
+): string | null {
+  const scope = normalizeWarehouseScope(user.warehouseScope);
+  if (targetEntity === 'EPIC') {
+    if (scope === 'GEA') return 'Akun ini tidak memiliki akses ke portal CV. EPIC (khusus PT. GEA).';
+    return null;
+  }
+  if (targetEntity === 'GEA') {
+    if (scope === 'EPIC') return 'Akun ini tidak memiliki akses ke portal PT. GEA (khusus CV. EPIC).';
+    return null;
+  }
+  // OVERVIEW
+  if (scope !== 'ALL') {
+    return 'Akun ini tidak memiliki akses ke Executive Overview. Portal ini khusus supervisor/lintas gudang (scope ALL).';
+  }
+  return null;
+}
+
 function getSessionSecret(): string {
   const secret = process.env.SESSION_SECRET;
   if (!secret) {

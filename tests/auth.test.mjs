@@ -7,10 +7,12 @@ import {
   canAccessEntity,
   canAccessOverview,
   createSessionToken,
+  getLoginTargetEntityAccessError,
   getSessionCookieOptions,
   hashSha256Hex,
   isBcryptHash,
   isSha256HexHash,
+  normalizeLoginTargetEntity,
   normalizeWarehouseScope,
   sanitizeSessionUser,
   verifyPassword,
@@ -148,4 +150,36 @@ test('canAccessOverview only allows ALL scope', () => {
   assert.equal(canAccessOverview({ role: 'STAFF', warehouseScope: 'EPIC' }), false);
   assert.equal(canAccessOverview({ role: 'STAFF', warehouseScope: 'GEA' }), false);
   assert.equal(canAccessOverview({ role: 'STAFF', warehouseScope: undefined }), true); // legacy default ALL
+});
+
+test('normalizeLoginTargetEntity accepts EPIC/GEA/OVERVIEW and rejects invalid values', () => {
+  assert.equal(normalizeLoginTargetEntity('EPIC'), 'EPIC');
+  assert.equal(normalizeLoginTargetEntity('gea'), 'GEA');
+  assert.equal(normalizeLoginTargetEntity('overview'), 'OVERVIEW');
+  assert.equal(normalizeLoginTargetEntity('  EPIC  '), 'EPIC');
+  assert.equal(normalizeLoginTargetEntity(''), null);
+  assert.equal(normalizeLoginTargetEntity(null), null);
+  assert.equal(normalizeLoginTargetEntity('ALL'), null);
+  assert.equal(normalizeLoginTargetEntity('random'), null);
+});
+
+test('getLoginTargetEntityAccessError enforces target portal scope at login gate', () => {
+  const epicUser = { role: 'STAFF', warehouseScope: 'EPIC' };
+  const geaUser = { role: 'STAFF', warehouseScope: 'GEA' };
+  const allUser = { role: 'SPV', warehouseScope: 'ALL' };
+
+  // EPIC portal
+  assert.equal(getLoginTargetEntityAccessError('EPIC', epicUser), null);
+  assert.equal(getLoginTargetEntityAccessError('EPIC', allUser), null);
+  assert.match(getLoginTargetEntityAccessError('EPIC', geaUser) || '', /tidak memiliki akses ke portal CV\. EPIC/i);
+
+  // GEA portal
+  assert.equal(getLoginTargetEntityAccessError('GEA', geaUser), null);
+  assert.equal(getLoginTargetEntityAccessError('GEA', allUser), null);
+  assert.match(getLoginTargetEntityAccessError('GEA', epicUser) || '', /tidak memiliki akses ke portal PT\. GEA/i);
+
+  // OVERVIEW portal
+  assert.equal(getLoginTargetEntityAccessError('OVERVIEW', allUser), null);
+  assert.match(getLoginTargetEntityAccessError('OVERVIEW', epicUser) || '', /Executive Overview/i);
+  assert.match(getLoginTargetEntityAccessError('OVERVIEW', geaUser) || '', /khusus supervisor\/lintas gudang \(scope ALL\)/i);
 });

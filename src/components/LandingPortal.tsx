@@ -47,17 +47,25 @@ export default function LandingPortal({ user, denied }: { user: PortalUser; deni
 
   function enterHref(entity: 'epic' | 'gea') {
     if (isLoggedIn) return `/${entity}`;
-    return `/login?next=/${entity}`;
+    const entityParam = entity === 'epic' ? 'EPIC' : 'GEA';
+    return `/login?entity=${entityParam}&next=/${entity}`;
   }
 
   return (
     <main style={pageStyle}>
       <div style={shellStyle}>
         <header style={headerStyle}>
-          <div>
-            <p style={eyebrowStyle}>PORTAL OPERASIONAL</p>
-            <h1 style={titleStyle}>WMS Inventory Control</h1>
-            <p style={subtitleStyle}>Jaringan Distribusi Anemone &middot; CV. EPIC & PT. GEA</p>
+          <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start', minWidth: 0 }}>
+            <img
+              src="/images/logo-anemone.png"
+              alt="Logo Anemone"
+              style={{ width: 64, height: 64, objectFit: 'contain', flexShrink: 0 }}
+            />
+            <div style={{ minWidth: 0 }}>
+              <p style={eyebrowStyle}>PORTAL OPERASIONAL</p>
+              <h1 style={titleStyle}>WMS Inventory Control</h1>
+              <p style={subtitleStyle}>Jaringan Distribusi Anemone &middot; CV. EPIC & PT. GEA</p>
+            </div>
           </div>
           <div style={headerRightStyle}>
             {isLoggedIn ? (
@@ -98,6 +106,8 @@ export default function LandingPortal({ user, denied }: { user: PortalUser; deni
               allowed={canEpic}
               lockedReason="Akses Terbatas: Khusus PT. GEA"
               ctaLabel={isLoggedIn ? 'Masuk ke CV. EPIC' : 'Login untuk masuk'}
+              logoSrc="/images/logo-epic.png"
+              logoAlt="Logo CV. EPIC"
             />
             <EntityCard
               color={GEA_COLOR}
@@ -108,6 +118,8 @@ export default function LandingPortal({ user, denied }: { user: PortalUser; deni
               allowed={canGea}
               lockedReason="Akses Terbatas: Khusus CV. EPIC"
               ctaLabel={isLoggedIn ? 'Masuk ke PT. GEA' : 'Login untuk masuk'}
+              logoSrc="/images/logo-gea.png"
+              logoAlt="Logo PT. GEA"
             />
           </div>
         </section>
@@ -116,11 +128,11 @@ export default function LandingPortal({ user, denied }: { user: PortalUser; deni
           <p style={sectionHintStyle}>Akses cepat</p>
           <div style={quickGridStyle}>
             <QuickLink
-              href={canOverview ? '/overview' : '#'}
+              href={!isLoggedIn ? '/login?entity=OVERVIEW&next=/overview' : (canOverview ? '/overview' : '#')}
               title="Executive Overview"
               description="Ringkasan performa pengiriman lintas gudang (EPIC + GEA)."
               locked={isLoggedIn && !canOverview}
-              lockedReason={scope === 'EPIC' ? 'Khusus akun dengan scope ALL / EPIC+GEA.' : 'Khusus akun dengan scope ALL / EPIC+GEA.'}
+              lockedReason="Khusus akun dengan scope ALL (lintas gudang)."
             />
             <QuickLink
               href="/hr-watchlist"
@@ -149,8 +161,10 @@ function EntityCard(props: {
   allowed: boolean;
   lockedReason: string;
   ctaLabel: string;
+  logoSrc: string;
+  logoAlt: string;
 }) {
-  const { color, badge, title, description, href, allowed, lockedReason, ctaLabel } = props;
+  const { color, badge, title, description, href, allowed, lockedReason, ctaLabel, logoSrc, logoAlt } = props;
   return (
     <div
       style={{
@@ -161,7 +175,12 @@ function EntityCard(props: {
       }}
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'flex-start', flexWrap: 'wrap' }}>
-        <span style={badgeStyle(color)}>{badge}</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+          <div style={{ width: 56, height: 56, borderRadius: 12, border: '1px solid #e5e7eb', background: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, padding: 6 }}>
+            <img src={logoSrc} alt={logoAlt} style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }} />
+          </div>
+          <span style={badgeStyle(color)}>{badge}</span>
+        </div>
         {!allowed && <span style={lockedPillStyle}>Terkunci</span>}
       </div>
       <h2 style={{ margin: '14px 0 8px', fontSize: 24, color: '#111827', lineHeight: 1.2 }}>{title}</h2>

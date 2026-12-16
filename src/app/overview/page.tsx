@@ -7,7 +7,7 @@ import OverviewClient from './OverviewClient';
 export default async function OverviewPage() {
   const session = await getSessionFromCookies().catch(() => null);
   if (!session) {
-    redirect('/login?next=/overview');
+    redirect('/login?entity=OVERVIEW&next=/overview');
   }
 
   if (!canAccessOverview(session)) {

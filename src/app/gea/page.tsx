@@ -6,7 +6,7 @@ import WarehouseWorkspace from '@/components/WarehouseWorkspace';
 
 export default async function GeaPage() {
   const session = await getSessionFromCookies().catch(() => null);
-  if (!session) redirect('/login?next=/gea');
+  if (!session) redirect('/login?entity=GEA&next=/gea');
 
   if (!canAccessEntity(session, 'GEA')) {
     const scope = normalizeWarehouseScope(session.warehouseScope);
