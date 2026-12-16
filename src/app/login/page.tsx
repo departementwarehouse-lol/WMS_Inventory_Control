@@ -43,22 +43,10 @@ function targetEntityToPath(target: LoginTargetEntity): string {
   return '/overview';
 }
 
-function targetEntityLabel(target: LoginTargetEntity): string {
-  if (target === 'EPIC') return 'CV. EPIC';
-  if (target === 'GEA') return 'PT. GEA';
-  return 'Executive Overview';
-}
-
-function targetEntityBadge(target: LoginTargetEntity): string {
-  if (target === 'EPIC') return 'Portal Gudang CV. EPIC';
-  if (target === 'GEA') return 'Portal Gudang PT. GEA';
-  return 'Portal Executive Overview';
-}
-
 function targetEntityColor(target: LoginTargetEntity | null): string {
   if (target === 'EPIC') return EPIC_COLOR;
   if (target === 'GEA') return GEA_COLOR;
-  return '#111827';
+  return '#374151';
 }
 
 function scopeDefaultPath(scopeRaw: string | undefined): string {
@@ -109,7 +97,6 @@ function LoginPageInner() {
   const [notice, setNotice] = useState<string | null>(null);
   const [checking, setChecking] = useState(true);
 
-  // Keep selected target in sync when URL params change (e.g. back/forward).
   useEffect(() => {
     setSelectedTarget(normalizeTargetEntity(searchParams.get('entity')) || targetEntityFromNext(sanitizeNext(searchParams.get('next'))));
   }, [searchParams]);
@@ -144,10 +131,19 @@ function LoginPageInner() {
   }, [router, nextParam, selectedTarget]);
 
   const accent = targetEntityColor(selectedTarget);
-  const headerBadge = selectedTarget ? targetEntityBadge(selectedTarget) : 'Pilih Portal Login';
-  const headerTitle = selectedTarget
-    ? `Login ${targetEntityLabel(selectedTarget)}`
-    : 'Login Portal WMS';
+  const headerTitle = useMemo(() => {
+    if (selectedTarget === 'EPIC') return 'Login Gudang CV. EPIC';
+    if (selectedTarget === 'GEA') return 'Login Gudang PT. GEA';
+    if (selectedTarget === 'OVERVIEW') return 'Login Executive Overview';
+    return 'Login WMS';
+  }, [selectedTarget]);
+
+  const companyName = useMemo(() => {
+    if (selectedTarget === 'EPIC') return 'CV. EDUKASI PRATAMA INSAN CEMERLANG';
+    if (selectedTarget === 'GEA') return 'PT. GUDANG EDUKASI ANAK';
+    return 'Jaringan Distribusi Anemone';
+  }, [selectedTarget]);
+
   const headerLogoSrc =
     selectedTarget === 'EPIC'
       ? '/images/logo-epic.png'
@@ -160,13 +156,6 @@ function LoginPageInner() {
       : selectedTarget === 'GEA'
         ? 'Logo PT. GEA'
         : 'Logo Anemone';
-
-  const subtitle = useMemo(() => {
-    if (selectedTarget === 'EPIC') return 'Masuk ke portal operasional Gudang CV. EPIC.';
-    if (selectedTarget === 'GEA') return 'Masuk ke portal operasional Gudang PT. GEA.';
-    if (selectedTarget === 'OVERVIEW') return 'Masuk ke Executive Overview (lintas gudang, khusus scope ALL).';
-    return 'Pilih portal tujuan terlebih dahulu, lalu login dengan akun yang berhak.';
-  }, [selectedTarget]);
 
   function chooseTarget(target: LoginTargetEntity) {
     setError(null);
@@ -182,7 +171,7 @@ function LoginPageInner() {
     setNotice(null);
 
     if (!selectedTarget) {
-      setError('Pilih portal tujuan login terlebih dahulu (CV. EPIC, PT. GEA, atau Executive Overview).');
+      setError('Pilih portal tujuan terlebih dahulu.');
       return;
     }
 
@@ -217,91 +206,26 @@ function LoginPageInner() {
   }
 
   return (
-    <main
-      style={{
-        minHeight: '100vh',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '24px',
-        background: 'linear-gradient(180deg, #f8fafc 0%, #f3f4f6 100%)',
-      }}
-    >
-      <div
-        style={{
-          width: '100%',
-          maxWidth: 480,
-          background: '#ffffff',
-          border: '1px solid #e5e7eb',
-          borderTop: `5px solid ${accent}`,
-          borderRadius: 14,
-          padding: '28px 24px',
-          boxShadow: '0 1px 2px rgba(0,0,0,0.04)',
-        }}
-      >
-        <div style={{ marginBottom: 18 }}>
-          <div style={{ display: 'flex', gap: 14, alignItems: 'flex-start' }}>
-            <div style={{ width: 58, height: 58, borderRadius: 12, border: '1px solid #e5e7eb', background: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, padding: 6 }}>
-              <img src={headerLogoSrc} alt={headerLogoAlt} style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }} />
-            </div>
-            <div style={{ minWidth: 0 }}>
-              <p style={{ margin: 0, fontSize: 12, fontWeight: 700, letterSpacing: 0.4, color: '#6b7280' }}>
-                LOGIN PORTAL
-              </p>
-              <div style={{ marginTop: 8, marginBottom: 10, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                <span style={badge(accent)}>{headerBadge}</span>
-                {selectedTarget && <span style={{ fontSize: 12, color: '#6b7280' }}>Target: {targetEntityLabel(selectedTarget)}</span>}
-              </div>
-              <h1 style={{ margin: '0 0 8px', fontSize: 26, lineHeight: 1.2, color: '#111827' }}>
-                {headerTitle}
-              </h1>
-              <p style={{ margin: 0, fontSize: 13, color: '#6b7280' }}>WMS Inventory Control - Jaringan Distribusi Anemone</p>
-            </div>
-          </div>
+    <main style={pageStyle}>
+      <div style={{ ...cardStyle, borderTop: `4px solid ${accent}` }}>
+        <div style={logoWrapStyle}>
+          <img src={headerLogoSrc} alt={headerLogoAlt} style={logoStyle} />
         </div>
 
-        <p style={{ marginTop: 0, marginBottom: 16, fontSize: 14, color: '#4b5563', lineHeight: 1.6 }}>
-          {subtitle}
-        </p>
+        <h1 style={titleStyle}>{headerTitle}</h1>
+        <p style={companyStyle}>{companyName}</p>
 
-        {!selectedTarget && (
-          <div style={{ marginBottom: 16 }}>
-            <p style={{ margin: '0 0 10px', fontSize: 12, fontWeight: 700, color: '#374151', textTransform: 'uppercase', letterSpacing: 0.3 }}>
-              Pilih portal tujuan
-            </p>
-            <div style={{ display: 'grid', gap: 10 }}>
-              <button type="button" onClick={() => chooseTarget('EPIC')} style={chooserBtnStyle(EPIC_COLOR)}>
-                <span style={{ fontWeight: 800 }}>CV. EPIC</span>
-                <span style={chooserSubStyle}>Portal Gudang CV. EPIC</span>
-              </button>
-              <button type="button" onClick={() => chooseTarget('GEA')} style={chooserBtnStyle(GEA_COLOR)}>
-                <span style={{ fontWeight: 800 }}>PT. GEA</span>
-                <span style={chooserSubStyle}>Portal Gudang PT. GEA</span>
-              </button>
-              <button type="button" onClick={() => chooseTarget('OVERVIEW')} style={chooserBtnStyle('#111827')}>
-                <span style={{ fontWeight: 800 }}>Executive Overview</span>
-                <span style={chooserSubStyle}>Lintas gudang (khusus scope ALL)</span>
-              </button>
-            </div>
-          </div>
-        )}
-
-        {selectedTarget && (
-          <div style={{ marginBottom: 14, display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-            <span style={{ fontSize: 12, color: '#6b7280' }}>Portal dipilih: <strong style={{ color: '#111827' }}>{targetEntityLabel(selectedTarget)}</strong></span>
-            <button type="button" onClick={() => { setSelectedTarget(null); setError(null); setNotice(null); router.replace('/login'); }} style={linkBtnStyle}>
-              Ganti portal
-            </button>
-          </div>
-        )}
+        <div style={pillRowStyle}>
+          <button type="button" onClick={() => chooseTarget('EPIC')} style={pillStyle(selectedTarget === 'EPIC', EPIC_COLOR)}>CV. EPIC</button>
+          <button type="button" onClick={() => chooseTarget('GEA')} style={pillStyle(selectedTarget === 'GEA', GEA_COLOR)}>PT. GEA</button>
+          <button type="button" onClick={() => chooseTarget('OVERVIEW')} style={pillStyle(selectedTarget === 'OVERVIEW', '#374151')}>Overview</button>
+        </div>
 
         {checking ? (
-          <p style={{ fontSize: 14, color: '#6b7280' }}>Memeriksa sesi...</p>
+          <p style={{ fontSize: 14, color: '#6b7280', textAlign: 'center', margin: '18px 0 0' }}>Memeriksa sesi...</p>
         ) : (
-          <form onSubmit={onSubmit}>
-            <label style={labelStyle} htmlFor="username">
-              Username
-            </label>
+          <form onSubmit={onSubmit} style={{ marginTop: 22 }}>
+            <label style={labelStyle} htmlFor="username">Username</label>
             <input
               id="username"
               name="username"
@@ -314,9 +238,7 @@ function LoginPageInner() {
               required
             />
 
-            <label style={{ ...labelStyle, marginTop: 12 }} htmlFor="password">
-              Password
-            </label>
+            <label style={{ ...labelStyle, marginTop: 14 }} htmlFor="password">Password</label>
             <input
               id="password"
               name="password"
@@ -329,65 +251,16 @@ function LoginPageInner() {
               required
             />
 
-            {notice && (
-              <div
-                role="status"
-                style={{
-                  marginTop: 12,
-                  padding: '10px 12px',
-                  borderRadius: 8,
-                  background: '#fffbeb',
-                  color: '#92400e',
-                  border: '1px solid #fde68a',
-                  fontSize: 13,
-                }}
-              >
-                {notice}
-              </div>
-            )}
+            {notice && <div role="status" style={noticeBoxStyle}>{notice}</div>}
+            {error && <div role="alert" style={errorBoxStyle}>{error}</div>}
 
-            {error && (
-              <div
-                role="alert"
-                style={{
-                  marginTop: 12,
-                  padding: '10px 12px',
-                  borderRadius: 8,
-                  background: '#fef2f2',
-                  color: '#b91c1c',
-                  border: '1px solid #fecaca',
-                  fontSize: 13,
-                }}
-              >
-                {error}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={loading}
-              style={{
-                marginTop: 18,
-                width: '100%',
-                padding: '11px 14px',
-                borderRadius: 8,
-                border: 'none',
-                background: loading ? '#6b7280' : accent,
-                color: '#ffffff',
-                fontSize: 14,
-                fontWeight: 700,
-                cursor: loading ? 'not-allowed' : 'pointer',
-              }}
-            >
-              {loading ? 'Memproses...' : selectedTarget ? `Login ke ${targetEntityLabel(selectedTarget)}` : 'Login'}
+            <button type="submit" disabled={loading} style={submitStyle(accent, loading)}>
+              {loading ? 'Memproses...' : 'Masuk →'}
             </button>
           </form>
         )}
 
-        <div style={{ marginTop: 16, display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-          <a href="/" style={{ fontSize: 12, color: '#374151', textDecoration: 'none', fontWeight: 600 }}>Kembali ke Landing Page</a>
-          <p style={{ margin: 0, fontSize: 12, color: '#6b7280' }}>Akses dibatasi untuk akun WMS yang aktif.</p>
-        </div>
+        <a href="/" style={backLinkStyle}>← Kembali ke Portal Utama</a>
       </div>
     </main>
   );
@@ -395,56 +268,95 @@ function LoginPageInner() {
 
 export default function LoginPage() {
   return (
-    <Suspense fallback={<main style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}><p style={{ color: '#6b7280' }}>Memuat...</p></main>}>
+    <Suspense fallback={<main style={pageStyle}><p style={{ color: '#6b7280' }}>Memuat...</p></main>}>
       <LoginPageInner />
     </Suspense>
   );
 }
 
-function badge(color: string): React.CSSProperties {
-  return {
-    display: 'inline-block',
-    padding: '5px 12px',
-    borderRadius: 999,
-    fontSize: 12,
-    fontWeight: 800,
-    color,
-    background: '#ffffff',
-    border: `1px solid ${color}`,
-  };
-}
+const pageStyle: React.CSSProperties = {
+  minHeight: '100vh',
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  padding: '24px',
+  background: '#f7f7f8',
+  fontFamily: 'system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif',
+};
 
-function chooserBtnStyle(color: string): React.CSSProperties {
-  return {
-    width: '100%',
-    textAlign: 'left',
-    padding: '12px 14px',
-    borderRadius: 10,
-    border: `1px solid ${color}`,
-    background: '#fff',
-    color: '#111827',
-    cursor: 'pointer',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 3,
-  };
-}
+const cardStyle: React.CSSProperties = {
+  width: '100%',
+  maxWidth: 420,
+  background: '#ffffff',
+  border: '1px solid #e5e7eb',
+  borderRadius: 20,
+  padding: '32px 28px 24px',
+  boxShadow: '0 1px 2px rgba(0,0,0,0.04)',
+};
 
-const chooserSubStyle: React.CSSProperties = {
-  fontSize: 12,
+const logoWrapStyle: React.CSSProperties = {
+  width: 72,
+  height: 72,
+  margin: '0 auto 18px',
+  borderRadius: 18,
+  background: '#fafafa',
+  border: '1px solid #ececec',
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  padding: 12,
+};
+
+const logoStyle: React.CSSProperties = {
+  width: '100%',
+  height: '100%',
+  objectFit: 'contain',
+  display: 'block',
+};
+
+const titleStyle: React.CSSProperties = {
+  margin: 0,
+  fontSize: 28,
+  lineHeight: 1.2,
+  color: '#111827',
+  fontWeight: 800,
+  textAlign: 'center',
+  letterSpacing: -0.2,
+};
+
+const companyStyle: React.CSSProperties = {
+  margin: '10px 0 0',
+  fontSize: 11,
+  lineHeight: 1.7,
   color: '#6b7280',
+  textAlign: 'center',
+  letterSpacing: 0.8,
+  fontWeight: 700,
+  textTransform: 'uppercase',
+  minHeight: 18,
 };
 
-const linkBtnStyle: React.CSSProperties = {
-  padding: 0,
-  border: 'none',
-  background: 'transparent',
-  color: '#2563eb',
-  fontSize: 12,
-  fontWeight: 600,
-  cursor: 'pointer',
-  textDecoration: 'underline',
+const pillRowStyle: React.CSSProperties = {
+  marginTop: 22,
+  display: 'flex',
+  gap: 8,
+  justifyContent: 'center',
+  flexWrap: 'wrap',
 };
+
+function pillStyle(active: boolean, color: string): React.CSSProperties {
+  return {
+    padding: '8px 14px',
+    borderRadius: 999,
+    border: `1px solid ${active ? color : '#d1d5db'}`,
+    background: active ? '#fff' : '#fafafa',
+    color: active ? color : '#6b7280',
+    fontSize: 12,
+    fontWeight: 700,
+    cursor: 'pointer',
+    boxShadow: active ? `inset 0 0 0 1px ${color}` : 'none',
+  };
+}
 
 const labelStyle: React.CSSProperties = {
   display: 'block',
@@ -456,12 +368,59 @@ const labelStyle: React.CSSProperties = {
 
 const inputStyle: React.CSSProperties = {
   width: '100%',
-  padding: '10px 12px',
-  borderRadius: 8,
+  padding: '12px 13px',
+  borderRadius: 10,
   border: '1px solid #d1d5db',
   fontSize: 14,
   outline: 'none',
   boxSizing: 'border-box',
   background: '#ffffff',
   color: '#111827',
+};
+
+const noticeBoxStyle: React.CSSProperties = {
+  marginTop: 14,
+  padding: '10px 12px',
+  borderRadius: 10,
+  background: '#fffbeb',
+  color: '#92400e',
+  border: '1px solid #fde68a',
+  fontSize: 13,
+  lineHeight: 1.5,
+};
+
+const errorBoxStyle: React.CSSProperties = {
+  marginTop: 14,
+  padding: '10px 12px',
+  borderRadius: 10,
+  background: '#fef2f2',
+  color: '#b91c1c',
+  border: '1px solid #fecaca',
+  fontSize: 13,
+  lineHeight: 1.5,
+};
+
+function submitStyle(color: string, loading: boolean): React.CSSProperties {
+  return {
+    marginTop: 20,
+    width: '100%',
+    padding: '13px 16px',
+    borderRadius: 12,
+    border: `1px solid ${loading ? '#9ca3af' : color}`,
+    background: loading ? '#9ca3af' : color,
+    color: '#ffffff',
+    fontSize: 14,
+    fontWeight: 700,
+    cursor: loading ? 'not-allowed' : 'pointer',
+  };
+}
+
+const backLinkStyle: React.CSSProperties = {
+  display: 'block',
+  marginTop: 18,
+  textAlign: 'center',
+  fontSize: 12,
+  color: '#6b7280',
+  textDecoration: 'none',
+  fontWeight: 600,
 };
