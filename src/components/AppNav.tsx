@@ -1,7 +1,7 @@
-'use client';
+﻿'use client';
 
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 
 type AppUser = {
   username: string;
@@ -27,6 +27,8 @@ export default function AppNav({
   accentColor,
   logoSrc = '/images/logo-anemone.png',
   logoAlt = 'Logo Anemone',
+  variant = 'default',
+  rightActions,
 }: {
   user: AppUser;
   active?: ActiveKey;
@@ -35,6 +37,8 @@ export default function AppNav({
   accentColor?: string;
   logoSrc?: string;
   logoAlt?: string;
+  variant?: 'default' | 'compact';
+  rightActions?: ReactNode;
 }) {
   const router = useRouter();
   const [loggingOut, setLoggingOut] = useState(false);
@@ -56,6 +60,81 @@ export default function AppNav({
       router.refresh();
       setLoggingOut(false);
     }
+  }
+
+  const navLinks = (
+    <>
+      <a href="/" className={variant === 'compact' ? 'wms-topnav-link' : `wms-nav-link ${active === 'portal' ? 'wms-nav-link-active' : ''}`}>Portal</a>
+      {canOverview ? (
+        <a href="/overview" className={variant === 'compact' ? 'wms-topnav-link' : `wms-nav-link ${active === 'overview' ? 'wms-nav-link-active' : ''}`}>Overview</a>
+      ) : (
+        <span className={variant === 'compact' ? 'wms-topnav-link wms-topnav-link-disabled' : 'wms-nav-link wms-nav-link-disabled'} title="Akses terbatas (khusus scope ALL)">Overview</span>
+      )}
+      {canEpic ? (
+        <a href="/epic" className={variant === 'compact' ? 'wms-topnav-link' : `wms-nav-link ${active === 'epic' ? 'wms-nav-link-active' : ''}`} style={active === 'epic' ? { color: '#EA580C', fontWeight: 700 } : undefined}>CV. EPIC</a>
+      ) : (
+        <span className={variant === 'compact' ? 'wms-topnav-link wms-topnav-link-disabled' : 'wms-nav-link wms-nav-link-disabled'} title="Akses terbatas: khusus PT. GEA">CV. EPIC</span>
+      )}
+      {canGea ? (
+        <a href="/gea" className={variant === 'compact' ? 'wms-topnav-link' : `wms-nav-link ${active === 'gea' ? 'wms-nav-link-active' : ''}`} style={active === 'gea' ? { color: '#1D4ED8', fontWeight: 700 } : undefined}>PT. GEA</a>
+      ) : (
+        <span className={variant === 'compact' ? 'wms-topnav-link wms-topnav-link-disabled' : 'wms-nav-link wms-nav-link-disabled'} title="Akses terbatas: khusus CV. EPIC">PT. GEA</span>
+      )}
+      <a href="/hr-watchlist" className={variant === 'compact' ? 'wms-topnav-link' : `wms-nav-link ${active === 'hr-watchlist' ? 'wms-nav-link-active' : ''}`}>HR Watchlist</a>
+      {canManageUsers && (
+        <a href="/users" className={variant === 'compact' ? 'wms-topnav-link' : `wms-nav-link ${active === 'users' ? 'wms-nav-link-active' : ''}`}>Kelola User</a>
+      )}
+    </>
+  );
+
+  if (variant === 'compact') {
+    return (
+      <header
+        style={{
+          background: '#fff',
+          border: '1px solid #e5e7eb',
+          borderRadius: 14,
+          padding: '10px 14px',
+          marginBottom: 12,
+          boxShadow: '0 1px 2px rgba(15,23,42,0.03)',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+              <div style={{ width: 34, height: 34, borderRadius: 10, border: '1px solid #e5e7eb', background: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 4, flexShrink: 0 }}>
+                <img src={logoSrc} alt={logoAlt} style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }} />
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: 10, fontWeight: 800, color: '#94a3b8', letterSpacing: 0.6, lineHeight: 1.2 }}>WMS</div>
+                <div style={{ fontSize: 15, fontWeight: 800, color: accentColor || '#0f172a', lineHeight: 1.2, whiteSpace: 'nowrap' }}>{title}</div>
+              </div>
+            </div>
+            <div style={{ width: 1, height: 22, background: '#e5e7eb', flexShrink: 0 }} />
+            <nav aria-label="Navigasi utama" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              {navLinks}
+            </nav>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginLeft: 'auto' }}>
+            {rightActions}
+            {isLoggedIn ? (
+              <>
+                <div style={{ lineHeight: 1.2, textAlign: 'right' }}>
+                  <div style={{ fontSize: 12, fontWeight: 700, color: '#0f172a' }}>{user?.namaLengkap || user?.username}</div>
+                  <div style={{ fontSize: 11, color: '#64748b' }}>{role} · {scopeLabel(scope)}</div>
+                </div>
+                <button type="button" className="wms-btn" style={{ minHeight: 36, padding: '7px 12px' }} onClick={() => void handleLogout()} disabled={loggingOut}>
+                  {loggingOut ? '...' : 'Logout'}
+                </button>
+              </>
+            ) : (
+              <a href="/login" className="wms-btn wms-btn-primary" style={{ minHeight: 36, padding: '7px 12px' }}>Login</a>
+            )}
+          </div>
+        </div>
+      </header>
+    );
   }
 
   return (
@@ -90,31 +169,7 @@ export default function AppNav({
       </div>
 
       <nav className="wms-nav" style={{ marginTop: 14 }} aria-label="Navigasi utama">
-        <a href="/" className={`wms-nav-link ${active === 'portal' ? 'wms-nav-link-active' : ''}`}>Portal Utama</a>
-
-        {canOverview ? (
-          <a href="/overview" className={`wms-nav-link ${active === 'overview' ? 'wms-nav-link-active' : ''}`}>Executive Overview</a>
-        ) : (
-          <span className="wms-nav-link wms-nav-link-disabled" title="Akses terbatas (khusus scope ALL)">Executive Overview</span>
-        )}
-
-        {canEpic ? (
-          <a href="/epic" className={`wms-nav-link ${active === 'epic' ? 'wms-nav-link-active' : ''}`} style={active === 'epic' ? { borderColor: '#EA580C', color: '#EA580C' } : undefined}>CV. EPIC</a>
-        ) : (
-          <span className="wms-nav-link wms-nav-link-disabled" title="Akses terbatas: khusus PT. GEA">CV. EPIC</span>
-        )}
-
-        {canGea ? (
-          <a href="/gea" className={`wms-nav-link ${active === 'gea' ? 'wms-nav-link-active' : ''}`} style={active === 'gea' ? { borderColor: '#1D4ED8', color: '#1D4ED8' } : undefined}>PT. GEA</a>
-        ) : (
-          <span className="wms-nav-link wms-nav-link-disabled" title="Akses terbatas: khusus CV. EPIC">PT. GEA</span>
-        )}
-
-        <a href="/hr-watchlist" className={`wms-nav-link ${active === 'hr-watchlist' ? 'wms-nav-link-active' : ''}`}>HR Watchlist</a>
-
-        {canManageUsers && (
-          <a href="/users" className={`wms-nav-link ${active === 'users' ? 'wms-nav-link-active' : ''}`}>Kelola User</a>
-        )}
+        {navLinks}
       </nav>
     </header>
   );

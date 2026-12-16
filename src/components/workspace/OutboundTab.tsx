@@ -1,10 +1,10 @@
-'use client';
+﻿'use client';
 
 import { useMemo, useState } from 'react';
 import DialogModal from '@/components/ui/DialogModal';
 import SearchableSelect, { type SearchableOption } from '@/components/ui/SearchableSelect';
 import type { OutboundItem, StockItem, WarehouseEntity } from './types';
-import { Field, StatusPill, buttonGhost, buttonPrimary, formGrid, h3, inputStyle, panel, smallBtn, tableStyle, td, th, todayWitaIso } from './shared';
+import { Field, StatusPill, buttonGhost, buttonPrimary, formGrid, inputStyle, panel, smallBtn, tableStyle, td, th, todayWitaIso } from './shared';
 
 type OutletOption = { kodeOutlet: string; namaOutlet: string; kotaKab: string | null; leadTimeHari: number | null };
 
@@ -33,6 +33,7 @@ export default function OutboundTab({
   stockOptions: StockItem[];
   outletOptions: OutletOption[];
 }) {
+  const [openCreate, setOpenCreate] = useState(false);
   const [form, setForm] = useState<OutboundForm>(makeEmptyForm);
   const [dispatchModal, setDispatchModal] = useState<{ row: OutboundItem; noResi: string; tanggalDispatch: string } | null>(null);
   const [deliverModal, setDeliverModal] = useState<{ row: OutboundItem; tglAktualTiba: string } | null>(null);
@@ -69,6 +70,7 @@ export default function OutboundTab({
       await postJson(apiBase, 'POST', { ...form, qty: Number(form.qty) });
       pushToast('success', 'DO baru berhasil dibuat (DRAFT).');
       setForm(makeEmptyForm());
+      setOpenCreate(false);
       await onReload();
     } catch (err: any) {
       pushToast('error', err.message || 'Terjadi kesalahan.');
@@ -81,110 +83,62 @@ export default function OutboundTab({
     const nextMap: Record<string, string> = { DRAFT: 'PICKED', PICKED: 'DISPATCHED', DISPATCHED: 'DELIVERED' };
     const next = nextMap[row.status];
     if (!next) return;
-
-    if (next === 'DISPATCHED') {
-      setDispatchModal({ row, noResi: row.noResi || '', tanggalDispatch: '' });
-      return;
-    }
-    if (next === 'DELIVERED') {
-      setDeliverModal({ row, tglAktualTiba: '' });
-      return;
-    }
-
-    // DRAFT -> PICKED
+    if (next === 'DISPATCHED') { setDispatchModal({ row, noResi: row.noResi || '', tanggalDispatch: '' }); return; }
+    if (next === 'DELIVERED') { setDeliverModal({ row, tglAktualTiba: '' }); return; }
     setBusy(true);
     try {
       await postJson(apiBase, 'PATCH', { noDo: row.noDo, status: next });
       pushToast('success', `DO ${row.noDo} diperbarui ke ${next}.`);
       await onReload();
-    } catch (err: any) {
-      pushToast('error', err.message || 'Terjadi kesalahan.');
-    } finally {
-      setBusy(false);
-    }
+    } catch (err: any) { pushToast('error', err.message || 'Terjadi kesalahan.'); }
+    finally { setBusy(false); }
   }
 
   async function submitDispatchModal() {
     if (!dispatchModal) return;
     setBusy(true);
     try {
-      await postJson(apiBase, 'PATCH', {
-        noDo: dispatchModal.row.noDo,
-        status: 'DISPATCHED',
-        noResi: dispatchModal.noResi.trim() || undefined,
-        tanggalDispatch: dispatchModal.tanggalDispatch || undefined,
-      });
+      await postJson(apiBase, 'PATCH', { noDo: dispatchModal.row.noDo, status: 'DISPATCHED', noResi: dispatchModal.noResi.trim() || undefined, tanggalDispatch: dispatchModal.tanggalDispatch || undefined });
       pushToast('success', `DO ${dispatchModal.row.noDo} diperbarui ke DISPATCHED.`);
       setDispatchModal(null);
       await onReload();
-    } catch (err: any) {
-      pushToast('error', err.message || 'Terjadi kesalahan.');
-    } finally {
-      setBusy(false);
-    }
+    } catch (err: any) { pushToast('error', err.message || 'Terjadi kesalahan.'); }
+    finally { setBusy(false); }
   }
 
   async function submitDeliverModal() {
     if (!deliverModal) return;
     setBusy(true);
     try {
-      await postJson(apiBase, 'PATCH', {
-        noDo: deliverModal.row.noDo,
-        status: 'DELIVERED',
-        tglAktualTiba: deliverModal.tglAktualTiba || undefined,
-      });
+      await postJson(apiBase, 'PATCH', { noDo: deliverModal.row.noDo, status: 'DELIVERED', tglAktualTiba: deliverModal.tglAktualTiba || undefined });
       pushToast('success', `DO ${deliverModal.row.noDo} diperbarui ke DELIVERED.`);
       setDeliverModal(null);
       await onReload();
-    } catch (err: any) {
-      pushToast('error', err.message || 'Terjadi kesalahan.');
-    } finally {
-      setBusy(false);
-    }
+    } catch (err: any) { pushToast('error', err.message || 'Terjadi kesalahan.'); }
+    finally { setBusy(false); }
   }
 
   return (
     <section style={{ marginTop: 14 }}>
       <div style={panel}>
-        <h3 style={h3}>Buat DO Baru (Draft)</h3>
-        <form onSubmit={submitOutbound} style={formGrid}>
-          <Field label="No. DO"><input style={inputStyle} value={form.noDo} onChange={(e) => setForm({ ...form, noDo: e.target.value })} required /></Field>
-          <Field label="Tanggal Order"><input style={inputStyle} type="date" value={form.tanggalOrder} onChange={(e) => setForm({ ...form, tanggalOrder: e.target.value })} /></Field>
-          <Field label="Outlet (Kode / Nama)">
-            <SearchableSelect
-              value={form.kodeOutlet}
-              onChange={(v) => setForm((prev) => ({ ...prev, kodeOutlet: v }))}
-              options={outletSelectOptions}
-              placeholder="Cari kode / nama / wilayah outlet..."
-              required
-            />
-          </Field>
-          <Field label="Kode Barang">
-            <SearchableSelect
-              value={form.kodeBarang}
-              onChange={(v) => setForm((prev) => ({ ...prev, kodeBarang: v }))}
-              options={skuOptions}
-              placeholder="Cari kode / nama barang..."
-              required
-            />
-          </Field>
-          <Field label="Qty"><input style={inputStyle} type="number" step="any" value={form.qty} onChange={(e) => setForm({ ...form, qty: e.target.value })} required /></Field>
-          <Field label="Ekspedisi (opsional)"><input style={inputStyle} value={form.ekspedisi} onChange={(e) => setForm({ ...form, ekspedisi: e.target.value })} /></Field>
-          <div style={{ alignSelf: 'end' }}><button type="submit" style={buttonPrimary(color)} disabled={busy}>Simpan DO</button></div>
-        </form>
-        <p style={{ margin: '8px 0 0', fontSize: 12, color: '#6b7280' }}>Stok divalidasi sebelum simpan. Nama outlet & lead time diambil otomatis dari DB_MASTER (jika tersedia).</p>
-      </div>
-
-      <div style={{ ...panel, marginTop: 12 }}>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: 8 }}>
-          <h3 style={{ ...h3, margin: 0, flex: 1 }}>Daftar Outbound DO</h3>
-          <select style={inputStyle} value={statusFilter} onChange={(e) => onStatusChange(e.target.value)}>
-            <option value="">Semua Status</option>
-            <option value="DRAFT">DRAFT</option><option value="PICKED">PICKED</option><option value="DISPATCHED">DISPATCHED</option><option value="DELIVERED">DELIVERED</option><option value="CANCELLED">CANCELLED</option>
-          </select>
-          <input style={{ ...inputStyle, maxWidth: 220 }} placeholder="Cari No DO / outlet..." value={query} onChange={(e) => onQueryChange(e.target.value)} />
-          <button style={buttonGhost} onClick={onSearch} disabled={busy}>Cari</button>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', marginBottom: 12 }}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end', flex: 1 }}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: '#4b5563', fontWeight: 600, minWidth: 160 }}>
+              Status
+              <select style={inputStyle} value={statusFilter} onChange={(e) => onStatusChange(e.target.value)}>
+                <option value="">Semua Status</option>
+                <option value="DRAFT">DRAFT</option><option value="PICKED">PICKED</option><option value="DISPATCHED">DISPATCHED</option><option value="DELIVERED">DELIVERED</option><option value="CANCELLED">CANCELLED</option>
+              </select>
+            </label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: '#4b5563', fontWeight: 600, flex: 1, minWidth: 200, maxWidth: 320 }}>
+              Pencarian
+              <input style={inputStyle} placeholder="Cari No DO / outlet..." value={query} onChange={(e) => onQueryChange(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); onSearch(); } }} />
+            </label>
+            <button style={buttonGhost} onClick={onSearch} disabled={busy} type="button">Cari</button>
+          </div>
+          <button style={buttonPrimary(color)} onClick={() => setOpenCreate(true)} disabled={busy} type="button">+ Buat DO Baru</button>
         </div>
+
         <div style={{ overflowX: 'auto' }}>
           <table style={tableStyle}>
             <thead><tr><th style={th}>No DO</th><th style={th}>Tgl Order</th><th style={th}>Outlet</th><th style={th}>Kode Barang</th><th style={th}>Qty</th><th style={th}>Status</th><th style={th}>LT</th><th style={th}>Selisih</th><th style={th}>Aksi</th></tr></thead>
@@ -203,9 +157,7 @@ export default function OutboundTab({
                       <td style={td}><StatusPill status={r.status} /></td>
                       <td style={td}>{r.leadTimeHari ?? '-'}</td>
                       <td style={{ ...td, color: (r.selisihHari ?? 0) > 0 ? '#B91C1C' : '#111827' }}>{r.selisihHari ?? '-'}</td>
-                      <td style={td}>
-                        {nextLabel ? <button style={smallBtn(color)} onClick={() => void advanceOutbound(r)} disabled={busy}>{nextLabel}</button> : <span style={{ color: '#6b7280' }}>-</span>}
-                      </td>
+                      <td style={td}>{nextLabel ? <button style={smallBtn(color)} onClick={() => void advanceOutbound(r)} disabled={busy} type="button">{nextLabel}</button> : <span style={{ color: '#6b7280' }}>-</span>}</td>
                     </tr>
                   );
                 })}
@@ -214,46 +166,35 @@ export default function OutboundTab({
         </div>
       </div>
 
-      <DialogModal
-        open={!!dispatchModal}
-        title="Dispatch DO"
-        description={dispatchModal ? `Konfirmasi dispatch untuk ${dispatchModal.row.noDo}. Isi nomor resi (opsional) dan tanggal dispatch.` : undefined}
-        confirmLabel="Simpan Dispatch"
-        onClose={() => !busy && setDispatchModal(null)}
-        onConfirm={() => void submitDispatchModal()}
-        busy={busy}
-      >
+      <DialogModal open={openCreate} title="Buat DO Baru" description="Buat delivery order baru (status awal DRAFT)." onClose={() => { if (!busy) setOpenCreate(false); }} confirmLabel="Simpan DO" cancelLabel="Batal" onConfirm={() => { const formEl = document.getElementById('outbound-form') as HTMLFormElement | null; formEl?.requestSubmit(); }} busy={busy}>
+        <form id="outbound-form" onSubmit={submitOutbound} style={formGrid}>
+          <Field label="No. DO"><input style={inputStyle} value={form.noDo} onChange={(e) => setForm({ ...form, noDo: e.target.value })} required /></Field>
+          <Field label="Tanggal Order"><input style={inputStyle} type="date" value={form.tanggalOrder} onChange={(e) => setForm({ ...form, tanggalOrder: e.target.value })} /></Field>
+          <Field label="Outlet (Kode / Nama)">
+            <SearchableSelect value={form.kodeOutlet} onChange={(v) => setForm((prev) => ({ ...prev, kodeOutlet: v }))} options={outletSelectOptions} placeholder="Cari kode / nama / wilayah outlet..." required />
+          </Field>
+          <Field label="Kode Barang">
+            <SearchableSelect value={form.kodeBarang} onChange={(v) => setForm((prev) => ({ ...prev, kodeBarang: v }))} options={skuOptions} placeholder="Cari kode / nama barang..." required />
+          </Field>
+          <Field label="Qty"><input style={inputStyle} type="number" step="any" value={form.qty} onChange={(e) => setForm({ ...form, qty: e.target.value })} required /></Field>
+          <Field label="Ekspedisi (opsional)"><input style={inputStyle} value={form.ekspedisi} onChange={(e) => setForm({ ...form, ekspedisi: e.target.value })} /></Field>
+        </form>
+        <p style={{ margin: '10px 0 0', fontSize: 12, color: '#6b7280' }}>Stok divalidasi sebelum simpan. Nama outlet & lead time diambil otomatis dari DB_MASTER (jika tersedia).</p>
+      </DialogModal>
+
+      <DialogModal open={!!dispatchModal} title="Dispatch DO" description={dispatchModal ? `Konfirmasi dispatch untuk ${dispatchModal.row.noDo}. Isi nomor resi (opsional) dan tanggal dispatch.` : undefined} confirmLabel="Simpan Dispatch" onClose={() => !busy && setDispatchModal(null)} onConfirm={() => void submitDispatchModal()} busy={busy}>
         {dispatchModal && (
           <div style={{ display: 'grid', gap: 12 }}>
-            <label className="wms-field-label">
-              Nomor Resi (opsional)
-              <input className="wms-input" value={dispatchModal.noResi} onChange={(e) => setDispatchModal({ ...dispatchModal, noResi: e.target.value })} placeholder="Contoh: JNE123456789" />
-            </label>
-            <label className="wms-field-label">
-              Tanggal Dispatch
-              <input className="wms-input" type="date" value={dispatchModal.tanggalDispatch} onChange={(e) => setDispatchModal({ ...dispatchModal, tanggalDispatch: e.target.value })} />
-              <span className="wms-field-hint">Kosongkan untuk memakai tanggal hari ini (WITA).</span>
-            </label>
+            <label className="wms-field-label">Nomor Resi (opsional)<input className="wms-input" value={dispatchModal.noResi} onChange={(e) => setDispatchModal({ ...dispatchModal, noResi: e.target.value })} placeholder="Contoh: JNE123456789" /></label>
+            <label className="wms-field-label">Tanggal Dispatch<input className="wms-input" type="date" value={dispatchModal.tanggalDispatch} onChange={(e) => setDispatchModal({ ...dispatchModal, tanggalDispatch: e.target.value })} /><span className="wms-field-hint">Kosongkan untuk memakai tanggal hari ini (WITA).</span></label>
           </div>
         )}
       </DialogModal>
 
-      <DialogModal
-        open={!!deliverModal}
-        title="Konfirmasi DO Delivered"
-        description={deliverModal ? `Set status DELIVERED untuk ${deliverModal.row.noDo}.` : undefined}
-        confirmLabel="Simpan Delivered"
-        onClose={() => !busy && setDeliverModal(null)}
-        onConfirm={() => void submitDeliverModal()}
-        busy={busy}
-      >
+      <DialogModal open={!!deliverModal} title="Konfirmasi DO Delivered" description={deliverModal ? `Set status DELIVERED untuk ${deliverModal.row.noDo}.` : undefined} confirmLabel="Simpan Delivered" onClose={() => !busy && setDeliverModal(null)} onConfirm={() => void submitDeliverModal()} busy={busy}>
         {deliverModal && (
           <div style={{ display: 'grid', gap: 12 }}>
-            <label className="wms-field-label">
-              Tanggal Aktual Tiba
-              <input className="wms-input" type="date" value={deliverModal.tglAktualTiba} onChange={(e) => setDeliverModal({ ...deliverModal, tglAktualTiba: e.target.value })} />
-              <span className="wms-field-hint">Kosongkan untuk memakai tanggal hari ini (WITA). Selisih hari dihitung otomatis.</span>
-            </label>
+            <label className="wms-field-label">Tanggal Aktual Tiba<input className="wms-input" type="date" value={deliverModal.tglAktualTiba} onChange={(e) => setDeliverModal({ ...deliverModal, tglAktualTiba: e.target.value })} /><span className="wms-field-hint">Kosongkan untuk memakai tanggal hari ini (WITA). Selisih hari dihitung otomatis.</span></label>
           </div>
         )}
       </DialogModal>

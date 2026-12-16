@@ -1,8 +1,8 @@
-'use client';
+﻿'use client';
 
 import { useMemo, useState } from 'react';
 import type { StockItem, WorkspaceSummary } from './types';
-import { KpiCard, StatusPill, controlLabel, inputStyle, kpiGrid, panel, tableStyle, td, th } from './shared';
+import { StatusPill, inputStyle, panel, tableStyle, td, th, buttonGhost } from './shared';
 
 export default function StockTab({
   color,
@@ -25,32 +25,51 @@ export default function StockTab({
     });
   }, [stock, stockFilter, stockQ]);
 
+  const metrics = [
+    { label: 'Total SKU Aktif', value: summary?.totalSkuAktif ?? 0, accent: color },
+    { label: 'SKU Menipis', value: summary?.jumlahMenipis ?? 0, accent: '#B45309' },
+    { label: 'SKU Habis', value: summary?.jumlahHabis ?? 0, accent: '#B91C1C' },
+    { label: 'DO Bulan Ini', value: summary?.totalDoBulanBerjalan ?? 0, accent: '#0f172a' },
+    { label: 'Inbound Bulan Ini', value: summary?.totalInboundBulanBerjalan ?? 0, accent: '#0f172a' },
+  ];
+
   return (
     <section style={{ marginTop: 14 }}>
-      <div style={kpiGrid}>
-        <KpiCard label="Total SKU Aktif" value={summary?.totalSkuAktif ?? 0} accent={color} />
-        <KpiCard label="SKU Menipis" value={summary?.jumlahMenipis ?? 0} accent="#B45309" />
-        <KpiCard label="SKU Habis" value={summary?.jumlahHabis ?? 0} accent="#B91C1C" />
-        <KpiCard label="DO Bulan Ini" value={summary?.totalDoBulanBerjalan ?? 0} accent="#111827" />
-        <KpiCard label="Inbound Bulan Ini" value={summary?.totalInboundBulanBerjalan ?? 0} accent="#111827" />
-      </div>
-      <div style={{ ...panel, marginTop: 12 }}>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
-          <label style={controlLabel}>
-            Filter Status
-            <select value={stockFilter} onChange={(e) => setStockFilter(e.target.value as 'ALL' | 'AMAN' | 'MENIPIS' | 'HABIS')} style={inputStyle}>
-              <option value="ALL">Semua</option>
-              <option value="AMAN">Aman</option>
-              <option value="MENIPIS">Menipis</option>
-              <option value="HABIS">Habis</option>
-            </select>
-          </label>
-          <label style={{ ...controlLabel, flex: 1, minWidth: 220 }}>
-            Cari Kode/Nama Barang
-            <input value={stockQ} onChange={(e) => setStockQ(e.target.value)} placeholder="Kode atau nama..." style={inputStyle} />
-          </label>
+      <div style={{ ...panel, padding: '12px 14px', marginBottom: 12 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 0 }}>
+          {metrics.map((m, idx) => (
+            <div key={m.label} style={{ padding: '6px 12px', borderLeft: idx === 0 ? 'none' : '1px solid #eef2f7', minWidth: 0 }}>
+              <div style={{ fontSize: 11, color: '#64748b', fontWeight: 600, whiteSpace: 'nowrap' }}>{m.label}</div>
+              <div style={{ marginTop: 4, fontSize: 22, fontWeight: 800, color: m.accent, lineHeight: 1.1 }}>{m.value}</div>
+            </div>
+          ))}
         </div>
-        <div style={{ overflowX: 'auto', marginTop: 10 }}>
+      </div>
+
+      <div style={panel}>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', marginBottom: 12 }}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end', flex: 1 }}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: '#4b5563', fontWeight: 600, minWidth: 150 }}>
+              Status Stok
+              <select value={stockFilter} onChange={(e) => setStockFilter(e.target.value as 'ALL' | 'AMAN' | 'MENIPIS' | 'HABIS')} style={inputStyle}>
+                <option value="ALL">Semua</option>
+                <option value="AMAN">Aman</option>
+                <option value="MENIPIS">Menipis</option>
+                <option value="HABIS">Habis</option>
+              </select>
+            </label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: '#4b5563', fontWeight: 600, flex: 1, minWidth: 220, maxWidth: 360 }}>
+              Pencarian
+              <input value={stockQ} onChange={(e) => setStockQ(e.target.value)} placeholder="Cari kode / nama barang..." style={inputStyle} />
+            </label>
+            {stockQ && <button type="button" style={buttonGhost} onClick={() => setStockQ('')}>Reset</button>}
+          </div>
+          <div style={{ fontSize: 12, color: '#64748b', paddingBottom: 8 }}>
+            Menampilkan <strong style={{ color: '#0f172a' }}>{filteredStock.length}</strong> SKU
+          </div>
+        </div>
+
+        <div style={{ overflowX: 'auto' }}>
           <table style={tableStyle}>
             <thead>
               <tr>

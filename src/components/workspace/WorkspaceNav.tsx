@@ -1,5 +1,6 @@
-'use client';
+﻿'use client';
 
+import { useEffect, useRef, useState } from 'react';
 import type { WorkspaceTabKey } from './types';
 
 type NavItem = {
@@ -7,13 +8,6 @@ type NavItem = {
   label: string;
   badge?: number;
   badgeTone?: 'neutral' | 'warn' | 'danger';
-};
-
-type NavGroup = {
-  key: string;
-  label: string;
-  items: NavItem[];
-  placeholders?: string[];
 };
 
 export default function WorkspaceNav({
@@ -27,140 +21,166 @@ export default function WorkspaceNav({
   accentColor: string;
   counts?: { activeDo?: number; openOpname?: number };
 }) {
-  const groups: NavGroup[] = [
-    {
-      key: 'operasional',
-      label: 'Operasional Gudang',
-      items: [
-        { key: 'stok', label: 'Kontrol Stok' },
-        { key: 'inbound', label: 'Inbound & QC' },
-        {
-          key: 'outbound',
-          label: 'Outbound DO',
-          badge: counts?.activeDo && counts.activeDo > 0 ? counts.activeDo : undefined,
-          badgeTone: 'warn',
-        },
-        {
-          key: 'opname',
-          label: 'Stock Opname',
-          badge: counts?.openOpname && counts.openOpname > 0 ? counts.openOpname : undefined,
-          badgeTone: 'danger',
-        },
-        { key: 'procurement', label: 'Pengajuan Order' },
-      ],
-    },
-    {
-      key: 'admin',
-      label: 'Administrasi & Laporan (Slot Persiapan)',
-      items: [],
-      placeholders: ['Master Data & Cut-Over', 'Transfer Antar Gudang', 'Pusat Laporan'],
-    },
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    function onDocDown(e: MouseEvent) {
+      if (!menuRef.current) return;
+      if (!menuRef.current.contains(e.target as Node)) setMenuOpen(false);
+    }
+    document.addEventListener('mousedown', onDocDown);
+    return () => document.removeEventListener('mousedown', onDocDown);
+  }, []);
+
+  const items: NavItem[] = [
+    { key: 'stok', label: 'Kontrol Stok' },
+    { key: 'inbound', label: 'Inbound & QC' },
+    { key: 'outbound', label: 'Outbound DO', badge: counts?.activeDo && counts.activeDo > 0 ? counts.activeDo : undefined, badgeTone: 'warn' },
+    { key: 'opname', label: 'Stock Opname', badge: counts?.openOpname && counts.openOpname > 0 ? counts.openOpname : undefined, badgeTone: 'danger' },
+    { key: 'procurement', label: 'Pengajuan Order' },
+  ];
+
+  const soonItems = [
+    'Master Data & Cut-Over 2027',
+    'Transfer Antar Gudang',
+    'Pusat Laporan',
+    'Import & Export Data (CSV)',
   ];
 
   return (
-    <div style={{ marginTop: 14, display: 'grid', gap: 10 }}>
-      {groups.map((group) => (
-        <section key={group.key} className="wms-card" style={{ padding: 10 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
-            <span style={{ fontSize: 11, fontWeight: 800, color: '#64748b', letterSpacing: 0.4, textTransform: 'uppercase' }}>
-              {group.label}
-            </span>
-            {group.key === 'admin' && (
-              <span className="wms-badge" style={{ background: '#f8fafc', color: '#64748b', borderColor: '#e2e8f0' }}>
-                Segera Hadir
-              </span>
-            )}
-          </div>
-
-          <div
-            style={{
-              display: 'flex',
-              gap: 8,
-              overflowX: 'auto',
-              overflowY: 'hidden',
-              WebkitOverflowScrolling: 'touch',
-              paddingBottom: 2,
-              scrollbarWidth: 'thin',
-            }}
-          >
-            {group.items.map((item) => {
-              const isActive = active === item.key;
-              return (
-                <button
-                  key={item.key}
-                  type="button"
-                  onClick={() => onChange(item.key)}
+    <div
+      style={{
+        marginTop: 6,
+        marginBottom: 14,
+        borderBottom: '1px solid #e5e7eb',
+        display: 'flex',
+        alignItems: 'flex-end',
+        justifyContent: 'space-between',
+        gap: 12,
+      }}
+    >
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'flex-end',
+          gap: 2,
+          overflowX: 'auto',
+          overflowY: 'hidden',
+          WebkitOverflowScrolling: 'touch',
+          scrollbarWidth: 'thin',
+          flex: 1,
+          minWidth: 0,
+        }}
+      >
+        {items.map((item) => {
+          const isActive = active === item.key;
+          return (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => onChange(item.key)}
+              style={{
+                minHeight: 44,
+                padding: '10px 14px',
+                border: 'none',
+                borderBottom: `2px solid ${isActive ? accentColor : 'transparent'}`,
+                background: 'transparent',
+                color: isActive ? accentColor : '#64748b',
+                fontSize: 13,
+                fontWeight: isActive ? 700 : 600,
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 8,
+                marginBottom: -1,
+                flex: '0 0 auto',
+              }}
+            >
+              <span>{item.label}</span>
+              {typeof item.badge === 'number' && (
+                <span
                   style={{
-                    minHeight: 42,
-                    padding: '9px 12px',
-                    borderRadius: 10,
-                    border: `1px solid ${isActive ? accentColor : '#d1d5db'}`,
-                    background: isActive ? '#fff' : '#fff',
-                    color: isActive ? accentColor : '#374151',
-                    fontSize: 13,
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    whiteSpace: 'nowrap',
+                    minWidth: 18,
+                    height: 18,
+                    padding: '0 5px',
+                    borderRadius: 999,
                     display: 'inline-flex',
                     alignItems: 'center',
-                    gap: 8,
-                    boxShadow: isActive ? `inset 0 -2px 0 ${accentColor}` : 'none',
-                    flex: '0 0 auto',
+                    justifyContent: 'center',
+                    fontSize: 10,
+                    fontWeight: 800,
+                    background: item.badgeTone === 'danger' ? '#fef2f2' : item.badgeTone === 'warn' ? '#fff7ed' : '#f1f5f9',
+                    color: item.badgeTone === 'danger' ? '#b91c1c' : item.badgeTone === 'warn' ? '#c2410c' : '#475569',
+                    border: `1px solid ${item.badgeTone === 'danger' ? '#fecaca' : item.badgeTone === 'warn' ? '#fed7aa' : '#e2e8f0'}`,
+                    lineHeight: 1,
                   }}
                 >
-                  <span>{item.label}</span>
-                  {typeof item.badge === 'number' && (
-                    <span
-                      style={{
-                        minWidth: 20,
-                        height: 20,
-                        padding: '0 6px',
-                        borderRadius: 999,
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        fontSize: 11,
-                        fontWeight: 800,
-                        background: item.badgeTone === 'danger' ? '#fef2f2' : item.badgeTone === 'warn' ? '#fff7ed' : '#f1f5f9',
-                        color: item.badgeTone === 'danger' ? '#b91c1c' : item.badgeTone === 'warn' ? '#c2410c' : '#475569',
-                        border: `1px solid ${item.badgeTone === 'danger' ? '#fecaca' : item.badgeTone === 'warn' ? '#fed7aa' : '#e2e8f0'}`,
-                      }}
-                    >
-                      {item.badge}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
+                  {item.badge}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
 
-            {group.placeholders?.map((label) => (
-              <span
+      <div ref={menuRef} style={{ position: 'relative', flex: '0 0 auto', paddingBottom: 4 }}>
+        <button
+          type="button"
+          onClick={() => setMenuOpen((v) => !v)}
+          className="wms-btn"
+          style={{ minHeight: 36, padding: '7px 12px', fontSize: 13, color: '#475569', background: '#fff' }}
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
+        >
+          Menu Lainnya <span style={{ fontSize: 10, marginLeft: 2 }}>▾</span>
+        </button>
+
+        {menuOpen && (
+          <div
+            role="menu"
+            style={{
+              position: 'absolute',
+              right: 0,
+              top: 'calc(100% + 6px)',
+              width: 280,
+              background: '#fff',
+              border: '1px solid #e5e7eb',
+              borderRadius: 12,
+              boxShadow: '0 10px 24px rgba(15,23,42,0.10)',
+              padding: 6,
+              zIndex: 30,
+            }}
+          >
+            <div style={{ padding: '8px 10px', fontSize: 11, fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: 0.4 }}>
+              Fitur Lanjutan
+            </div>
+            {soonItems.map((label) => (
+              <div
                 key={label}
+                role="menuitem"
                 aria-disabled="true"
                 style={{
-                  minHeight: 42,
-                  padding: '9px 12px',
-                  borderRadius: 10,
-                  border: '1px dashed #cbd5e1',
-                  background: '#f8fafc',
-                  color: '#94a3b8',
-                  fontSize: 13,
-                  fontWeight: 600,
-                  whiteSpace: 'nowrap',
-                  display: 'inline-flex',
+                  display: 'flex',
                   alignItems: 'center',
-                  gap: 8,
-                  flex: '0 0 auto',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                  padding: '10px 10px',
+                  borderRadius: 8,
+                  color: '#64748b',
+                  fontSize: 13,
                 }}
-                title="Modul ini akan tersedia pada tahap berikutnya"
               >
-                {label}
-                <span style={{ fontSize: 10, fontWeight: 700, color: '#94a3b8' }}>Segera Hadir</span>
-              </span>
+                <span>{label}</span>
+                <span style={{ fontSize: 10, fontWeight: 700, color: '#94a3b8', background: '#f8fafc', border: '1px solid #e2e8f0', padding: '2px 6px', borderRadius: 999, whiteSpace: 'nowrap' }}>
+                  Segera Hadir
+                </span>
+              </div>
             ))}
           </div>
-        </section>
-      ))}
+        )}
+      </div>
     </div>
   );
 }

@@ -216,39 +216,41 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
     return { activeDo, openOpname };
   }, [outboundRows, opnameRows]);
 
-  const activeTabLabel: Record<WorkspaceTabKey, string> = {
-    stok: 'Kontrol Stok',
-    inbound: 'Inbound & QC',
-    outbound: 'Outbound DO',
-    opname: 'Stock Opname',
-    procurement: 'Pengajuan Order',
-  };
-
   return (
-    <main style={{ maxWidth: 1360, margin: '0 auto', padding: '20px 16px 40px' }}>
+    <main style={{ maxWidth: 1360, margin: '0 auto', padding: '16px 16px 40px' }}>
       <AppNav
         user={user}
         active={entity === 'EPIC' ? 'epic' : 'gea'}
-        title={`Workspace Gudang ${label}`}
-        subtitle={`Operasional gudang ${label} - stok, inbound, outbound, opname, dan procurement.`}
+        title={label}
         accentColor={color}
         logoSrc={entityLogoSrc}
         logoAlt={entityLogoAlt}
+        variant="compact"
+        rightActions={
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: '#64748b', fontWeight: 600 }}>
+              <span style={{ whiteSpace: 'nowrap' }}>Bulan Kerja</span>
+              <input
+                type="month"
+                value={month}
+                onChange={(e) => setMonth(e.target.value)}
+                className="wms-input"
+                style={{ width: 150, minHeight: 36, padding: '7px 10px' }}
+              />
+            </label>
+            <button
+              type="button"
+              onClick={refreshCurrent}
+              className="wms-btn"
+              disabled={busy}
+              style={{ minHeight: 36, padding: '7px 12px', borderColor: color, color }}
+              title="Refresh data"
+            >
+              {busy ? 'Memuat…' : '↻ Refresh'}
+            </button>
+          </div>
+        }
       />
-
-      <section className="wms-card" style={{ padding: 14, marginBottom: 12 }}>
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
-          <label style={controlLabel}>Bulan Kerja
-            <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} style={inputStyle} />
-          </label>
-          <button onClick={refreshCurrent} style={buttonPrimary(color)} disabled={busy}>
-            {busy ? 'Memuat...' : 'Refresh Data'}
-          </button>
-          <span style={{ fontSize: 12, color: '#64748b', paddingBottom: 10 }}>
-            Tab aktif: <strong style={{ color: '#0f172a' }}>{activeTabLabel[tab]}</strong>
-          </span>
-        </div>
-      </section>
 
       <WorkspaceNav active={tab} onChange={setTab} accentColor={color} counts={counts} />
 
@@ -349,6 +351,3 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
   );
 }
 
-const controlLabel: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: '#4b5563', fontWeight: 600 };
-const inputStyle: React.CSSProperties = { padding: '9px 10px', borderRadius: 8, border: '1px solid #d1d5db', background: '#fff', fontSize: 13, color: '#111827', minWidth: 0, minHeight: 40 };
-const buttonPrimary = (color: string): React.CSSProperties => ({ padding: '10px 14px', borderRadius: 8, border: `1px solid ${color}`, background: color, color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer', minHeight: 40 });
