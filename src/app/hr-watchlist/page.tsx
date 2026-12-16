@@ -1,7 +1,9 @@
-﻿import { asc, eq } from 'drizzle-orm';
+import { asc, eq } from 'drizzle-orm';
+import { redirect } from 'next/navigation';
 
 import { dbMaster } from '@/db';
 import { masterOutlet } from '@/db/schema/master';
+import { canManageUsers } from '@/lib/user-admin';
 import { getSessionFromCookies } from '@/lib/server-auth';
 import HrWatchlistClient from './HrWatchlistClient';
 
@@ -13,11 +15,14 @@ type MasterOutletOption = {
 
 export default async function HrWatchlistPage() {
   const session = await getSessionFromCookies().catch(() => null);
+  if (!session) redirect('/login?next=/hr-watchlist');
+  if (!canManageUsers(session.role)) redirect('/');
 
   let outletOptions: MasterOutletOption[] = [];
-  const role = String(session?.role || '').trim().toUpperCase();
+  const role = String(session.role || '').trim().toUpperCase();
   const isSpv = role === 'SPV';
 
+  // Outlet options for SPV create/edit form.
   if (isSpv) {
     try {
       outletOptions = await dbMaster
@@ -37,18 +42,13 @@ export default async function HrWatchlistPage() {
 
   return (
     <HrWatchlistClient
-      user={
-        session
-          ? {
-              id: session.id,
-              username: session.username,
-              namaLengkap: session.namaLengkap,
-              role: session.role,
-            }
-          : null
-      }
+      user={{
+        id: session.id,
+        username: session.username,
+        namaLengkap: session.namaLengkap,
+        role: session.role,
+      }}
       outletOptions={outletOptions}
     />
   );
 }
-

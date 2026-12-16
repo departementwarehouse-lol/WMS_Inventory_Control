@@ -169,7 +169,7 @@ button:disabled { cursor: not-allowed; opacity: 0.72; }
 .wms-side-brand-over { font-size: 10px; font-weight: 800; color: #94a3b8; letter-spacing: 0.6; line-height: 1.2; }
 .wms-side-brand-name { font-size: 14px; font-weight: 800; color: #0f172a; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-.wms-side-nav { padding: 10px 8px; overflow-y: auto; flex: 1; }
+.wms-side-nav { padding: 10px 8px; overflow-y: auto; overflow-x: hidden; flex: 1; }
 .wms-side-group { margin-bottom: 14px; }
 .wms-side-group-label { padding: 6px 10px; font-size: 10px; font-weight: 800; color: #94a3b8; letter-spacing: 0.5; text-transform: uppercase; }
 .wms-side-link {

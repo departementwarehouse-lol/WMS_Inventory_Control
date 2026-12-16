@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
@@ -110,12 +110,7 @@ export default function AppShell({
     { key: 'procurement', label: 'Pengajuan Order', icon: 'file-text' },
   ];
 
-  const adminItems: { label: string; icon: IconName }[] = [
-    { label: 'Master Data & Cut-Over', icon: 'database' },
-    { label: 'Transfer Antar Gudang', icon: 'arrows-lr' },
-    { label: 'Pusat Laporan', icon: 'report' },
-  ];
-  const moreItems = ['Import Data (CSV)', 'Export Excel/PDF', 'Template Master Data'];
+  // Menu placeholder "Segera Hadir" disembunyikan sementara sampai modul siap.
 
   const brandName = activeModule === 'epic' ? 'CV. EPIC' : activeModule === 'gea' ? 'PT. GEA' : 'WMS Anemone';
   const brandColor = activeModule === 'epic' ? '#EA580C' : activeModule === 'gea' ? '#1D4ED8' : '#0f172a';
@@ -169,13 +164,15 @@ export default function AppShell({
         </div>
 
         <div className="wms-side-nav">
-          <div className="wms-side-group">
-            {!collapsed && <div className="wms-side-group-label">Entity Switcher</div>}
-            <div style={{ display: 'grid', gap: 4 }}>
-              {canEpic ? <EntityLink href="/epic" label="CV. EPIC" logo="/images/logo-epic.png" active={activeModule === 'epic'} /> : <EntityLink label="CV. EPIC (terkunci)" logo="/images/logo-epic.png" disabled />}
-              {canGea ? <EntityLink href="/gea" label="PT. GEA" logo="/images/logo-gea.png" active={activeModule === 'gea'} /> : <EntityLink label="PT. GEA (terkunci)" logo="/images/logo-gea.png" disabled />}
+          {(canEpic || canGea) && (
+            <div className="wms-side-group">
+              {!collapsed && <div className="wms-side-group-label">Entity Switcher</div>}
+              <div style={{ display: 'grid', gap: 4 }}>
+                {canEpic && <EntityLink href="/epic" label="CV. EPIC" logo="/images/logo-epic.png" active={activeModule === 'epic'} />}
+                {canGea && <EntityLink href="/gea" label="PT. GEA" logo="/images/logo-gea.png" active={activeModule === 'gea'} />}
+              </div>
             </div>
-          </div>
+          )}
 
           {workspaceNav && (
             <div className="wms-side-group">
@@ -204,27 +201,12 @@ export default function AppShell({
             </div>
           )}
 
-          {workspaceNav && (
-            <div className="wms-side-group">
-              {!collapsed && <div className="wms-side-group-label">Administrasi</div>}
-              <div style={{ display: 'grid', gap: 4 }}>
-                {adminItems.map((item) => (
-                  <div key={item.label} className="wms-side-link is-disabled" title={`${item.label} (Segera Hadir)`}>
-                    <span className="wms-side-link-icon"><Icon name={item.icon} /></span>
-                    {!collapsed && <span style={{ flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.label}</span>}
-                    {!collapsed && <span style={{ fontSize: 9, color: '#94a3b8', fontWeight: 700 }}>Soon</span>}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
           <div className="wms-side-group">
             {!collapsed && <div className="wms-side-group-label">Lintas Modul</div>}
             <div style={{ display: 'grid', gap: 4 }}>
               <SideLink href="/" label="Portal Utama" active={activeModule === 'portal'} icon="grid" />
-              {canOverview ? <SideLink href="/overview" label="Executive Overview" active={activeModule === 'overview'} icon="bar-chart" /> : <SideLink label="Executive Overview (terkunci)" disabled icon="bar-chart" />}
-              <SideLink href="/hr-watchlist" label="HR Watchlist" active={activeModule === 'hr-watchlist'} icon="user-check" />
+              {canOverview && <SideLink href="/overview" label="Executive Overview" active={activeModule === 'overview'} icon="bar-chart" />}
+              {canManageUsers && <SideLink href="/hr-watchlist" label="HR Watchlist" active={activeModule === 'hr-watchlist'} icon="user-check" />}
               {canManageUsers && <SideLink href="/users" label="Kelola User" active={activeModule === 'users'} icon="users" />}
             </div>
           </div>
@@ -261,22 +243,6 @@ export default function AppShell({
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end', marginLeft: 'auto' }}>
             {topbarRight}
-            <div ref={menuRef} style={{ position: 'relative', flexShrink: 0 }}>
-              <button type="button" className="wms-btn" style={{ minHeight: 34, padding: '6px 10px', fontSize: 12, whiteSpace: 'nowrap' }} onClick={() => setMenuOpen((v) => !v)} aria-haspopup="menu" aria-expanded={menuOpen}>
-                Menu Lainnya ▾
-              </button>
-              {menuOpen && (
-                <div role="menu" style={{ position: 'absolute', right: 0, top: 'calc(100% + 6px)', width: 260, background: '#fff', border: '1px solid #e5e7eb', borderRadius: 12, boxShadow: '0 10px 24px rgba(15,23,42,0.10)', padding: 6, zIndex: 30 }}>
-                  <div style={{ padding: '8px 10px', fontSize: 11, fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: 0.4 }}>Aksi / Fitur</div>
-                  {moreItems.map((label) => (
-                    <div key={label} role="menuitem" aria-disabled="true" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '10px 10px', borderRadius: 8, color: '#64748b', fontSize: 13 }}>
-                      <span>{label}</span>
-                      <span style={{ fontSize: 10, fontWeight: 700, color: '#94a3b8', background: '#f8fafc', border: '1px solid #e2e8f0', padding: '2px 6px', borderRadius: 999, whiteSpace: 'nowrap' }}>Segera Hadir</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
           </div>
         </header>
 

@@ -1,4 +1,4 @@
-﻿import { asc, desc, eq } from 'drizzle-orm';
+import { asc, desc, eq } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 
 import { dbMaster } from '@/db';
@@ -18,14 +18,16 @@ function jsonError(message: string, status = 400) {
   return NextResponse.json({ ok: false, error: message }, { status });
 }
 
-async function requireSpvSession() {
+const MANAGERIAL_ROLES = new Set(['SPV', 'SUPERVISOR', 'HOD']);
+
+async function requireManagerialSession() {
   const session = await getSessionFromCookies();
   if (!session) {
     return { ok: false as const, response: jsonError('Belum login.', 401) };
   }
   const role = String(session.role || '').trim().toUpperCase();
-  if (role !== 'SPV') {
-    return { ok: false as const, response: jsonError('Akses ditolak. Hanya SPV yang dapat mengubah data HR Watchlist.', 403) };
+  if (!MANAGERIAL_ROLES.has(role)) {
+    return { ok: false as const, response: jsonError('Akses ditolak. Hanya SPV/SUPERVISOR/HOD yang dapat mengakses HR Watchlist.', 403) };
   }
   return { ok: true as const, session };
 }
@@ -55,6 +57,8 @@ function serializeRow(row: {
 }
 
 export async function GET(request: Request) {
+  const auth = await requireManagerialSession();
+  if (!auth.ok) return auth.response;
   try {
     const url = new URL(request.url);
     const statusFilter = normalizeHrWatchlistStatusFilter(url.searchParams.get('status'));
@@ -98,7 +102,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const auth = await requireSpvSession();
+    const auth = await requireManagerialSession();
     if (!auth.ok) return auth.response;
 
     const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
@@ -213,7 +217,7 @@ export async function POST(request: Request) {
 
 export async function PATCH(request: Request) {
   try {
-    const auth = await requireSpvSession();
+    const auth = await requireManagerialSession();
     if (!auth.ok) return auth.response;
 
     const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
@@ -270,7 +274,7 @@ export async function PATCH(request: Request) {
 
 export async function DELETE(request: Request) {
   try {
-    const auth = await requireSpvSession();
+    const auth = await requireManagerialSession();
     if (!auth.ok) return auth.response;
 
     const url = new URL(request.url);

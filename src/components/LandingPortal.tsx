@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
@@ -87,15 +87,17 @@ export default function LandingPortal({ user, denied }: { user: PortalUser; deni
         </section>
 
         <section style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 20, alignItems: 'stretch' }}>
-          <EntityCard color={EPIC_COLOR} soft="#FFF7ED" badge="CV. EPIC" title="Gudang CV. EPIC" companyName="CV. EDUKASI PRATAMA INSAN CEMERLANG" href={enterHref('epic')} allowed={canEpic} lockedReason="Akses terbatas untuk akun PT. GEA" logoSrc="/images/logo-epic.png" logoAlt="Logo CV. EPIC" />
-          <EntityCard color={GEA_COLOR} soft="#EFF6FF" badge="PT. GEA" title="Gudang PT. GEA" companyName="PT. GUDANG EDUKASI ANAK" href={enterHref('gea')} allowed={canGea} lockedReason="Akses terbatas untuk akun CV. EPIC" logoSrc="/images/logo-gea.png" logoAlt="Logo PT. GEA" />
+          {canEpic && <EntityCard color={EPIC_COLOR} soft="#FFF7ED" badge="CV. EPIC" title="Gudang CV. EPIC" companyName="CV. EDUKASI PRATAMA INSAN CEMERLANG" href={enterHref('epic')} allowed={canEpic} lockedReason="Akses terbatas untuk akun PT. GEA" logoSrc="/images/logo-epic.png" logoAlt="Logo CV. EPIC" />}
+          {canGea && <EntityCard color={GEA_COLOR} soft="#EFF6FF" badge="PT. GEA" title="Gudang PT. GEA" companyName="PT. GUDANG EDUKASI ANAK" href={enterHref('gea')} allowed={canGea} lockedReason="Akses terbatas untuk akun CV. EPIC" logoSrc="/images/logo-gea.png" logoAlt="Logo PT. GEA" />}
         </section>
 
-        <section style={{ marginTop: 20, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14 }}>
-          <QuickCard title="Executive Overview" desc="Pantau ringkasan lintas gudang & performa pengiriman." href={overviewHref} disabled={isLoggedIn && !canOverview} disabledNote="Khusus akun dengan scope ALL" />
-          <QuickCard title="HR Watchlist Cabang Baru" desc="Pantau outlet/cabang baru dalam masa pemantauan HR." href="/hr-watchlist" />
-          {canManageUsers && <QuickCard title="Kelola User" desc="Tambah, ubah role, dan atur akses gudang pengguna." href="/users" />}
-        </section>
+        {(canOverview || canManageUsers) && (
+          <section style={{ marginTop: 20, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14 }}>
+            {canOverview && <QuickCard title="Executive Overview" desc="Pantau ringkasan lintas gudang & performa pengiriman." href={overviewHref} />}
+            {canManageUsers && <QuickCard title="HR Watchlist Cabang Baru" desc="Pantau outlet/cabang baru dalam masa pemantauan HR." href="/hr-watchlist" />}
+            {canManageUsers && <QuickCard title="Kelola User" desc="Tambah, ubah role, dan atur akses gudang pengguna." href="/users" />}
+          </section>
+        )}
 
         <footer style={{ marginTop: 'auto', paddingTop: 32, display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', fontSize: 12, color: '#94A3B8' }}>
           <span>© {new Date().getFullYear()} Anemone</span>
