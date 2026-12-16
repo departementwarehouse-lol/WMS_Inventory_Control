@@ -1,0 +1,142 @@
+'use client';
+
+import { useState } from 'react';
+import DialogModal from '@/components/ui/DialogModal';
+import type { ProcurementItem, WarehouseEntity } from './types';
+import { Field, StatusPill, buttonGhost, buttonPrimary, formGrid, h3, inputStyle, panel, smallBtn, tableStyle, td, th } from './shared';
+
+type ProcForm = { noPoSupplier: string; tanggalPengajuan: string; supplier: string; kodeBarang: string; qtyOrder: string; estimasiTiba: string; catatan: string };
+const emptyForm: ProcForm = { noPoSupplier: '', tanggalPengajuan: '', supplier: '', kodeBarang: '', qtyOrder: '', estimasiTiba: '', catatan: '' };
+
+export default function ProcurementTab({
+  entity, color, busy, rows, query, onQueryChange, onSearch, postJson, pushToast, setBusy, onReload,
+}: {
+  entity: WarehouseEntity;
+  color: string;
+  busy: boolean;
+  rows: ProcurementItem[];
+  query: string;
+  onQueryChange: (v: string) => void;
+  onSearch: () => void;
+  postJson: (url: string, method: string, body: any) => Promise<any>;
+  pushToast: (tone: 'success' | 'error' | 'info' | 'warning', message: string) => void;
+  setBusy: (v: boolean) => void;
+  onReload: () => Promise<void>;
+}) {
+  const [form, setForm] = useState<ProcForm>(emptyForm);
+  const [poModal, setPoModal] = useState<{ row: ProcurementItem; qtyTerealisasi: string; status: string } | null>(null);
+  const apiBase = `/api/warehouse/${entity.toLowerCase()}/procurement`;
+
+  async function submitProc(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await postJson(apiBase, 'POST', { ...form, qtyOrder: Number(form.qtyOrder) });
+      pushToast('success', 'Pengajuan order berhasil dibuat.');
+      setForm(emptyForm);
+      await onReload();
+    } catch (err: any) {
+      pushToast('error', err.message || 'Terjadi kesalahan.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function updateProc(row: ProcurementItem) {
+    setPoModal({ row, qtyTerealisasi: String(row.qtyTerealisasi ?? 0), status: row.status || 'ON_PROGRESS' });
+  }
+
+  async function submitUpdateProc() {
+    if (!poModal) return;
+    const qty = Number(poModal.qtyTerealisasi);
+    if (!Number.isFinite(qty) || qty < 0) {
+      pushToast('error', 'Qty terealisasi tidak valid.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await postJson(apiBase, 'PATCH', {
+        id: poModal.row.id,
+        qtyTerealisasi: qty,
+        ...(poModal.status.trim() ? { status: poModal.status.trim().toUpperCase() } : {}),
+      });
+      pushToast('success', `PO ${poModal.row.noPoSupplier} diperbarui.`);
+      setPoModal(null);
+      await onReload();
+    } catch (err: any) {
+      pushToast('error', err.message || 'Terjadi kesalahan.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section style={{ marginTop: 14 }}>
+      <div style={panel}>
+        <h3 style={h3}>Buat Pengajuan Order Supplier</h3>
+        <form onSubmit={submitProc} style={formGrid}>
+          <Field label="No PO Supplier"><input style={inputStyle} value={form.noPoSupplier} onChange={(e) => setForm({ ...form, noPoSupplier: e.target.value })} required /></Field>
+          <Field label="Tanggal Pengajuan"><input style={inputStyle} type="date" value={form.tanggalPengajuan} onChange={(e) => setForm({ ...form, tanggalPengajuan: e.target.value })} /></Field>
+          <Field label="Supplier"><input style={inputStyle} value={form.supplier} onChange={(e) => setForm({ ...form, supplier: e.target.value })} /></Field>
+          <Field label="Kode Barang"><input style={inputStyle} value={form.kodeBarang} onChange={(e) => setForm({ ...form, kodeBarang: e.target.value })} required /></Field>
+          <Field label="Qty Order"><input style={inputStyle} type="number" step="any" value={form.qtyOrder} onChange={(e) => setForm({ ...form, qtyOrder: e.target.value })} required /></Field>
+          <Field label="Estimasi Tiba"><input style={inputStyle} type="date" value={form.estimasiTiba} onChange={(e) => setForm({ ...form, estimasiTiba: e.target.value })} /></Field>
+          <div style={{ alignSelf: 'end' }}><button type="submit" style={buttonPrimary(color)} disabled={busy}>Simpan PO</button></div>
+        </form>
+      </div>
+
+      <div style={{ ...panel, marginTop: 12 }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: 8 }}>
+          <h3 style={{ ...h3, margin: 0, flex: 1 }}>Daftar Pengajuan Order</h3>
+          <input style={{ ...inputStyle, maxWidth: 240 }} placeholder="Cari PO/supplier/SKU..." value={query} onChange={(e) => onQueryChange(e.target.value)} />
+          <button style={buttonGhost} onClick={onSearch} disabled={busy}>Cari</button>
+        </div>
+        <div style={{ overflowX: 'auto' }}>
+          <table style={tableStyle}>
+            <thead><tr><th style={th}>No PO</th><th style={th}>Tanggal</th><th style={th}>Supplier</th><th style={th}>Kode</th><th style={th}>Nama</th><th style={th}>Order</th><th style={th}>Realisasi</th><th style={th}>ETA</th><th style={th}>Status</th><th style={th}>Aksi</th></tr></thead>
+            <tbody>
+              {rows.length === 0 ? <tr><td style={td} colSpan={10}><span style={{ color: '#6b7280' }}>Belum ada pengajuan order.</span></td></tr> :
+                rows.map((r) => (
+                  <tr key={r.id}>
+                    <td style={td}>{r.noPoSupplier}</td><td style={td}>{r.tanggalPengajuan}</td><td style={td}>{r.supplier || '-'}</td><td style={td}>{r.kodeBarang}</td><td style={td}>{r.namaBarang || '-'}</td>
+                    <td style={td}>{r.qtyOrder}</td><td style={td}>{r.qtyTerealisasi}</td><td style={td}>{r.estimasiTiba || '-'}</td>
+                    <td style={td}><StatusPill status={r.status} /></td>
+                    <td style={td}><button style={smallBtn(color)} onClick={() => void updateProc(r)} disabled={busy}>Update</button></td>
+                  </tr>
+                ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <DialogModal
+        open={!!poModal}
+        title="Update Realisasi PO"
+        description={poModal ? `Perbarui realisasi untuk ${poModal.row.noPoSupplier} (Qty order: ${poModal.row.qtyOrder}).` : undefined}
+        confirmLabel="Simpan Update"
+        onClose={() => !busy && setPoModal(null)}
+        onConfirm={() => void submitUpdateProc()}
+        busy={busy}
+      >
+        {poModal && (
+          <div style={{ display: 'grid', gap: 12 }}>
+            <label className="wms-field-label">
+              Qty Terealisasi
+              <input className="wms-input" type="number" min={0} step="any" value={poModal.qtyTerealisasi} onChange={(e) => setPoModal({ ...poModal, qtyTerealisasi: e.target.value })} />
+            </label>
+            <label className="wms-field-label">
+              Status PO
+              <select className="wms-select" value={poModal.status} onChange={(e) => setPoModal({ ...poModal, status: e.target.value })}>
+                <option value="ON_PROGRESS">ON_PROGRESS</option>
+                <option value="PARTIAL">PARTIAL</option>
+                <option value="COMPLETED">COMPLETED</option>
+                <option value="CANCELLED">CANCELLED</option>
+              </select>
+              <span className="wms-field-hint">Pilih status sesuai realisasi penerimaan.</span>
+            </label>
+          </div>
+        )}
+      </DialogModal>
+    </section>
+  );
+}
