@@ -21,8 +21,11 @@ export interface SessionPayload extends SessionUser {
 
 export function normalizeWarehouseScope(value: unknown): WarehouseScope {
   const raw = String(value ?? '').trim().toUpperCase();
-  if (raw === 'EPIC' || raw === 'GEA') return raw;
-  return 'ALL';
+  if (!raw || raw === 'ALL') return 'ALL';
+  if (raw === 'EPIC' || raw === 'CV. EPIC' || raw === 'CV_EPIC' || raw === 'CVEPIC') return 'EPIC';
+  if (raw === 'GEA' || raw === 'PT. GEA' || raw === 'PT_GEA' || raw === 'PTGEA') return 'GEA';
+  // Unknown non-empty value: fail closed.
+  return 'INVALID' as WarehouseScope;
 }
 
 export function canAccessEntity(
@@ -32,8 +35,9 @@ export function canAccessEntity(
   if (!user) return false;
   const scope = normalizeWarehouseScope(user.warehouseScope);
   if (scope === 'ALL') return true;
-  // Privileged roles with scope ALL are covered above; explicit EPIC/GEA scope is restrictive.
-  return scope === entity;
+  if (scope === 'EPIC') return entity === 'EPIC';
+  if (scope === 'GEA') return entity === 'GEA';
+  return false;
 }
 
 export function canAccessOverview(

@@ -116,13 +116,21 @@ test('cookie options and sanitizeSessionUser are safe', () => {
   assert.deepEqual(sanitized, { id: 9, username: 'gea', namaLengkap: 'PT GEA User', role: 'SPV', warehouseScope: 'GEA' });
 });
 
-test('normalizeWarehouseScope defaults unknown values to ALL', () => {
+test('normalizeWarehouseScope normalizes valid values, aliases, and fails closed for unknown non-empty values', () => {
   assert.equal(normalizeWarehouseScope('EPIC'), 'EPIC');
   assert.equal(normalizeWarehouseScope('gea'), 'GEA');
   assert.equal(normalizeWarehouseScope('ALL'), 'ALL');
   assert.equal(normalizeWarehouseScope(''), 'ALL');
   assert.equal(normalizeWarehouseScope(undefined), 'ALL');
-  assert.equal(normalizeWarehouseScope('random'), 'ALL');
+  assert.equal(normalizeWarehouseScope(null), 'ALL');
+  assert.equal(normalizeWarehouseScope('CV. EPIC'), 'EPIC');
+  assert.equal(normalizeWarehouseScope('PT. GEA'), 'GEA');
+  assert.equal(normalizeWarehouseScope('CV_EPIC'), 'EPIC');
+  assert.equal(normalizeWarehouseScope('PT_GEA'), 'GEA');
+  // Unknown non-empty values must NOT default to ALL (fail closed).
+  assert.notEqual(normalizeWarehouseScope('random'), 'ALL');
+  assert.notEqual(normalizeWarehouseScope('random'), 'EPIC');
+  assert.notEqual(normalizeWarehouseScope('random'), 'GEA');
 });
 
 test('canAccessEntity enforces warehouse scope (EPIC/GEA/ALL)', () => {
@@ -139,10 +147,21 @@ test('canAccessEntity enforces warehouse scope (EPIC/GEA/ALL)', () => {
   assert.equal(canAccessEntity(geaUser, 'GEA'), true);
   assert.equal(canAccessEntity(geaUser, 'EPIC'), false);
 
-  // Missing/unknown scope defaults to ALL (backward compatibility for existing users).
+  // Missing scope defaults to ALL (backward compatibility for legacy users).
   assert.equal(canAccessEntity({ role: 'STAFF', warehouseScope: undefined }, 'EPIC'), true);
-  assert.equal(canAccessEntity({ role: 'STAFF', warehouseScope: 'UNKNOWN' }, 'GEA'), true);
+  assert.equal(canAccessEntity({ role: 'STAFF', warehouseScope: '' }, 'GEA'), true);
+  // Unknown non-empty scope fails closed.
+  assert.equal(canAccessEntity({ role: 'STAFF', warehouseScope: 'UNKNOWN' }, 'GEA'), false);
+  assert.equal(canAccessEntity({ role: 'STAFF', warehouseScope: 'UNKNOWN' }, 'EPIC'), false);
   assert.equal(canAccessEntity(null, 'EPIC'), false);
+});
+
+test('GEA-scoped user is strictly blocked from EPIC (page/api/login guard case)', () => {
+  const geaOnly = { role: 'STAFF', warehouseScope: 'GEA' };
+  assert.equal(canAccessEntity(geaOnly, 'EPIC'), false);
+  assert.equal(canAccessEntity(geaOnly, 'GEA'), true);
+  assert.notEqual(getLoginTargetEntityAccessError('EPIC', geaOnly), null);
+  assert.equal(getLoginTargetEntityAccessError('GEA', geaOnly), null);
 });
 
 test('canAccessOverview only allows ALL scope', () => {

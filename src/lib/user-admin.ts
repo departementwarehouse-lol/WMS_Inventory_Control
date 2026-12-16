@@ -62,6 +62,9 @@ export function validateCreateUserInput(input: {
   }
 
   const warehouseScope = normalizeWarehouseScope(input.warehouseScope);
+  if (warehouseScope !== 'ALL' && warehouseScope !== 'EPIC' && warehouseScope !== 'GEA') {
+    return { ok: false, error: 'Akses gudang tidak valid. Gunakan ALL, EPIC, atau GEA.' };
+  }
   const aktif = input.aktif === undefined ? true : Boolean(input.aktif);
 
   return { ok: true, data: { username, namaLengkap, password, role, warehouseScope, aktif } };
@@ -107,7 +110,11 @@ export function validateUpdateUserInput(input: {
   }
 
   if (input.warehouseScope !== undefined) {
-    patch.warehouseScope = normalizeWarehouseScope(input.warehouseScope);
+    const warehouseScope = normalizeWarehouseScope(input.warehouseScope);
+    if (warehouseScope !== 'ALL' && warehouseScope !== 'EPIC' && warehouseScope !== 'GEA') {
+      return { ok: false, error: 'Akses gudang tidak valid. Gunakan ALL, EPIC, atau GEA.' };
+    }
+    patch.warehouseScope = warehouseScope;
   }
 
   if (input.aktif !== undefined) {
