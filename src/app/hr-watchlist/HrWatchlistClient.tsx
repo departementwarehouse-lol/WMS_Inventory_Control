@@ -1,6 +1,9 @@
 ﻿'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import AppNav from '@/components/AppNav';
+import DialogModal from '@/components/ui/DialogModal';
+import { ToastBanner } from '@/components/ui/ToastBanner';
 
 type SessionUser = {
   id: number;
@@ -80,6 +83,7 @@ export default function HrWatchlistClient({
   const [catatan, setCatatan] = useState('');
   const [saving, setSaving] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<HrRow | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -198,9 +202,13 @@ export default function HrWatchlistClient({
     }
   }
 
-  async function handleDelete(row: HrRow) {
-    const ok = window.confirm(`Hapus ${row.namaOutlet} (${row.kodeOutlet}) dari HR Watchlist?`);
-    if (!ok) return;
+  function requestDelete(row: HrRow) {
+    setDeleteTarget(row);
+  }
+
+  async function confirmDelete() {
+    if (!deleteTarget) return;
+    const row = deleteTarget;
     setBusyKey(row.kodeOutlet);
     setError(null);
     setNotice(null);
@@ -212,6 +220,7 @@ export default function HrWatchlistClient({
         return;
       }
       setNotice(`${row.namaOutlet} dihapus dari watchlist.`);
+      setDeleteTarget(null);
       await load();
     } catch {
       setError('Tidak dapat terhubung ke server.');
@@ -222,42 +231,19 @@ export default function HrWatchlistClient({
 
   return (
     <main style={pageStyle}>
-      <header style={headerStyle}>
-        <div style={{ display: 'flex', gap: 14, alignItems: 'flex-start', minWidth: 0 }}>
-          <img
-            src="/images/logo-anemone.png"
-            alt="Logo Anemone"
-            style={{ width: 56, height: 56, objectFit: 'contain', flexShrink: 0 }}
-          />
-          <div style={{ minWidth: 0 }}>
-            <p style={eyebrowStyle}>WMS INVENTORY CONTROL</p>
-            <h1 style={titleStyle}>Pemantauan Cabang Anemone - HR Watchlist</h1>
-            <p style={subStyle}>
-              {isLoggedIn
-                ? `Login: ${user?.namaLengkap || user?.username} (${role})`
-                : 'Akses publik read-only untuk tim HR. Login WMS diperlukan untuk perubahan data.'}
-            </p>
-          </div>
-        </div>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start', flexWrap: 'wrap' }}>
-          {!isLoggedIn && (
-            <a href="/login" style={loginBtnStyle}>Login WMS</a>
-          )}
-          {isLoggedIn && <span style={userBadgeStyle}>{role}</span>}
-        </div>
-      </header>
+      <AppNav
+        user={user}
+        active="hr-watchlist"
+        title="HR Watchlist Cabang Baru"
+        subtitle={isLoggedIn
+          ? 'Pantau cabang baru dalam pemantauan HR. SPV dapat menambah/memperbarui status.'
+          : 'Akses publik read-only untuk tim HR. Login WMS diperlukan untuk perubahan data.'}
+        logoSrc="/images/logo-anemone.png"
+        logoAlt="Logo Anemone"
+      />
 
-      {isLoggedIn && (
-        <nav style={navStyle}>
-          <a href="/overview" style={navLink}>Executive Overview</a>
-          <a href="/epic" style={navLink}>CV. EPIC</a>
-          <a href="/gea" style={navLink}>PT. GEA</a>
-          <a href="/hr-watchlist" style={navLinkActive}>HR Watchlist</a>
-        </nav>
-      )}
-
-      {error && <div style={errorBox}>{error}</div>}
-      {notice && <div style={noticeBox}>{notice}</div>}
+      {error && <div style={{ marginTop: 12 }}><ToastBanner tone="error" message={error} onClose={() => setError(null)} /></div>}
+      {notice && <div style={{ marginTop: 12 }}><ToastBanner tone="success" message={notice} onClose={() => setNotice(null)} /></div>}
 
       <section style={{ marginTop: 16 }}>
         <div style={kpiGrid}>
@@ -399,7 +385,7 @@ export default function HrWatchlistClient({
                             <button type="button" style={smallBtn} disabled={busy} onClick={() => void handleToggleStatus(row)}>
                               {busy ? '...' : (isAktif ? 'Selesai' : 'Aktifkan')}
                             </button>
-                            <button type="button" style={smallDangerBtn} disabled={busy} onClick={() => void handleDelete(row)}>
+                            <button type="button" style={smallDangerBtn} disabled={busy} onClick={() => requestDelete(row)}>
                               Hapus
                             </button>
                           </div>
@@ -413,6 +399,18 @@ export default function HrWatchlistClient({
           </table>
         </div>
       </section>
+
+      <DialogModal
+        open={!!deleteTarget}
+        title="Hapus Cabang dari Watchlist"
+        description={deleteTarget ? `Yakin ingin menghapus ${deleteTarget.namaOutlet} (${deleteTarget.kodeOutlet}) dari HR Watchlist?` : undefined}
+        confirmLabel="Ya, Hapus"
+        cancelLabel="Batal"
+        danger
+        busy={busyKey === deleteTarget?.kodeOutlet}
+        onClose={() => { if (busyKey !== deleteTarget?.kodeOutlet) setDeleteTarget(null); }}
+        onConfirm={() => void confirmDelete()}
+      />
     </main>
   );
 }

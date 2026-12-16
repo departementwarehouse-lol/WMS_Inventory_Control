@@ -2,6 +2,9 @@
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import AppNav from '@/components/AppNav';
+import DialogModal from '@/components/ui/DialogModal';
+import { ToastBanner } from '@/components/ui/ToastBanner';
 
 type SessionUser = { id: number; username: string; namaLengkap: string; role: string; warehouseScope: string };
 type UserRow = {
@@ -45,6 +48,7 @@ export default function UsersClient({ user }: { user: SessionUser }) {
   const [editRole, setEditRole] = useState<(typeof ROLE_OPTIONS)[number]>('STAFF');
   const [editScope, setEditScope] = useState<'ALL' | 'EPIC' | 'GEA'>('ALL');
   const [editPassword, setEditPassword] = useState('');
+  const [statusConfirm, setStatusConfirm] = useState<UserRow | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -80,10 +84,7 @@ export default function UsersClient({ user }: { user: SessionUser }) {
     return { total, aktif, epic, gea };
   }, [rows]);
 
-  async function handleLogout() {
-    try { await fetch('/api/auth/logout', { method: 'POST' }); }
-    finally { router.replace('/'); router.refresh(); }
-  }
+  // logout handled by AppNav
 
   async function handleCreate(e: FormEvent) {
     e.preventDefault();
@@ -149,10 +150,16 @@ export default function UsersClient({ user }: { user: SessionUser }) {
     }
   }
 
-  async function toggleActive(row: UserRow) {
+  function requestToggleActive(row: UserRow) {
+    setError(null);
+    setNotice(null);
+    setStatusConfirm(row);
+  }
+
+  async function confirmToggleActive() {
+    if (!statusConfirm) return;
+    const row = statusConfirm;
     const next = !row.aktif;
-    const label = next ? 'mengaktifkan' : 'menonaktifkan';
-    if (!window.confirm(`Yakin ingin ${label} akun "${row.username}"?`)) return;
     setBusy(true); setError(null); setNotice(null);
     try {
       const res = await fetch('/api/users', {
@@ -166,6 +173,7 @@ export default function UsersClient({ user }: { user: SessionUser }) {
         return;
       }
       setNotice(`Akun "${row.username}" berhasil ${next ? 'diaktifkan' : 'dinonaktifkan'}.`);
+      setStatusConfirm(null);
       await load();
     } catch {
       setError('Tidak dapat terhubung ke server.');
@@ -176,32 +184,17 @@ export default function UsersClient({ user }: { user: SessionUser }) {
 
   return (
     <main style={pageStyle}>
-      <header style={headerStyle}>
-        <div style={{ display: 'flex', gap: 14, alignItems: 'flex-start', minWidth: 0 }}>
-          <img src="/images/logo-anemone.png" alt="Logo Anemone" style={{ width: 52, height: 52, objectFit: 'contain', flexShrink: 0 }} />
-          <div style={{ minWidth: 0 }}>
-            <p style={eyebrow}>WMS INVENTORY CONTROL</p>
-            <h1 style={title}>Manajemen Pengguna</h1>
-            <p style={sub}>Kelola akun, role, dan akses gudang (khusus SPV/SUPERVISOR/HOD).</p>
-          </div>
-        </div>
-        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-          <span style={userBadge}>{user.namaLengkap || user.username} · {user.role}</span>
-          <button onClick={handleLogout} style={ghostBtn}>Logout</button>
-        </div>
-      </header>
+      <AppNav
+        user={user}
+        active="users"
+        title="Manajemen Pengguna"
+        subtitle="Kelola akun, role, dan akses gudang (khusus SPV/SUPERVISOR/HOD)."
+        logoSrc="/images/logo-anemone.png"
+        logoAlt="Logo Anemone"
+      />
 
-      <nav style={navStyle}>
-        <a href="/" style={navLink}>Portal Utama</a>
-        <a href="/overview" style={navLink}>Executive Overview</a>
-        <a href="/epic" style={navLink}>CV. EPIC</a>
-        <a href="/gea" style={navLink}>PT. GEA</a>
-        <a href="/hr-watchlist" style={navLink}>HR Watchlist</a>
-        <a href="/users" style={navLinkActive}>Users</a>
-      </nav>
-
-      {error && <div style={errorBox}>{error}</div>}
-      {notice && <div style={noticeBox}>{notice}</div>}
+      {error && <div style={{ marginTop: 12 }}><ToastBanner tone="error" message={error} onClose={() => setError(null)} /></div>}
+      {notice && <div style={{ marginTop: 12 }}><ToastBanner tone="success" message={notice} onClose={() => setNotice(null)} /></div>}
 
       <section style={kpiGrid}>
         <KpiCard label="Total Akun" value={counts.total} color="#111827" />
@@ -303,7 +296,7 @@ export default function UsersClient({ user }: { user: SessionUser }) {
                       ) : (
                         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                           <button style={smallBtn} onClick={() => startEdit(row)} disabled={busy}>Ubah / Reset</button>
-                          <button style={row.aktif ? smallDanger : smallBtn} onClick={() => void toggleActive(row)} disabled={busy || (isSelf && row.aktif)}>
+                          <button style={row.aktif ? smallDanger : smallBtn} onClick={() => requestToggleActive(row)} disabled={busy || (isSelf && row.aktif)}>
                             {row.aktif ? 'Nonaktifkan' : 'Aktifkan'}
                           </button>
                         </div>
@@ -316,6 +309,18 @@ export default function UsersClient({ user }: { user: SessionUser }) {
           </table>
         </div>
       </section>
+
+      <DialogModal
+        open={!!statusConfirm}
+        title={statusConfirm?.aktif ? 'Nonaktifkan User' : 'Aktifkan User'}
+        description={statusConfirm ? `Yakin ingin ${statusConfirm.aktif ? 'menonaktifkan' : 'mengaktifkan'} akun "${statusConfirm.username}"?` : undefined}
+        confirmLabel={statusConfirm?.aktif ? 'Ya, Nonaktifkan' : 'Ya, Aktifkan'}
+        cancelLabel="Batal"
+        danger={!!statusConfirm?.aktif}
+        busy={busy}
+        onClose={() => { if (!busy) setStatusConfirm(null); }}
+        onConfirm={() => void confirmToggleActive()}
+      />
     </main>
   );
 }

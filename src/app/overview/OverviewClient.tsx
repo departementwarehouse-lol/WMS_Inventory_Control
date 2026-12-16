@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import AppNav from '@/components/AppNav';
 
 type EntityMetrics = {
   totalPo: number;
@@ -128,45 +129,25 @@ export default function OverviewClient({
     void load(year, month);
   }, [load, year, month]);
 
-  async function handleLogout() {
-    try {
-      await fetch('/api/auth/logout', { method: 'POST' });
-    } finally {
-      router.replace('/login');
-      router.refresh();
-    }
-  }
-
   const epic = data?.epic ?? emptyMetrics();
   const gea = data?.gea ?? emptyMetrics();
   const combined = data?.combined ?? emptyMetrics();
   const trend = data?.monthlyTrend ?? [];
   const delays = data?.delayList ?? [];
-  const scope = String(user.warehouseScope || 'ALL').toUpperCase();
-  const canEpic = scope === 'ALL' || scope === 'EPIC';
-  const canGea = scope === 'ALL' || scope === 'GEA';
-  const canManageUsers = ['SPV', 'SUPERVISOR', 'HOD'].includes(String(user.role || '').toUpperCase());
 
   return (
     <main style={{ maxWidth: 1280, margin: '0 auto', padding: '20px 16px 40px' }}>
-      <header style={headerStyle}>
-        <div>
-          <p style={{ margin: 0, fontSize: 12, fontWeight: 700, color: '#6b7280', letterSpacing: 0.4 }}>
-            WMS INVENTORY CONTROL
-          </p>
-          <h1 style={{ margin: '4px 0 6px', fontSize: 28, lineHeight: 1.2, color: '#111827' }}>
-            Executive Overview
-          </h1>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-            <span style={entityBadge(EPIC_COLOR)}>CV. EPIC</span>
-            <span style={entityBadge(GEA_COLOR)}>PT. GEA</span>
-            <span style={{ fontSize: 13, color: '#4b5563' }}>
-              Login: <strong>{user.namaLengkap || user.username}</strong> ({user.role})
-            </span>
-          </div>
-        </div>
+      <AppNav
+        user={user}
+        active="overview"
+        title="Executive Overview"
+        subtitle="Ringkasan performa pengiriman lintas gudang (CV. EPIC & PT. GEA)."
+        logoSrc="/images/logo-anemone.png"
+        logoAlt="Logo Anemone"
+      />
 
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+      <section className="wms-card" style={{ padding: 14, marginBottom: 12 }}>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
           <label style={controlLabel}>
             Tahun
             <select value={year} onChange={(e) => setYear(Number(e.target.value))} style={selectStyle}>
@@ -186,20 +167,8 @@ export default function OverviewClient({
           <button onClick={() => void load(year, month)} style={buttonSecondary} disabled={loading}>
             {loading ? 'Memuat...' : 'Refresh Live'}
           </button>
-          <button onClick={() => void handleLogout()} style={buttonGhost}>
-            Logout
-          </button>
         </div>
-      </header>
-
-      <nav style={navStyle}>
-        <a href="/" style={navLink}>Portal</a>
-        <a href="/overview" style={navLinkActive}>Overview</a>
-        {canEpic ? <a href="/epic" style={navLink}>CV. EPIC</a> : <span style={navLinkDisabled} title="Akses terbatas">CV. EPIC (terkunci)</span>}
-        {canGea ? <a href="/gea" style={navLink}>PT. GEA</a> : <span style={navLinkDisabled} title="Akses terbatas">PT. GEA (terkunci)</span>}
-        <a href="/hr-watchlist" style={navLink}>HR Watchlist</a>
-        {canManageUsers && <a href="/users" style={navLink}>Kelola User</a>}
-      </nav>
+      </section>
 
       {error && (
         <div style={errorBox}>

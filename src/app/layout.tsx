@@ -1,4 +1,5 @@
 ﻿import type { Metadata } from 'next';
+import './globals.css';
 
 export const metadata: Metadata = {
   title: 'WMS Inventory Control',
@@ -17,16 +18,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="id">
-      <body
-        style={{
-          margin: 0,
-          fontFamily: 'system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif',
-          background: '#f6f7f9',
-          color: '#111827',
-        }}
-      >
-        {children}
-      </body>
+      <body>{children}</body>
     </html>
   );
 }

@@ -2,6 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import AppNav from '@/components/AppNav';
+import DialogModal from '@/components/ui/DialogModal';
+import { ToastStack, type ToastItem, type ToastTone } from '@/components/ui/ToastBanner';
 
 type Role = string;
 type User = { id: number; username: string; namaLengkap: string; role: Role; warehouseScope?: string };
@@ -67,7 +70,21 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Entity; u
   const [tab, setTab] = useState<Tab>('Kontrol Stok');
   const [month, setMonth] = useState(thisMonthWita());
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null); // legacy fallback (unused by new toast)
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const pushToast = useCallback((tone: ToastTone, message: string) => {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    setToasts((prev) => [...prev, { id, tone, message }]);
+  }, []);
+  const closeToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  // Modal states
+  const [dispatchModal, setDispatchModal] = useState<{ row: OutboundRow; noResi: string; tanggalDispatch: string } | null>(null);
+  const [deliverModal, setDeliverModal] = useState<{ row: OutboundRow; tglAktualTiba: string } | null>(null);
+  const [opnameModal, setOpnameModal] = useState<{ row: OpnameRow; alasanSelisih: string } | null>(null);
+  const [poModal, setPoModal] = useState<{ row: ProcurementRow; qtyTerealisasi: string; status: string } | null>(null);
 
   // summary/stock
   const [summary, setSummary] = useState<SummaryResponse['summary'] | null>(null);
@@ -99,7 +116,7 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Entity; u
   const api = useCallback((path: string, init?: RequestInit) => fetch(path, { cache: 'no-store', ...init }), []);
 
   const loadSummary = useCallback(async () => {
-    setBusy(true); setMsg(null);
+    setBusy(true); 
     try {
       const res = await api(`/api/warehouse/${entity.toLowerCase()}/summary?month=${encodeURIComponent(month)}`);
       const json = (await res.json()) as SummaryResponse;
@@ -107,24 +124,24 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Entity; u
       if (!json.ok) throw new Error(json.error || 'Gagal memuat summary.');
       setSummary(json.summary ?? null);
       setStock((json.stock ?? []) as StockRow[]);
-    } catch (e: any) { setMsg({ type: 'err', text: e.message || 'Gagal memuat summary.' }); }
+    } catch (e: any) { pushToast('error', e.message || 'Gagal memuat summary.'); }
     finally { setBusy(false); }
-  }, [api, entity, month, router]);
+  }, [api, entity, month, router, pushToast]);
 
   const loadInbound = useCallback(async () => {
-    setBusy(true); setMsg(null);
+    setBusy(true); 
     try {
       const res = await api(`/api/warehouse/${entity.toLowerCase()}/inbound?month=${encodeURIComponent(month)}&q=${encodeURIComponent(inboundQ)}`);
       const json = await res.json();
       if (res.status === 401) return router.replace('/login');
       if (!json.ok) throw new Error(json.error || 'Gagal memuat inbound.');
       setInboundRows(json.rows ?? []);
-    } catch (e: any) { setMsg({ type: 'err', text: e.message || 'Gagal memuat inbound.' }); }
+    } catch (e: any) { pushToast('error', e.message || 'Gagal memuat inbound.'); }
     finally { setBusy(false); }
-  }, [api, entity, month, inboundQ, router]);
+  }, [api, entity, month, inboundQ, router, pushToast]);
 
   const loadOutbound = useCallback(async () => {
-    setBusy(true); setMsg(null);
+    setBusy(true); 
     try {
       const qs = new URLSearchParams({ month, q: outboundQ });
       if (outboundStatus) qs.set('status', outboundStatus);
@@ -133,33 +150,33 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Entity; u
       if (res.status === 401) return router.replace('/login');
       if (!json.ok) throw new Error(json.error || 'Gagal memuat outbound.');
       setOutboundRows(json.rows ?? []);
-    } catch (e: any) { setMsg({ type: 'err', text: e.message || 'Gagal memuat outbound.' }); }
+    } catch (e: any) { pushToast('error', e.message || 'Gagal memuat outbound.'); }
     finally { setBusy(false); }
-  }, [api, entity, month, outboundQ, outboundStatus, router]);
+  }, [api, entity, month, outboundQ, outboundStatus, router, pushToast]);
 
   const loadOpname = useCallback(async () => {
-    setBusy(true); setMsg(null);
+    setBusy(true); 
     try {
       const res = await api(`/api/warehouse/${entity.toLowerCase()}/opname?periode=${encodeURIComponent(opnamePeriode)}`);
       const json = await res.json();
       if (res.status === 401) return router.replace('/login');
       if (!json.ok) throw new Error(json.error || 'Gagal memuat opname.');
       setOpnameRows(json.rows ?? []);
-    } catch (e: any) { setMsg({ type: 'err', text: e.message || 'Gagal memuat opname.' }); }
+    } catch (e: any) { pushToast('error', e.message || 'Gagal memuat opname.'); }
     finally { setBusy(false); }
-  }, [api, entity, opnamePeriode, router]);
+  }, [api, entity, opnamePeriode, router, pushToast]);
 
   const loadProc = useCallback(async () => {
-    setBusy(true); setMsg(null);
+    setBusy(true); 
     try {
       const res = await api(`/api/warehouse/${entity.toLowerCase()}/procurement?q=${encodeURIComponent(procQ)}`);
       const json = await res.json();
       if (res.status === 401) return router.replace('/login');
       if (!json.ok) throw new Error(json.error || 'Gagal memuat pengajuan order.');
       setProcRows(json.rows ?? []);
-    } catch (e: any) { setMsg({ type: 'err', text: e.message || 'Gagal memuat pengajuan order.' }); }
+    } catch (e: any) { pushToast('error', e.message || 'Gagal memuat pengajuan order.'); }
     finally { setBusy(false); }
-  }, [api, entity, procQ, router]);
+  }, [api, entity, procQ, router, pushToast]);
 
   useEffect(() => {
     if (tab === 'Kontrol Stok') void loadSummary();
@@ -177,10 +194,6 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Entity; u
     return json;
   }
 
-  async function handleLogout() {
-    try { await api('/api/auth/logout', { method: 'POST' }); } finally { router.replace('/login'); router.refresh(); }
-  }
-
   const filteredStock = useMemo(() => {
     const q = stockQ.trim().toLowerCase();
     return stock.filter((s) => {
@@ -190,16 +203,11 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Entity; u
     });
   }, [stock, stockFilter, stockQ]);
 
-  const scope = String(user.warehouseScope || 'ALL').toUpperCase();
-  const canEpic = scope === 'ALL' || scope === 'EPIC';
-  const canGea = scope === 'ALL' || scope === 'GEA';
-  const canOverview = scope === 'ALL';
-  const canManageUsers = ['SPV', 'SUPERVISOR', 'HOD'].includes(String(user.role || '').toUpperCase());
   const entityLogoSrc = entity === 'EPIC' ? '/images/logo-epic.png' : '/images/logo-gea.png';
   const entityLogoAlt = entity === 'EPIC' ? 'Logo CV. EPIC' : 'Logo PT. GEA';
 
   async function submitInbound(e: React.FormEvent) {
-    e.preventDefault(); setBusy(true); setMsg(null);
+    e.preventDefault(); setBusy(true); 
     try {
       await postJson(`/api/warehouse/${entity.toLowerCase()}/inbound`, 'POST', {
         ...inboundForm,
@@ -207,126 +215,166 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Entity; u
         qtyLolosQc: Number(inboundForm.qtyLolosQc),
         qtyReject: Number(inboundForm.qtyReject || 0),
       });
-      setMsg({ type: 'ok', text: 'Inbound berhasil disimpan.' });
+      pushToast('success', 'Inbound berhasil disimpan.');
       setInboundForm({ noDokumen: '', tanggal: '', supplier: '', kodeBarang: '', namaBarang: '', qtyDiterima: '', qtyLolosQc: '', qtyReject: '0', statusQc: 'PASSED', catatan: '' });
       await loadInbound(); await loadSummary();
-    } catch (e: any) { setMsg({ type: 'err', text: e.message }); } finally { setBusy(false); }
+    } catch (e: any) { pushToast('error', e.message || 'Terjadi kesalahan.'); } finally { setBusy(false); }
   }
 
   async function submitOutbound(e: React.FormEvent) {
-    e.preventDefault(); setBusy(true); setMsg(null);
+    e.preventDefault(); setBusy(true); 
     try {
       await postJson(`/api/warehouse/${entity.toLowerCase()}/outbound`, 'POST', { ...outboundForm, qty: Number(outboundForm.qty) });
-      setMsg({ type: 'ok', text: 'DO baru berhasil dibuat (DRAFT).' });
+      pushToast('success', 'DO baru berhasil dibuat (DRAFT).');
       setOutboundForm({ noDo: '', tanggalOrder: '', kodeOutlet: '', kodeBarang: '', qty: '', ekspedisi: '', catatan: '' });
       await loadOutbound(); await loadSummary();
-    } catch (e: any) { setMsg({ type: 'err', text: e.message }); } finally { setBusy(false); }
+    } catch (e: any) { pushToast('error', e.message || 'Terjadi kesalahan.'); } finally { setBusy(false); }
   }
 
   async function advanceOutbound(row: OutboundRow) {
     const nextMap: Record<string, string> = { DRAFT: 'PICKED', PICKED: 'DISPATCHED', DISPATCHED: 'DELIVERED' };
     const next = nextMap[row.status];
     if (!next) return;
-    const extra: any = { noDo: row.noDo, status: next };
+
     if (next === 'DISPATCHED') {
-      const noResi = window.prompt('No. Resi (opsional):', row.noResi || '') ?? undefined;
-      if (noResi !== undefined) extra.noResi = noResi;
+      setDispatchModal({ row, noResi: row.noResi || '', tanggalDispatch: '' });
+      return;
     }
     if (next === 'DELIVERED') {
-      const tgl = window.prompt('Tanggal aktual tiba (YYYY-MM-DD, kosong = hari ini WITA):', '') ?? '';
-      if (tgl.trim()) extra.tglAktualTiba = tgl.trim();
+      setDeliverModal({ row, tglAktualTiba: '' });
+      return;
     }
-    setBusy(true); setMsg(null);
+
+    // DRAFT -> PICKED
+    setBusy(true);
     try {
-      await postJson(`/api/warehouse/${entity.toLowerCase()}/outbound`, 'PATCH', extra);
-      setMsg({ type: 'ok', text: `DO ${row.noDo} diperbarui ke ${next}.` });
+      await postJson(`/api/warehouse/${entity.toLowerCase()}/outbound`, 'PATCH', { noDo: row.noDo, status: next });
+      pushToast('success', `DO ${row.noDo} diperbarui ke ${next}.`);
       await loadOutbound(); await loadSummary();
-    } catch (e: any) { setMsg({ type: 'err', text: e.message }); } finally { setBusy(false); }
+    } catch (e: any) { pushToast('error', e.message || 'Terjadi kesalahan.'); } finally { setBusy(false); }
+  }
+
+  async function submitDispatchModal() {
+    if (!dispatchModal) return;
+    setBusy(true);
+    try {
+      await postJson(`/api/warehouse/${entity.toLowerCase()}/outbound`, 'PATCH', {
+        noDo: dispatchModal.row.noDo,
+        status: 'DISPATCHED',
+        noResi: dispatchModal.noResi.trim() || undefined,
+        tanggalDispatch: dispatchModal.tanggalDispatch || undefined,
+      });
+      pushToast('success', `DO ${dispatchModal.row.noDo} diperbarui ke DISPATCHED.`);
+      setDispatchModal(null);
+      await loadOutbound(); await loadSummary();
+    } catch (e: any) { pushToast('error', e.message || 'Terjadi kesalahan.'); } finally { setBusy(false); }
+  }
+
+  async function submitDeliverModal() {
+    if (!deliverModal) return;
+    setBusy(true);
+    try {
+      await postJson(`/api/warehouse/${entity.toLowerCase()}/outbound`, 'PATCH', {
+        noDo: deliverModal.row.noDo,
+        status: 'DELIVERED',
+        tglAktualTiba: deliverModal.tglAktualTiba || undefined,
+      });
+      pushToast('success', `DO ${deliverModal.row.noDo} diperbarui ke DELIVERED.`);
+      setDeliverModal(null);
+      await loadOutbound(); await loadSummary();
+    } catch (e: any) { pushToast('error', e.message || 'Terjadi kesalahan.'); } finally { setBusy(false); }
   }
 
   async function submitOpname(e: React.FormEvent) {
-    e.preventDefault(); setBusy(true); setMsg(null);
+    e.preventDefault(); setBusy(true); 
     try {
       await postJson(`/api/warehouse/${entity.toLowerCase()}/opname`, 'POST', {
         ...opnameForm,
         stokSistem: Number(opnameForm.stokSistem),
         stokFisik: Number(opnameForm.stokFisik),
       });
-      setMsg({ type: 'ok', text: 'Stock opname berhasil disimpan (OPEN).' });
+      pushToast('success', 'Stock opname berhasil disimpan (OPEN).');
       setOpnameForm({ periode: opnamePeriode, tanggalSo: '', kodeBarang: '', stokSistem: '', stokFisik: '', alasanSelisih: '' });
       await loadOpname();
-    } catch (e: any) { setMsg({ type: 'err', text: e.message }); } finally { setBusy(false); }
+    } catch (e: any) { pushToast('error', e.message || 'Terjadi kesalahan.'); } finally { setBusy(false); }
   }
 
   async function approveOpname(row: OpnameRow) {
-    if (user.role !== 'SPV') { setMsg({ type: 'err', text: 'Hanya SPV yang dapat approve opname.' }); return; }
-    const alasan = window.prompt('Alasan selisih / catatan rekonsiliasi (wajib):', row.alasanSelisih || '');
-    if (!alasan || !alasan.trim()) return;
-    setBusy(true); setMsg(null);
+    if (user.role !== 'SPV') { pushToast('error', 'Hanya SPV yang dapat approve opname.'); return; }
+    setOpnameModal({ row, alasanSelisih: row.alasanSelisih || '' });
+  }
+
+  async function submitApproveOpname() {
+    if (!opnameModal) return;
+    const alasan = opnameModal.alasanSelisih.trim();
+    if (!alasan) {
+      pushToast('error', 'Alasan/catatan selisih wajib diisi sebelum approve.');
+      return;
+    }
+    setBusy(true);
     try {
-      await postJson(`/api/warehouse/${entity.toLowerCase()}/opname`, 'PATCH', { id: row.id, statusRekonsiliasi: 'APPROVED', alasanSelisih: alasan.trim() });
-      setMsg({ type: 'ok', text: `Opname #${row.id} disetujui.` });
+      await postJson(`/api/warehouse/${entity.toLowerCase()}/opname`, 'PATCH', { id: opnameModal.row.id, statusRekonsiliasi: 'APPROVED', alasanSelisih: alasan });
+      pushToast('success', `Opname #${opnameModal.row.id} disetujui.`);
+      setOpnameModal(null);
       await loadOpname(); await loadSummary();
-    } catch (e: any) { setMsg({ type: 'err', text: e.message }); } finally { setBusy(false); }
+    } catch (e: any) { pushToast('error', e.message || 'Terjadi kesalahan.'); } finally { setBusy(false); }
   }
 
   async function submitProc(e: React.FormEvent) {
-    e.preventDefault(); setBusy(true); setMsg(null);
+    e.preventDefault(); setBusy(true); 
     try {
       await postJson(`/api/warehouse/${entity.toLowerCase()}/procurement`, 'POST', { ...procForm, qtyOrder: Number(procForm.qtyOrder) });
-      setMsg({ type: 'ok', text: 'Pengajuan order berhasil dibuat.' });
+      pushToast('success', 'Pengajuan order berhasil dibuat.');
       setProcForm({ noPoSupplier: '', tanggalPengajuan: '', supplier: '', kodeBarang: '', qtyOrder: '', estimasiTiba: '', catatan: '' });
       await loadProc();
-    } catch (e: any) { setMsg({ type: 'err', text: e.message }); } finally { setBusy(false); }
+    } catch (e: any) { pushToast('error', e.message || 'Terjadi kesalahan.'); } finally { setBusy(false); }
   }
 
   async function updateProc(row: ProcurementRow) {
-    const qtyStr = window.prompt(`Qty terealisasi untuk ${row.noPoSupplier} (order: ${row.qtyOrder}):`, String(row.qtyTerealisasi ?? 0));
-    if (qtyStr === null) return;
-    const status = window.prompt('Status (ON_PROGRESS / PARTIAL / COMPLETED / CANCELLED), kosong = otomatis:', row.status) || '';
-    setBusy(true); setMsg(null);
+    setPoModal({ row, qtyTerealisasi: String(row.qtyTerealisasi ?? 0), status: row.status || 'ON_PROGRESS' });
+  }
+
+  async function submitUpdateProc() {
+    if (!poModal) return;
+    const qty = Number(poModal.qtyTerealisasi);
+    if (!Number.isFinite(qty) || qty < 0) {
+      pushToast('error', 'Qty terealisasi tidak valid.');
+      return;
+    }
+    setBusy(true);
     try {
-      await postJson(`/api/warehouse/${entity.toLowerCase()}/procurement`, 'PATCH', { id: row.id, qtyTerealisasi: Number(qtyStr), ...(status.trim() ? { status: status.trim().toUpperCase() } : {}) });
-      setMsg({ type: 'ok', text: `PO ${row.noPoSupplier} diperbarui.` });
+      await postJson(`/api/warehouse/${entity.toLowerCase()}/procurement`, 'PATCH', {
+        id: poModal.row.id,
+        qtyTerealisasi: qty,
+        ...(poModal.status.trim() ? { status: poModal.status.trim().toUpperCase() } : {}),
+      });
+      pushToast('success', `PO ${poModal.row.noPoSupplier} diperbarui.`);
+      setPoModal(null);
       await loadProc();
-    } catch (e: any) { setMsg({ type: 'err', text: e.message }); } finally { setBusy(false); }
+    } catch (e: any) { pushToast('error', e.message || 'Terjadi kesalahan.'); } finally { setBusy(false); }
   }
 
   return (
     <main style={{ maxWidth: 1360, margin: '0 auto', padding: '20px 16px 40px' }}>
-      <header style={headerStyle}>
-        <div style={{ display: 'flex', gap: 14, alignItems: 'flex-start', minWidth: 0 }}>
-          <div style={{ width: 60, height: 60, borderRadius: 12, border: '1px solid #e5e7eb', background: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, padding: 6 }}>
-            <img src={entityLogoSrc} alt={entityLogoAlt} style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }} />
-          </div>
-          <div style={{ minWidth: 0 }}>
-            <p style={{ margin: 0, fontSize: 12, fontWeight: 700, color: '#6b7280', letterSpacing: 0.4 }}>WMS INVENTORY CONTROL</p>
-            <h1 style={{ margin: '4px 0 6px', fontSize: 28, lineHeight: 1.2, color: '#111827' }}>
-              Workspace Gudang <span style={{ color }}>{label}</span>
-            </h1>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-              <span style={entityBadge(color)}>{label}</span>
-              <span style={{ fontSize: 13, color: '#4b5563' }}>Login: <strong>{user.namaLengkap || user.username}</strong> ({user.role})</span>
-            </div>
-          </div>
-        </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
-          <label style={controlLabel}>Bulan
+      <AppNav
+        user={user}
+        active={entity === 'EPIC' ? 'epic' : 'gea'}
+        title={`Workspace Gudang ${label}`}
+        subtitle={`Operasional gudang ${label} - stok, inbound, outbound, opname, dan procurement.`}
+        accentColor={color}
+        logoSrc={entityLogoSrc}
+        logoAlt={entityLogoAlt}
+      />
+
+      <section className="wms-card" style={{ padding: 14, marginBottom: 12 }}>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+          <label style={controlLabel}>Bulan Kerja
             <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} style={inputStyle} />
           </label>
-          <button onClick={() => { if (tab === 'Kontrol Stok') void loadSummary(); else if (tab === 'Inbound & QC') void loadInbound(); else if (tab === 'Outbound DO') void loadOutbound(); else if (tab === 'Stock Opname') void loadOpname(); else void loadProc(); }} style={buttonPrimary(color)} disabled={busy}>{busy ? 'Memuat...' : 'Refresh'}</button>
-          <button onClick={() => void handleLogout()} style={buttonGhost}>Logout</button>
+          <button onClick={() => { if (tab === 'Kontrol Stok') void loadSummary(); else if (tab === 'Inbound & QC') void loadInbound(); else if (tab === 'Outbound DO') void loadOutbound(); else if (tab === 'Stock Opname') void loadOpname(); else void loadProc(); }} style={buttonPrimary(color)} disabled={busy}>{busy ? 'Memuat...' : 'Refresh Data'}</button>
+          <span style={{ fontSize: 12, color: '#64748b', paddingBottom: 10 }}>Mode tab: <strong style={{ color: '#0f172a' }}>{tab}</strong></span>
         </div>
-      </header>
-
-      <nav style={navStyle}>
-        <a href="/" style={navLink}>Portal</a>
-        {canOverview ? <a href="/overview" style={navLink}>Executive Overview</a> : <span style={navLinkDisabled} title="Akses terbatas (khusus scope ALL)">Executive Overview (terkunci)</span>}
-        {canEpic ? <a href="/epic" style={entity === 'EPIC' ? navLinkActive(EPIC) : navLink}>CV. EPIC</a> : <span style={navLinkDisabled} title="Akses terbatas: khusus PT. GEA">CV. EPIC (terkunci)</span>}
-        {canGea ? <a href="/gea" style={entity === 'GEA' ? navLinkActive(GEA) : navLink}>PT. GEA</a> : <span style={navLinkDisabled} title="Akses terbatas: khusus CV. EPIC">PT. GEA (terkunci)</span>}
-        <a href="/hr-watchlist" style={navLink}>HR Watchlist</a>
-        {canManageUsers && <a href="/users" style={navLink}>Kelola User</a>}
-      </nav>
+      </section>
 
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 14 }}>
         {TABS.map((t) => (
@@ -336,7 +384,7 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Entity; u
         ))}
       </div>
 
-      {msg && <div style={msg.type === 'ok' ? okBox : errBox}>{msg.text}</div>}
+      <ToastStack items={toasts} onClose={closeToast} />
 
       {tab === 'Kontrol Stok' && (
         <section style={{ marginTop: 14 }}>
@@ -517,7 +565,7 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Entity; u
                 </tbody>
               </table>
             </div>
-            <p style={{ margin: '8px 0 0', fontSize: 12, color: '#6b7280' }}>Hanya role SPV yang dapat approve rekonsiliasi (OPEN → APPROVED) dengan alasan selisih.</p>
+            <p style={{ margin: '8px 0 0', fontSize: 12, color: '#6b7280' }}>Hanya role SPV yang dapat approve rekonsiliasi (OPEN â†’ APPROVED) dengan alasan selisih.</p>
           </div>
         </section>
       )}
@@ -561,6 +609,107 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Entity; u
           </div>
         </section>
       )}
+
+      <DialogModal
+        open={!!dispatchModal}
+        title="Dispatch DO"
+        description={dispatchModal ? `Konfirmasi dispatch untuk ${dispatchModal.row.noDo}. Isi nomor resi (opsional) dan tanggal dispatch.` : undefined}
+        confirmLabel="Simpan Dispatch"
+        onClose={() => !busy && setDispatchModal(null)}
+        onConfirm={() => void submitDispatchModal()}
+        busy={busy}
+      >
+        {dispatchModal && (
+          <div style={{ display: 'grid', gap: 12 }}>
+            <label className="wms-field-label">
+              Nomor Resi (opsional)
+              <input className="wms-input" value={dispatchModal.noResi} onChange={(e) => setDispatchModal({ ...dispatchModal, noResi: e.target.value })} placeholder="Contoh: JNE123456789" />
+            </label>
+            <label className="wms-field-label">
+              Tanggal Dispatch
+              <input className="wms-input" type="date" value={dispatchModal.tanggalDispatch} onChange={(e) => setDispatchModal({ ...dispatchModal, tanggalDispatch: e.target.value })} />
+              <span className="wms-field-hint">Kosongkan untuk memakai tanggal hari ini (WITA).</span>
+            </label>
+          </div>
+        )}
+      </DialogModal>
+
+      <DialogModal
+        open={!!deliverModal}
+        title="Konfirmasi DO Delivered"
+        description={deliverModal ? `Set status DELIVERED untuk ${deliverModal.row.noDo}.` : undefined}
+        confirmLabel="Simpan Delivered"
+        onClose={() => !busy && setDeliverModal(null)}
+        onConfirm={() => void submitDeliverModal()}
+        busy={busy}
+      >
+        {deliverModal && (
+          <div style={{ display: 'grid', gap: 12 }}>
+            <label className="wms-field-label">
+              Tanggal Aktual Tiba
+              <input className="wms-input" type="date" value={deliverModal.tglAktualTiba} onChange={(e) => setDeliverModal({ ...deliverModal, tglAktualTiba: e.target.value })} />
+              <span className="wms-field-hint">Kosongkan untuk memakai tanggal hari ini (WITA). Selisih hari dihitung otomatis.</span>
+            </label>
+          </div>
+        )}
+      </DialogModal>
+
+      <DialogModal
+        open={!!opnameModal}
+        title="Approve Rekonsiliasi Opname"
+        description={opnameModal ? `Opname #${opnameModal.row.id} (${opnameModal.row.kodeBarang}) akan disetujui (OPEN → APPROVED).` : undefined}
+        confirmLabel="Setujui Opname"
+        onClose={() => !busy && setOpnameModal(null)}
+        onConfirm={() => void submitApproveOpname()}
+        busy={busy}
+        confirmDisabled={!opnameModal?.alasanSelisih.trim()}
+      >
+        {opnameModal && (
+          <div style={{ display: 'grid', gap: 12 }}>
+            <label className="wms-field-label">
+              Alasan / Catatan Selisih <span style={{ color: '#dc2626' }}>*</span>
+              <textarea
+                className="wms-input"
+                style={{ minHeight: 90, resize: 'vertical' }}
+                value={opnameModal.alasanSelisih}
+                onChange={(e) => setOpnameModal({ ...opnameModal, alasanSelisih: e.target.value })}
+                placeholder="Contoh: selisih karena barang rusak saat handling / salah hitung / retur supplier"
+                required
+              />
+              <span className="wms-field-hint">Wajib diisi sebelum approve.</span>
+            </label>
+          </div>
+        )}
+      </DialogModal>
+
+      <DialogModal
+        open={!!poModal}
+        title="Update Realisasi PO"
+        description={poModal ? `Perbarui realisasi untuk ${poModal.row.noPoSupplier} (Qty order: ${poModal.row.qtyOrder}).` : undefined}
+        confirmLabel="Simpan Update"
+        onClose={() => !busy && setPoModal(null)}
+        onConfirm={() => void submitUpdateProc()}
+        busy={busy}
+      >
+        {poModal && (
+          <div style={{ display: 'grid', gap: 12 }}>
+            <label className="wms-field-label">
+              Qty Terealisasi
+              <input className="wms-input" type="number" min={0} step="any" value={poModal.qtyTerealisasi} onChange={(e) => setPoModal({ ...poModal, qtyTerealisasi: e.target.value })} />
+            </label>
+            <label className="wms-field-label">
+              Status PO
+              <select className="wms-select" value={poModal.status} onChange={(e) => setPoModal({ ...poModal, status: e.target.value })}>
+                <option value="ON_PROGRESS">ON_PROGRESS</option>
+                <option value="PARTIAL">PARTIAL</option>
+                <option value="COMPLETED">COMPLETED</option>
+                <option value="CANCELLED">CANCELLED</option>
+              </select>
+              <span className="wms-field-hint">Pilih status sesuai realisasi penerimaan.</span>
+            </label>
+          </div>
+        )}
+      </DialogModal>
     </main>
   );
 }
@@ -625,3 +774,4 @@ const td: React.CSSProperties = { padding: '9px 8px', borderBottom: '1px solid #
 const okBox: React.CSSProperties = { marginTop: 12, padding: '10px 12px', borderRadius: 8, background: '#ecfdf5', border: '1px solid #a7f3d0', color: '#065f46', fontSize: 13 };
 const errBox: React.CSSProperties = { marginTop: 12, padding: '10px 12px', borderRadius: 8, background: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c', fontSize: 13 };
 function entityBadge(color: string): React.CSSProperties { return { display: 'inline-block', padding: '3px 10px', borderRadius: 999, border: `1px solid ${color}`, color, fontSize: 12, fontWeight: 700, background: '#fff' }; }
+
