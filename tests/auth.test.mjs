@@ -4,11 +4,14 @@ import bcrypt from 'bcryptjs';
 
 import {
   SESSION_MAX_AGE_SECONDS,
+  canAccessEntity,
+  canAccessOverview,
   createSessionToken,
   getSessionCookieOptions,
   hashSha256Hex,
   isBcryptHash,
   isSha256HexHash,
+  normalizeWarehouseScope,
   sanitizeSessionUser,
   verifyPassword,
   verifySessionToken,
@@ -17,7 +20,7 @@ import {
 const TEST_SECRET = 'test-session-secret-epic-gea-1234567890';
 
 test('createSessionToken + verifySessionToken round trip returns session payload', () => {
-  const user = { id: 7, username: 'spv', namaLengkap: 'SPV EPIC', role: 'SPV' };
+  const user = { id: 7, username: 'spv', namaLengkap: 'SPV EPIC', role: 'SPV', warehouseScope: 'ALL' };
   const token = createSessionToken(user, TEST_SECRET, 1_700_000_000_000);
   const payload = verifySessionToken(token, TEST_SECRET, 1_700_000_000_000 + 1000);
 
@@ -26,7 +29,16 @@ test('createSessionToken + verifySessionToken round trip returns session payload
   assert.equal(payload.username, 'spv');
   assert.equal(payload.namaLengkap, 'SPV EPIC');
   assert.equal(payload.role, 'SPV');
+  assert.equal(payload.warehouseScope, 'ALL');
   assert.equal(payload.exp, Math.floor(1_700_000_000_000 / 1000) + SESSION_MAX_AGE_SECONDS);
+});
+
+test('verifySessionToken defaults missing warehouseScope to ALL for backward compatibility', () => {
+  const user = { id: 8, username: 'legacy', namaLengkap: 'Legacy User', role: 'STAFF' };
+  const token = createSessionToken(user, TEST_SECRET, 1_700_000_000_000);
+  const payload = verifySessionToken(token, TEST_SECRET, 1_700_000_000_000 + 1000);
+  assert.ok(payload);
+  assert.equal(payload.warehouseScope, 'ALL');
 });
 
 test('verifySessionToken rejects tampered signature and malformed token', () => {
@@ -97,6 +109,43 @@ test('cookie options and sanitizeSessionUser are safe', () => {
     username: 'gea',
     namaLengkap: 'PT GEA User',
     role: 'SPV',
+    warehouseScope: 'GEA',
   });
-  assert.deepEqual(sanitized, { id: 9, username: 'gea', namaLengkap: 'PT GEA User', role: 'SPV' });
+  assert.deepEqual(sanitized, { id: 9, username: 'gea', namaLengkap: 'PT GEA User', role: 'SPV', warehouseScope: 'GEA' });
+});
+
+test('normalizeWarehouseScope defaults unknown values to ALL', () => {
+  assert.equal(normalizeWarehouseScope('EPIC'), 'EPIC');
+  assert.equal(normalizeWarehouseScope('gea'), 'GEA');
+  assert.equal(normalizeWarehouseScope('ALL'), 'ALL');
+  assert.equal(normalizeWarehouseScope(''), 'ALL');
+  assert.equal(normalizeWarehouseScope(undefined), 'ALL');
+  assert.equal(normalizeWarehouseScope('random'), 'ALL');
+});
+
+test('canAccessEntity enforces warehouse scope (EPIC/GEA/ALL)', () => {
+  const allUser = { role: 'SPV', warehouseScope: 'ALL' };
+  const epicUser = { role: 'STAFF', warehouseScope: 'EPIC' };
+  const geaUser = { role: 'STAFF', warehouseScope: 'GEA' };
+
+  assert.equal(canAccessEntity(allUser, 'EPIC'), true);
+  assert.equal(canAccessEntity(allUser, 'GEA'), true);
+
+  assert.equal(canAccessEntity(epicUser, 'EPIC'), true);
+  assert.equal(canAccessEntity(epicUser, 'GEA'), false);
+
+  assert.equal(canAccessEntity(geaUser, 'GEA'), true);
+  assert.equal(canAccessEntity(geaUser, 'EPIC'), false);
+
+  // Missing/unknown scope defaults to ALL (backward compatibility for existing users).
+  assert.equal(canAccessEntity({ role: 'STAFF', warehouseScope: undefined }, 'EPIC'), true);
+  assert.equal(canAccessEntity({ role: 'STAFF', warehouseScope: 'UNKNOWN' }, 'GEA'), true);
+  assert.equal(canAccessEntity(null, 'EPIC'), false);
+});
+
+test('canAccessOverview only allows ALL scope', () => {
+  assert.equal(canAccessOverview({ role: 'SPV', warehouseScope: 'ALL' }), true);
+  assert.equal(canAccessOverview({ role: 'STAFF', warehouseScope: 'EPIC' }), false);
+  assert.equal(canAccessOverview({ role: 'STAFF', warehouseScope: 'GEA' }), false);
+  assert.equal(canAccessOverview({ role: 'STAFF', warehouseScope: undefined }), true); // legacy default ALL
 });

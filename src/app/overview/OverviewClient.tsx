@@ -80,10 +80,12 @@ function emptyMetrics(): EntityMetrics {
   return { totalPo: 0, onProgress: 0, done: 0, persenSelesai: 0, onTimeDo: 0, delayDo: 0, persenOnTime: 0 };
 }
 
+type OverviewUser = { id: number; username: string; namaLengkap: string; role: string; warehouseScope?: string };
+
 export default function OverviewClient({
   user,
 }: {
-  user: { id: number; username: string; namaLengkap: string; role: string };
+  user: OverviewUser;
 }) {
   const router = useRouter();
   const initial = useMemo(() => getWitaNow(), []);
@@ -140,6 +142,9 @@ export default function OverviewClient({
   const combined = data?.combined ?? emptyMetrics();
   const trend = data?.monthlyTrend ?? [];
   const delays = data?.delayList ?? [];
+  const scope = String(user.warehouseScope || 'ALL').toUpperCase();
+  const canEpic = scope === 'ALL' || scope === 'EPIC';
+  const canGea = scope === 'ALL' || scope === 'GEA';
 
   return (
     <main style={{ maxWidth: 1280, margin: '0 auto', padding: '20px 16px 40px' }}>
@@ -187,10 +192,11 @@ export default function OverviewClient({
       </header>
 
       <nav style={navStyle}>
+        <a href="/" style={navLink}>Portal</a>
         <a href="/overview" style={navLinkActive}>Overview</a>
-        <a href="/epic" style={navLink}>/epic</a>
-        <a href="/gea" style={navLink}>/gea</a>
-        <a href="/hr-watchlist" style={navLink}>/hr-watchlist</a>
+        {canEpic ? <a href="/epic" style={navLink}>CV. EPIC</a> : <span style={navLinkDisabled} title="Akses terbatas">CV. EPIC (terkunci)</span>}
+        {canGea ? <a href="/gea" style={navLink}>PT. GEA</a> : <span style={navLinkDisabled} title="Akses terbatas">PT. GEA (terkunci)</span>}
+        <a href="/hr-watchlist" style={navLink}>HR Watchlist</a>
       </nav>
 
       {error && (
@@ -425,6 +431,14 @@ const navLinkActive: React.CSSProperties = {
   ...navLink,
   border: '1px solid #111827',
   color: '#111827',
+};
+
+const navLinkDisabled: React.CSSProperties = {
+  ...navLink,
+  color: '#9ca3af',
+  border: '1px solid #e5e7eb',
+  background: '#f9fafb',
+  cursor: 'not-allowed',
 };
 
 const panelStyle: React.CSSProperties = {

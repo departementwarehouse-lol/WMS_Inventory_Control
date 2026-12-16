@@ -14,6 +14,7 @@ export const users = pgTable('users', {
   passwordHash: text('password_hash').notNull(),
   namaLengkap: varchar('nama_lengkap', { length: 255 }).notNull(),
   role: varchar('role', { length: 20 }).notNull(), // 'SPV' | 'STAFF' | 'VIEWER'
+  warehouseScope: varchar('warehouse_scope', { length: 16 }).notNull().default('ALL'), // 'EPIC' | 'GEA' | 'ALL'
   aktif: boolean('aktif').notNull().default(true),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });

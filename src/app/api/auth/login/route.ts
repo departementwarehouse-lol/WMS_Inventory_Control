@@ -40,6 +40,7 @@ export async function POST(request: Request) {
         passwordHash: users.passwordHash,
         namaLengkap: users.namaLengkap,
         role: users.role,
+        warehouseScope: users.warehouseScope,
         aktif: users.aktif,
       })
       .from(users)
@@ -67,6 +68,7 @@ export async function POST(request: Request) {
       username: user.username,
       namaLengkap: user.namaLengkap,
       role: user.role,
+      warehouseScope: user.warehouseScope,
     });
 
     await setSessionCookie(sessionUser);

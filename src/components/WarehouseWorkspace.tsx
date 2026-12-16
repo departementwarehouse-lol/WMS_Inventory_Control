@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 
 type Role = string;
-type User = { id: number; username: string; namaLengkap: string; role: Role };
+type User = { id: number; username: string; namaLengkap: string; role: Role; warehouseScope?: string };
 type Entity = 'EPIC' | 'GEA';
 
 type StockRow = {
@@ -190,6 +190,11 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Entity; u
     });
   }, [stock, stockFilter, stockQ]);
 
+  const scope = String(user.warehouseScope || 'ALL').toUpperCase();
+  const canEpic = scope === 'ALL' || scope === 'EPIC';
+  const canGea = scope === 'ALL' || scope === 'GEA';
+  const canOverview = scope === 'ALL';
+
   async function submitInbound(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setMsg(null);
     try {
@@ -307,9 +312,10 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Entity; u
       </header>
 
       <nav style={navStyle}>
-        <a href="/overview" style={navLink}>Executive Overview</a>
-        <a href="/epic" style={entity === 'EPIC' ? navLinkActive(EPIC) : navLink}>CV. EPIC</a>
-        <a href="/gea" style={entity === 'GEA' ? navLinkActive(GEA) : navLink}>PT. GEA</a>
+        <a href="/" style={navLink}>Portal</a>
+        {canOverview ? <a href="/overview" style={navLink}>Executive Overview</a> : <span style={navLinkDisabled} title="Akses terbatas (khusus scope ALL)">Executive Overview (terkunci)</span>}
+        {canEpic ? <a href="/epic" style={entity === 'EPIC' ? navLinkActive(EPIC) : navLink}>CV. EPIC</a> : <span style={navLinkDisabled} title="Akses terbatas: khusus PT. GEA">CV. EPIC (terkunci)</span>}
+        {canGea ? <a href="/gea" style={entity === 'GEA' ? navLinkActive(GEA) : navLink}>PT. GEA</a> : <span style={navLinkDisabled} title="Akses terbatas: khusus CV. EPIC">PT. GEA (terkunci)</span>}
         <a href="/hr-watchlist" style={navLink}>HR Watchlist</a>
       </nav>
 
@@ -592,6 +598,7 @@ const headerStyle: React.CSSProperties = { display: 'flex', justifyContent: 'spa
 const navStyle: React.CSSProperties = { display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 };
 const navLink: React.CSSProperties = { display: 'inline-block', padding: '8px 12px', borderRadius: 8, border: '1px solid #d1d5db', background: '#fff', color: '#374151', textDecoration: 'none', fontSize: 13, fontWeight: 600 };
 const navLinkActive = (color: string): React.CSSProperties => ({ ...navLink, border: `1px solid ${color}`, color, background: '#fff' });
+const navLinkDisabled: React.CSSProperties = { ...navLink, color: '#9ca3af', border: '1px solid #e5e7eb', background: '#f9fafb', cursor: 'not-allowed' };
 const panel: React.CSSProperties = { background: '#fff', border: '1px solid #e5e7eb', borderRadius: 12, padding: 16 };
 const h3: React.CSSProperties = { margin: '0 0 10px', fontSize: 15, color: '#111827' };
 const kpiGrid: React.CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12 };

@@ -19,6 +19,7 @@ export async function GET() {
         username: session.username,
         namaLengkap: session.namaLengkap,
         role: session.role,
+        warehouseScope: session.warehouseScope,
       },
     });
   } catch (error) {

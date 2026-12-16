@@ -5,16 +5,42 @@ export const SESSION_COOKIE_NAME = 'wms_session';
 export const SESSION_MAX_AGE_SECONDS = 60 * 60 * 8; // 8 hours
 
 export type SessionRole = 'SPV' | 'STAFF' | 'VIEWER';
+export type WarehouseScope = 'EPIC' | 'GEA' | 'ALL';
 
 export interface SessionUser {
   id: number;
   username: string;
   namaLengkap: string;
   role: SessionRole | string;
+  warehouseScope: WarehouseScope | string;
 }
 
 export interface SessionPayload extends SessionUser {
   exp: number; // unix seconds
+}
+
+export function normalizeWarehouseScope(value: unknown): WarehouseScope {
+  const raw = String(value ?? '').trim().toUpperCase();
+  if (raw === 'EPIC' || raw === 'GEA') return raw;
+  return 'ALL';
+}
+
+export function canAccessEntity(
+  user: Pick<SessionUser, 'role' | 'warehouseScope'> | null | undefined,
+  entity: 'EPIC' | 'GEA'
+): boolean {
+  if (!user) return false;
+  const scope = normalizeWarehouseScope(user.warehouseScope);
+  if (scope === 'ALL') return true;
+  // Privileged roles with scope ALL are covered above; explicit EPIC/GEA scope is restrictive.
+  return scope === entity;
+}
+
+export function canAccessOverview(
+  user: Pick<SessionUser, 'role' | 'warehouseScope'> | null | undefined
+): boolean {
+  if (!user) return false;
+  return normalizeWarehouseScope(user.warehouseScope) === 'ALL';
 }
 
 function getSessionSecret(): string {
@@ -54,6 +80,7 @@ export function createSessionToken(user: SessionUser, secret = getSessionSecret(
     username: user.username,
     namaLengkap: user.namaLengkap,
     role: user.role,
+    warehouseScope: normalizeWarehouseScope(user.warehouseScope),
     exp: Math.floor(nowMs / 1000) + SESSION_MAX_AGE_SECONDS,
   };
   const encodedPayload = base64UrlEncode(JSON.stringify(payload));
@@ -84,12 +111,13 @@ export function verifySessionToken(token: string | undefined | null, secret = ge
   const username = typeof payload.username === 'string' ? payload.username : '';
   const namaLengkap = typeof payload.namaLengkap === 'string' ? payload.namaLengkap : '';
   const role = typeof payload.role === 'string' ? payload.role : '';
+  const warehouseScope = normalizeWarehouseScope(payload.warehouseScope);
   const exp = typeof payload.exp === 'number' ? payload.exp : Number(payload.exp);
 
   if (!Number.isFinite(id) || !username || !Number.isFinite(exp)) return null;
   if (exp <= Math.floor(nowMs / 1000)) return null;
 
-  return { id, username, namaLengkap, role, exp };
+  return { id, username, namaLengkap, role, warehouseScope, exp };
 }
 
 export function getSessionCookieOptions() {
@@ -142,5 +170,6 @@ export function sanitizeSessionUser(user: SessionUser): SessionUser {
     username: user.username,
     namaLengkap: user.namaLengkap,
     role: user.role,
+    warehouseScope: normalizeWarehouseScope(user.warehouseScope),
   };
 }
