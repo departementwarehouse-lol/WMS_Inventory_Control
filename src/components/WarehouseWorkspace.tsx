@@ -257,7 +257,7 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
       )}
       {tab === 'outbound' && (
         <OutboundTab entity={entity} color={color} busy={busy} rows={outboundRows} query={outboundQ} statusFilter={outboundStatus} onQueryChange={setOutboundQ} onStatusChange={setOutboundStatus} onSearch={() => void loadOutbound()} postJson={postJson} pushToast={pushToast} setBusy={setBusy} onReload={async () => { await loadOutbound({ silent: true }); await loadSummary({ silent: true }); }} stockOptions={stock} outletOptions={outletOptions} user={user}
-          kpi={outboundKpi} counts={outboundCounts} fromDate={outboundFrom} toDate={outboundTo} onFromDateChange={setOutboundFrom} onToDateChange={setOutboundTo} onResetDate={() => { setOutboundFrom(''); setOutboundTo(''); }} otdFilter={outboundOtd} onOtdChange={setOutboundOtd} />
+          kpi={outboundKpi} counts={outboundCounts} fromDate={outboundFrom} toDate={outboundTo} onFromDateChange={setOutboundFrom} onToDateChange={setOutboundTo} onResetDate={() => { setOutboundFrom(''); setOutboundTo(''); }} otdFilter={outboundOtd} onOtdChange={setOutboundOtd} onRefreshOutlets={loadOutletOptions} />
       )}
       {tab === 'opname' && (
         <OpnameTab entity={entity} color={color} busy={busy} rows={opnameRows} periode={opnamePeriode} onPeriodeChange={setOpnamePeriode} onSearch={() => void loadOpname()} postJson={postJson} pushToast={pushToast} setBusy={setBusy} onReload={async () => { await loadOpname({ silent: true }); await loadSummary({ silent: true }); }} user={user} stockOptions={stock} />

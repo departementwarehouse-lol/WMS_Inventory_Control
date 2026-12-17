@@ -65,7 +65,7 @@ function readFileAsDataUrl(file: File): Promise<string> {
 
 export default function OutboundTab({
   entity, color, busy, rows, query, statusFilter, onQueryChange, onStatusChange, onSearch,
-  postJson, pushToast, setBusy, onReload, stockOptions, outletOptions, user,
+  postJson, pushToast, setBusy, onReload, stockOptions, outletOptions, onRefreshOutlets, user,
   kpi, counts, fromDate, toDate, onFromDateChange, onToDateChange, onResetDate, otdFilter, onOtdChange,
 }: {
   entity: WarehouseEntity;
@@ -83,6 +83,7 @@ export default function OutboundTab({
   onReload: () => Promise<void>;
   stockOptions: StockItem[];
   outletOptions: OutletOption[];
+  onRefreshOutlets: () => Promise<void>;
   user: WorkspaceUser;
   kpi: OutboundKpi;
   counts: OutboundCounts;
@@ -95,6 +96,7 @@ export default function OutboundTab({
   onOtdChange: (v: string) => void;
 }) {
   const viewer = String(user?.role || '').toUpperCase() === 'VIEWER';
+  const manager = ['SPV', 'SUPERVISOR', 'HOD'].includes(String(user?.role || '').toUpperCase());
   const [openCreate, setOpenCreate] = useState(false);
   const [page, setPage] = useState(1);
   useEffect(() => { setPage(1); }, [query, statusFilter, otdFilter, fromDate, toDate, rows]);
@@ -103,6 +105,12 @@ export default function OutboundTab({
   const [dispatchModal, setDispatchModal] = useState<DispatchModalState | null>(null);
   const [deliverModal, setDeliverModal] = useState<DeliverModalState | null>(null);
   const [cancelModal, setCancelModal] = useState<CancelModalState | null>(null);
+  const [leadOpen, setLeadOpen] = useState(false);
+  const [leadLoading, setLeadLoading] = useState(false);
+  const [leadSaving, setLeadSaving] = useState(false);
+  const [leadQ, setLeadQ] = useState('');
+  const [bulkLead, setBulkLead] = useState('3');
+  const [leadRows, setLeadRows] = useState<Array<{ kodeOutlet: string; namaOutlet: string; kotaKab: string | null; leadTimeHari: string; ekspedisiDefault: string }>>([]);
 
   const apiBase = `/api/warehouse/${entity.toLowerCase()}/outbound`;
 
@@ -264,6 +272,89 @@ export default function OutboundTab({
     finally { setBusy(false); }
   }
 
+  const filteredLeadRows = useMemo(() => {
+    const q = leadQ.trim().toLowerCase();
+    if (!q) return leadRows;
+    return leadRows.filter((r) => `${r.kodeOutlet} ${r.namaOutlet} ${r.kotaKab || ''}`.toLowerCase().includes(q));
+  }, [leadRows, leadQ]);
+
+  async function openLeadTime() {
+    setLeadOpen(true);
+    setLeadQ('');
+    setLeadLoading(true);
+    try {
+      const res = await fetch('/api/master-outlet/lead-time', { cache: 'no-store' });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.ok) throw new Error(json?.error || `Gagal memuat lead time (${res.status}).`);
+      setLeadRows((json.rows ?? []).map((r: any) => ({
+        kodeOutlet: String(r.kodeOutlet ?? ''),
+        namaOutlet: String(r.namaOutlet ?? ''),
+        kotaKab: r.kotaKab ?? null,
+        leadTimeHari: r.leadTimeHari === null || r.leadTimeHari === undefined ? '' : String(r.leadTimeHari),
+        ekspedisiDefault: String(r.ekspedisiDefault ?? ''),
+      })));
+    } catch (e) {
+      pushToast('error', e instanceof Error ? e.message : 'Gagal memuat lead time outlet.');
+      setLeadRows([]);
+    } finally {
+      setLeadLoading(false);
+    }
+  }
+
+  function updateLeadRow(kodeOutlet: string, patch: Partial<{ leadTimeHari: string; ekspedisiDefault: string }>) {
+    setLeadRows((prev) => prev.map((r) => (r.kodeOutlet === kodeOutlet ? { ...r, ...patch } : r)));
+  }
+
+  function applyBulkLead() {
+    const val = bulkLead.trim();
+    const n = Number(val);
+    if (val === '' || !Number.isInteger(n) || n < 0 || n > 90) {
+      pushToast('error', 'Lead time default harus bilangan bulat 0-90.');
+      return;
+    }
+    setLeadRows((prev) => prev.map((r) => (r.leadTimeHari === '' ? { ...r, leadTimeHari: val } : r)));
+  }
+
+  async function saveLeadTimes() {
+    if (!manager || leadSaving) return;
+    const items = leadRows
+      .filter((r) => r.leadTimeHari !== '')
+      .map((r) => ({
+        kodeOutlet: r.kodeOutlet,
+        namaOutlet: r.namaOutlet || undefined,
+        kotaKab: r.kotaKab || undefined,
+        leadTimeHari: Number(r.leadTimeHari),
+        ekspedisiDefault: r.ekspedisiDefault.trim() || undefined,
+      }));
+    for (const it of items) {
+      if (!Number.isInteger(it.leadTimeHari) || it.leadTimeHari < 0 || it.leadTimeHari > 90) {
+        pushToast('error', `Lead time ${it.kodeOutlet} harus bilangan bulat 0-90.`);
+        return;
+      }
+    }
+    if (items.length === 0) {
+      pushToast('error', 'Belum ada lead time untuk disimpan.');
+      return;
+    }
+    setLeadSaving(true);
+    try {
+      const res = await fetch('/api/master-outlet/lead-time', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.ok) throw new Error(json?.error || `Gagal menyimpan lead time (${res.status}).`);
+      pushToast('success', `Lead time ${json.saved ?? items.length} outlet berhasil disimpan.`);
+      await onRefreshOutlets();
+      setLeadOpen(false);
+    } catch (e) {
+      pushToast('error', e instanceof Error ? e.message : 'Gagal menyimpan lead time outlet.');
+    } finally {
+      setLeadSaving(false);
+    }
+  }
+
   return (
     <section style={{ marginTop: 14 }}>
       <div style={{ ...kpiGrid, gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 12, marginBottom: 12 }}>
@@ -304,7 +395,12 @@ export default function OutboundTab({
             <button style={buttonGhost} onClick={onSearch} disabled={busy} type="button">Cari</button>
             <button style={buttonGhost} onClick={onResetDate} disabled={busy} type="button">Semua</button>
           </div>
-          {!viewer && <button style={buttonPrimary(color)} onClick={() => setOpenCreate(true)} disabled={busy} type="button">+ Buat Picking Order</button>}
+          {!viewer && (
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button style={buttonGhost} onClick={() => void openLeadTime()} disabled={busy} type="button">Atur Lead Time Outlet</button>
+              <button style={buttonPrimary(color)} onClick={() => setOpenCreate(true)} disabled={busy} type="button">+ Buat Picking Order</button>
+            </div>
+          )}
         </div>
 
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
@@ -505,6 +601,72 @@ export default function OutboundTab({
             <textarea className="wms-input" rows={3} value={cancelModal.reason} onChange={(e) => setCancelModal({ ...cancelModal, reason: e.target.value })} placeholder="Tuliskan alasan pembatalan..." />
           </label>
         )}
+      </DialogModal>
+
+      <DialogModal
+        open={leadOpen}
+        title="Atur Lead Time Outlet"
+        description="Lead time (SLA) dipakai otomatis saat membuat DO baru. Data tersimpan di DB_MASTER."
+        cancelLabel="Tutup"
+        onClose={() => { if (!leadSaving) setLeadOpen(false); }}
+        onConfirm={manager ? () => void saveLeadTimes() : undefined}
+        confirmLabel={leadSaving ? 'Menyimpan...' : 'Simpan Lead Time'}
+        busy={leadSaving}
+        maxWidth={900}
+      >
+        <div style={{ display: 'grid', gap: 12 }}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+            <label style={{ ...filterLabel, flex: 1, minWidth: 220 }}>
+              Cari outlet
+              <input style={inputStyle} value={leadQ} onChange={(e) => setLeadQ(e.target.value)} placeholder="Cari kode / nama outlet..." />
+            </label>
+            {manager && (
+              <>
+                <label style={filterLabel}>
+                  Isi Default Massal
+                  <input style={{ ...inputStyle, width: 120 }} type="number" min={0} max={90} step={1} value={bulkLead} onChange={(e) => setBulkLead(e.target.value)} />
+                </label>
+                <button type="button" style={buttonGhost} onClick={applyBulkLead} disabled={leadLoading}>Isi ke yang kosong</button>
+              </>
+            )}
+          </div>
+
+          <div style={{ overflowX: 'auto', border: '1px solid #e5e7eb', borderRadius: 10 }}>
+            <table style={tableStyle}>
+              <thead>
+                <tr>
+                  <th style={th}>Kode Outlet</th>
+                  <th style={th}>Nama Outlet</th>
+                  <th style={th}>Kota/Kab</th>
+                  <th style={th}>Lead Time (Hari)</th>
+                  <th style={th}>Ekspedisi Default</th>
+                </tr>
+              </thead>
+              <tbody>
+                {leadLoading ? (
+                  <tr><td style={td} colSpan={5}><span style={{ color: '#6b7280' }}>Memuat outlet...</span></td></tr>
+                ) : filteredLeadRows.length === 0 ? (
+                  <tr><td style={td} colSpan={5}><span style={{ color: '#6b7280' }}>Tidak ada outlet.</span></td></tr>
+                ) : filteredLeadRows.map((r) => (
+                  <tr key={r.kodeOutlet}>
+                    <td style={{ ...td, fontWeight: 600 }}>{r.kodeOutlet}</td>
+                    <td style={td}>{r.namaOutlet || '-'}</td>
+                    <td style={td}>{r.kotaKab || '-'}</td>
+                    <td style={td}>
+                      <input style={{ ...inputStyle, width: 110 }} type="number" min={0} max={90} step={1} value={r.leadTimeHari} disabled={!manager} onChange={(e) => updateLeadRow(r.kodeOutlet, { leadTimeHari: e.target.value })} placeholder="-" />
+                    </td>
+                    <td style={td}>
+                      <input style={{ ...inputStyle, minWidth: 160 }} value={r.ekspedisiDefault} disabled={!manager} onChange={(e) => updateLeadRow(r.kodeOutlet, { ekspedisiDefault: e.target.value })} placeholder="Contoh: JNE" />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div style={{ fontSize: 11, color: '#64748b' }}>
+            {filteredLeadRows.length} outlet ditampilkan. Kosongkan lead time bila outlet belum memiliki SLA.
+          </div>
+        </div>
       </DialogModal>
     </section>
   );
