@@ -1,7 +1,7 @@
-﻿import { and, desc, eq, gte, ilike, inArray, lte, or, sql } from 'drizzle-orm';
+﻿import { and, desc, eq, gte, ilike, inArray, lte, ne, or, sql } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 
-import { masterBarang, pengajuanOrder, pengajuanOrderItems } from '@/db/schema/warehouse';
+import { inboundLog, masterBarang, pengajuanOrder, pengajuanOrderItems } from '@/db/schema/warehouse';
 import { normalizeDateToWitaIso, normalizeNumber } from '@/lib/normalize';
 import { getTodayWitaIso } from '@/lib/warehouse';
 import { canManageUsers } from '@/lib/user-admin';
@@ -189,9 +189,52 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ en
       if (!canManageUsers(session.role)) return jsonError('Akses ditolak. Hanya SPV/SUPERVISOR/HOD yang dapat melakukan approval/pembatalan PO.', 403);
       if (action === 'approve') {
         if (existing.status === 'CANCELLED' || existing.status === 'COMPLETED') return jsonError('PO dengan status ini tidak dapat disetujui.');
-        const updated = await db.update(pengajuanOrder).set({ status: 'APPROVED', approvedBy: actor, approvedAt: now, alasanTolak: null }).where(eq(pengajuanOrder.id, id)).returning(headerFields);
+        // Idempotensi tanpa transaksi (neon-http): klaim header hanya jika belum APPROVED.
+        const claimed = await db.update(pengajuanOrder)
+          .set({ status: 'APPROVED', approvedBy: actor, approvedAt: now, alasanTolak: null })
+          .where(and(eq(pengajuanOrder.id, id), ne(pengajuanOrder.status, 'APPROVED')))
+          .returning(headerFields);
         const items = await db.select().from(pengajuanOrderItems).where(eq(pengajuanOrderItems.pengajuanId, id));
-        return NextResponse.json({ ok: true, entity, row: updated[0] ? mapHeader(updated[0], items) : null });
+
+        if (claimed[0]) {
+          const header = claimed[0];
+          const lineItems: Array<{ id: number | null; kodeBarang: string; namaBarang: string | null; qtyOrder: unknown; hargaSatuan: unknown }> =
+            items.length > 0
+              ? items.map((it: any) => ({ id: Number(it.id), kodeBarang: it.kodeBarang, namaBarang: it.namaBarang ?? null, qtyOrder: it.qtyOrder, hargaSatuan: it.hargaSatuan }))
+              : [{ id: null, kodeBarang: header.kodeBarang, namaBarang: header.namaBarang ?? null, qtyOrder: header.qtyOrder, hargaSatuan: header.hargaSatuan }];
+
+          for (const it of lineItems) {
+            // Cegah duplikasi sebelum insert (index unik partial di DB jadi pengaman terakhir).
+            const dup = it.id !== null
+              ? await db.select({ id: inboundLog.id }).from(inboundLog).where(eq(inboundLog.pengajuanItemId, it.id)).limit(1)
+              : await db.select({ id: inboundLog.id }).from(inboundLog).where(and(eq(inboundLog.pengajuanId, id), eq(inboundLog.noDokumen, header.noPoSupplier))).limit(1);
+            if (dup[0]) continue;
+
+            try {
+              await db.insert(inboundLog).values({
+                noDokumen: header.noPoSupplier,
+                tanggal: getTodayWitaIso(),
+                supplier: header.supplier ?? null,
+                kodeBarang: it.kodeBarang,
+                namaBarang: it.namaBarang,
+                qtyTarget: String(toNum(it.qtyOrder)),
+                qtyDiterima: '0',
+                qtyLolosQc: '0',
+                qtyReject: '0',
+                statusQc: 'PENDING_QC',
+                hargaSatuan: String(round2(toNum(it.hargaSatuan))),
+                pengajuanId: id,
+                pengajuanItemId: it.id,
+                catatan: `Auto-created dari Approval ${header.noPoSupplier}`,
+              });
+            } catch (insertError) {
+              // Unique partial index (pengajuan_item_id) bisa menolak duplikasi saat race.
+              console.error('[procurement] inbound auto-create skipped:', insertError);
+            }
+          }
+        }
+
+        return NextResponse.json({ ok: true, entity, row: mapHeader(claimed[0] ?? existing, items) });
       }
       if (action === 'reject') {
         const alasan = String(body.alasanTolak ?? '').trim(); if (!alasan) return jsonError('Alasan penolakan wajib diisi.');

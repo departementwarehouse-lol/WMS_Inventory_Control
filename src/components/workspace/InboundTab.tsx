@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import DialogModal from '@/components/ui/DialogModal';
 import SearchableSelect, { type SearchableOption } from '@/components/ui/SearchableSelect';
 import TablePagination, { paginate } from '@/components/ui/TablePagination';
-import type { InboundItem, StockItem, WarehouseEntity } from './types';
+import type { InboundItem, StockItem, WarehouseEntity, WorkspaceUser } from './types';
 import { Field, StatusPill, buttonGhost, buttonPrimary, formGrid, inputStyle, panel, tableStyle, td, th, todayWitaIso } from './shared';
 
 type InboundForm = {
@@ -12,12 +12,48 @@ type InboundForm = {
   qtyDiterima: string; qtyLolosQc: string; qtyReject: string; statusQc: string; catatan: string;
 };
 
+type QcForm = {
+  id: number; tanggal: string; qtyDiterima: string; qtyLolosQc: string; qtyReject: string;
+  statusQc: string; pic: string; catatan: string;
+};
+
+export type InboundQcPayload = {
+  id: number;
+  tanggal: string;
+  qtyDiterima: number;
+  qtyLolosQc: number;
+  qtyReject: number;
+  statusQc: string;
+  pic: string;
+  catatan: string;
+};
+
 function makeEmptyForm(): InboundForm {
   return { noDokumen: '', tanggal: todayWitaIso(), supplier: '', kodeBarang: '', namaBarang: '', qtyDiterima: '', qtyLolosQc: '', qtyReject: '0', statusQc: 'PASSED', catatan: '' };
 }
 
+function fmtNum(n: number) {
+  if (!Number.isFinite(n)) return '0';
+  return n.toLocaleString('id-ID', { maximumFractionDigits: 3 });
+}
+function fmtRupiah(n: number) {
+  if (!Number.isFinite(n)) return 'Rp 0';
+  return `Rp ${n.toLocaleString('id-ID', { maximumFractionDigits: 2 })}`;
+}
+
+function QcStatusPill({ status }: { status: string }) {
+  if (String(status || '').toUpperCase() === 'PENDING_QC') {
+    return (
+      <span style={{ display: 'inline-block', padding: '5px 10px', borderRadius: 999, fontSize: 11, fontWeight: 700, color: '#92400E', background: '#FEF3C7', border: '1px solid #FDE68A' }}>
+        PENDING_QC
+      </span>
+    );
+  }
+  return <StatusPill status={status} />;
+}
+
 export default function InboundTab({
-  color, busy, rows, query, onQueryChange, onSearch, onSubmit, stockOptions,
+  color, busy, rows, query, onQueryChange, onSearch, onSubmit, onQcSubmit, stockOptions, user,
 }: {
   entity: WarehouseEntity;
   color: string;
@@ -27,11 +63,16 @@ export default function InboundTab({
   onQueryChange: (v: string) => void;
   onSearch: () => void;
   onSubmit: (form: InboundForm) => Promise<boolean>;
+  onQcSubmit: (payload: InboundQcPayload) => Promise<boolean>;
   stockOptions: StockItem[];
+  user: WorkspaceUser;
 }) {
+  const viewer = String(user?.role || '').toUpperCase() === 'VIEWER';
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState<InboundForm>(makeEmptyForm);
   const [page, setPage] = useState(1);
+  const [qcRow, setQcRow] = useState<InboundItem | null>(null);
+  const [qcForm, setQcForm] = useState<QcForm | null>(null);
   useEffect(() => { setPage(1); }, [query, rows]);
 
   const skuOptions = useMemo<SearchableOption[]>(() => {
@@ -52,6 +93,42 @@ export default function InboundTab({
     }
   }
 
+  function openQc(r: InboundItem) {
+    setQcRow(r);
+    setQcForm({
+      id: r.id,
+      tanggal: r.tanggal || todayWitaIso(),
+      qtyDiterima: String(Number(r.qtyDiterima) > 0 ? r.qtyDiterima : (r.qtyTarget ?? 0)),
+      qtyLolosQc: String(r.qtyLolosQc ?? 0),
+      qtyReject: String(r.qtyReject ?? 0),
+      statusQc: r.statusQc || 'PENDING_QC',
+      pic: r.pic || user?.namaLengkap || '',
+      catatan: r.catatan || '',
+    });
+  }
+
+  async function handleQcSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!qcForm) return;
+    const payload: InboundQcPayload = {
+      id: qcForm.id,
+      tanggal: qcForm.tanggal,
+      qtyDiterima: Number(qcForm.qtyDiterima),
+      qtyLolosQc: Number(qcForm.qtyLolosQc),
+      qtyReject: qcForm.qtyReject === '' ? 0 : Number(qcForm.qtyReject),
+      statusQc: qcForm.statusQc,
+      pic: qcForm.pic,
+      catatan: qcForm.catatan,
+    };
+    const ok = await onQcSubmit(payload);
+    if (ok) {
+      setQcRow(null);
+      setQcForm(null);
+    }
+  }
+
+  const paged = paginate(rows, page, 10);
+
   return (
     <section style={{ marginTop: 14 }}>
       <div style={panel}>
@@ -63,17 +140,63 @@ export default function InboundTab({
             </label>
             <button style={buttonGhost} onClick={onSearch} disabled={busy} type="button">Cari</button>
           </div>
-          <button style={buttonPrimary(color)} onClick={() => setOpen(true)} disabled={busy} type="button">+ Input Inbound</button>
+          {!viewer && <button style={buttonPrimary(color)} onClick={() => setOpen(true)} disabled={busy} type="button">+ Input Inbound</button>}
         </div>
 
         <div style={{ overflowX: 'auto' }}>
           <table style={tableStyle}>
-            <thead><tr><th style={th}>Tanggal</th><th style={th}>No Dokumen</th><th style={th}>Supplier</th><th style={th}>Kode</th><th style={th}>Nama</th><th style={th}>Lolos QC</th><th style={th}>Reject</th><th style={th}>Status</th><th style={th}>PIC</th></tr></thead>
+            <thead>
+              <tr>
+                <th style={th}>Tanggal</th>
+                <th style={th}>No Dokumen</th>
+                <th style={th}>Supplier</th>
+                <th style={th}>Kode</th>
+                <th style={th}>Nama</th>
+                <th style={{ ...th, textAlign: 'right' }}>Target</th>
+                <th style={{ ...th, textAlign: 'right' }}>Lolos QC</th>
+                <th style={{ ...th, textAlign: 'right' }}>Reject</th>
+                <th style={th}>Status</th>
+                <th style={th}>PIC</th>
+                <th style={th}>Aksi</th>
+              </tr>
+            </thead>
             <tbody>
-              {paginate(rows, page, 10).length === 0 ? <tr><td style={td} colSpan={9}><span style={{ color: '#6b7280' }}>Belum ada data inbound.</span></td></tr> :
-                paginate(rows, page, 10).map((r) => (
-                  <tr key={r.id}><td style={td}>{r.tanggal}</td><td style={td}>{r.noDokumen}</td><td style={td}>{r.supplier || '-'}</td><td style={td}>{r.kodeBarang}</td><td style={td}>{r.namaBarang || '-'}</td><td style={td}>{r.qtyLolosQc}</td><td style={td}>{r.qtyReject}</td><td style={td}><StatusPill status={r.statusQc} /></td><td style={td}>{r.pic || '-'}</td></tr>
-                ))}
+              {paged.length === 0 ? (
+                <tr><td style={td} colSpan={11}><span style={{ color: '#6b7280' }}>Belum ada data inbound.</span></td></tr>
+              ) : paged.map((r) => {
+                const pendingQc = String(r.statusQc || '').toUpperCase() === 'PENDING_QC';
+                return (
+                  <tr key={r.id}>
+                    <td style={td}>{r.tanggal}</td>
+                    <td style={td}>
+                      <div>{r.noDokumen}</div>
+                      <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 4, flexWrap: 'wrap' }}>
+                        {r.pengajuanId ? (
+                          <span style={{ fontSize: 10, fontWeight: 700, color: '#1D4ED8', background: '#EFF6FF', border: '1px solid #BFDBFE', borderRadius: 999, padding: '1px 7px' }}>Dari PO</span>
+                        ) : null}
+                        {pendingQc && r.qtyTarget !== null ? (
+                          <span style={{ fontSize: 10, fontWeight: 700, color: '#92400E', background: '#FFFBEB', border: '1px solid #FDE68A', borderRadius: 999, padding: '1px 7px' }}>Target: {fmtNum(r.qtyTarget)}</span>
+                        ) : null}
+                      </div>
+                    </td>
+                    <td style={td}>{r.supplier || '-'}</td>
+                    <td style={td}>{r.kodeBarang}</td>
+                    <td style={{ ...td, whiteSpace: 'normal' }}>{r.namaBarang || '-'}</td>
+                    <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{pendingQc && r.qtyTarget !== null ? fmtNum(r.qtyTarget) : '-'}</td>
+                    <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtNum(r.qtyLolosQc)}</td>
+                    <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtNum(r.qtyReject)}</td>
+                    <td style={td}><QcStatusPill status={r.statusQc} /></td>
+                    <td style={td}>{r.pic || '-'}</td>
+                    <td style={td}>
+                      {!viewer && (
+                        <button type="button" className="wms-btn" style={{ minHeight: 32, padding: '6px 10px' }} onClick={() => openQc(r)} disabled={busy}>
+                          Terima &amp; QC
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -117,7 +240,63 @@ export default function InboundTab({
           </Field>
         </form>
       </DialogModal>
+
+      <DialogModal
+        open={!!qcRow}
+        title="Terima & QC Inbound"
+        description={qcRow ? `${qcRow.noDokumen} — ${qcRow.kodeBarang}` : undefined}
+        onClose={() => { if (!busy) { setQcRow(null); setQcForm(null); } }}
+        confirmLabel="Simpan QC"
+        cancelLabel="Batal"
+        onConfirm={() => { const formEl = document.getElementById('inbound-qc-form') as HTMLFormElement | null; formEl?.requestSubmit(); }}
+        busy={busy}
+        maxWidth={760}
+      >
+        {qcRow && qcForm && (
+          <div style={{ display: 'grid', gap: 14 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10 }}>
+              <Info label="No Dokumen PO" value={qcRow.noDokumen} />
+              <Info label="Supplier" value={qcRow.supplier || '-'} />
+              <Info label="SKU" value={qcRow.kodeBarang} />
+              <Info label="Nama Barang" value={qcRow.namaBarang || '-'} />
+              <Info label="Target Qty Order" value={qcRow.qtyTarget === null ? '-' : `${fmtNum(qcRow.qtyTarget)} unit`} />
+              <Info label="Harga Satuan (Rp)" value={fmtRupiah(qcRow.hargaSatuan)} />
+            </div>
+
+            <form id="inbound-qc-form" onSubmit={handleQcSubmit} style={formGrid}>
+              <Field label="Tanggal Terima"><input style={inputStyle} type="date" value={qcForm.tanggal} onChange={(e) => setQcForm({ ...qcForm, tanggal: e.target.value })} /></Field>
+              <Field label="Qty Diterima"><input style={inputStyle} type="number" step="any" min={0} value={qcForm.qtyDiterima} onChange={(e) => setQcForm({ ...qcForm, qtyDiterima: e.target.value })} required /></Field>
+              <Field label="Qty Lolos QC"><input style={inputStyle} type="number" step="any" min={0} value={qcForm.qtyLolosQc} onChange={(e) => setQcForm({ ...qcForm, qtyLolosQc: e.target.value })} required /></Field>
+              <Field label="Qty Reject"><input style={inputStyle} type="number" step="any" min={0} value={qcForm.qtyReject} onChange={(e) => setQcForm({ ...qcForm, qtyReject: e.target.value })} /></Field>
+              <Field label="Status QC">
+                <select style={inputStyle} value={qcForm.statusQc} onChange={(e) => setQcForm({ ...qcForm, statusQc: e.target.value })}>
+                  <option value="PASSED">PASSED</option>
+                  <option value="PARTIAL">PARTIAL</option>
+                  <option value="REJECTED">REJECTED</option>
+                  <option value="PENDING_QC">PENDING_QC</option>
+                </select>
+              </Field>
+              <Field label="PIC"><input style={inputStyle} value={qcForm.pic} onChange={(e) => setQcForm({ ...qcForm, pic: e.target.value })} placeholder="Nama pemeriksa" /></Field>
+              <div style={{ gridColumn: '1 / -1' }}>
+                <Field label="Catatan"><textarea style={{ ...inputStyle, minHeight: 70, height: 'auto', resize: 'vertical' }} value={qcForm.catatan} onChange={(e) => setQcForm({ ...qcForm, catatan: e.target.value })} placeholder="Catatan hasil penerimaan / QC (opsional)" /></Field>
+              </div>
+            </form>
+            <div style={{ fontSize: 11, color: '#94a3b8' }}>
+              Stok hanya bertambah jika Status QC <b>PASSED</b> (atau RECEIVED/PUTAWAY_COMPLETED). Status <b>PENDING_QC</b> menyimpan penerimaan tanpa menambah stok.
+            </div>
+          </div>
+        )}
+      </DialogModal>
     </section>
+  );
+}
+
+function Info({ label, value }: { label: string; value: React.ReactNode }) {
+  return (
+    <div style={{ padding: '10px 12px', border: '1px solid #eef2f7', borderRadius: 10, background: '#fcfcfd' }}>
+      <div style={{ fontSize: 11, color: '#64748b', fontWeight: 600, marginBottom: 4 }}>{label}</div>
+      <div style={{ fontSize: 13, color: '#0f172a', fontWeight: 700, whiteSpace: 'pre-wrap' }}>{value}</div>
+    </div>
   );
 }
 

@@ -46,10 +46,16 @@ export type InboundItem = {
   supplier: string | null;
   kodeBarang: string;
   namaBarang: string | null;
+  qtyDiterima: number;
   qtyLolosQc: number;
   qtyReject: number;
   statusQc: string;
   pic: string | null;
+  catatan: string | null;
+  pengajuanId: number | null;
+  pengajuanItemId: number | null;
+  qtyTarget: number | null;
+  hargaSatuan: number;
 };
 
 export type OutboundItem = {
