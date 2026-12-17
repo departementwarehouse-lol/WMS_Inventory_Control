@@ -164,6 +164,12 @@ export default function StockTab({
   const [importRows, setImportRows] = useState<Array<Record<string, string>>>([]);
   const [importErr, setImportErr] = useState<string | null>(null);
 
+  const [hppOpen, setHppOpen] = useState(false);
+  const [hppQ, setHppQ] = useState('');
+  const [hppOnlyZero, setHppOnlyZero] = useState(false);
+  const [hppDrafts, setHppDrafts] = useState<Record<string, string>>({});
+  const [hppBusy, setHppBusy] = useState(false);
+
   useEffect(() => {
     function onDown(e: MouseEvent) {
       if (aksiRef.current && !aksiRef.current.contains(e.target as Node)) setAksiOpen(false);
@@ -193,6 +199,78 @@ export default function StockTab({
     { label: 'Total Stok Masuk', value: fmtInt(summary?.totalStokMasuk ?? 0), accent: '#0f172a' },
     { label: 'Total Nilai Stok Masuk', value: fmtRupiah(summary?.totalNilaiStokMasuk ?? 0), accent: '#047857' },
   ];
+
+  function openHppModal() {
+    setHppQ('');
+    setHppOnlyZero(false);
+    setHppDrafts({});
+    setHppOpen(true);
+  }
+
+  const hppFiltered = useMemo(() => {
+    const q = hppQ.trim().toLowerCase();
+    return stock.filter((s) => {
+      if (hppOnlyZero && Number(s.hppSatuan ?? 0) !== 0) return false;
+      if (!q) return true;
+      return s.kodeBarang.toLowerCase().includes(q) || (s.namaBarang || '').toLowerCase().includes(q);
+    });
+  }, [stock, hppQ, hppOnlyZero]);
+
+  const hppChanges = useMemo(() => {
+    const out: Array<{ kodeBarang: string; hppSatuan: number }> = [];
+    for (const s of stock) {
+      const draft = hppDrafts[s.kodeBarang];
+      if (draft === undefined) continue;
+      if (draft.trim() === '') continue;
+      const val = Number(draft);
+      if (!Number.isFinite(val) || val < 0) continue;
+      const rounded = Math.round((val + Number.EPSILON) * 100) / 100;
+      const origRounded = Math.round((Number(s.hppSatuan ?? 0) + Number.EPSILON) * 100) / 100;
+      if (rounded !== origRounded) out.push({ kodeBarang: s.kodeBarang, hppSatuan: rounded });
+    }
+    return out;
+  }, [stock, hppDrafts]);
+
+  const hppInvalidCount = useMemo(() => {
+    let bad = 0;
+    for (const s of stock) {
+      const draft = hppDrafts[s.kodeBarang];
+      if (draft === undefined) continue;
+      if (draft.trim() === '') { bad += 1; continue; }
+      const val = Number(draft);
+      if (!Number.isFinite(val) || val < 0) bad += 1;
+    }
+    return bad;
+  }, [stock, hppDrafts]);
+
+  async function submitHppBulk() {
+    if (hppChanges.length === 0) { pushToast('info', 'Tidak ada perubahan HPP untuk disimpan.'); return; }
+    if (hppInvalidCount > 0) { pushToast('error', 'Ada nilai HPP yang tidak valid. Periksa input bertanda salah.'); return; }
+    setHppBusy(true);
+    try {
+      const res = await fetch(`/api/warehouse/${entity.toLowerCase()}/stock/hpp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items: hppChanges }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.ok) throw new Error(json.error || 'Gagal memperbarui HPP satuan.');
+      const skipped = Array.isArray(json.skipped) ? json.skipped.length : 0;
+      const updated = Number(json.updated ?? 0);
+      if (skipped > 0) {
+        pushToast('warning', `HPP diperbarui: ${updated} SKU, dilewati: ${skipped} SKU.`);
+      } else {
+        pushToast('success', `HPP berhasil diperbarui untuk ${updated} SKU.`);
+      }
+      setHppOpen(false);
+      setHppDrafts({});
+      onReload();
+    } catch (e: any) {
+      pushToast('error', e?.message || 'Gagal memperbarui HPP satuan.');
+    } finally {
+      setHppBusy(false);
+    }
+  }
 
   async function openLedger(sku: StockItem) {
     setLedgerSku(sku);
@@ -362,6 +440,7 @@ export default function StockTab({
                 <div style={menuBox}>
                   <button type="button" style={menuItem} onClick={onExportCsv}>Export Data Stok (CSV)</button>
                   {manager && <button type="button" style={menuItem} onClick={() => { setAksiOpen(false); setImportOpen(true); setImportErr(null); }}>Import Data Stok (CSV)</button>}
+                  {manager && <button type="button" style={menuItem} onClick={() => { setAksiOpen(false); openHppModal(); }}>Set HPP Satuan</button>}
                 </div>
               )}
             </div>
@@ -547,6 +626,99 @@ export default function StockTab({
             {importRows.length > 5 && <div style={{ padding: '8px 10px', fontSize: 11, color: '#64748b' }}>Menampilkan 5 dari {importRows.length} baris.</div>}
           </div>
         )}
+      </DialogModal>
+
+      {/* Set HPP Satuan (Bulk) */}
+      <DialogModal
+        open={hppOpen}
+        title="Set HPP Satuan"
+        description="Perbarui HPP satuan beberapa SKU sekaligus. Hanya SKU yang nilainya diubah yang akan disimpan."
+        confirmLabel={hppBusy ? 'Menyimpan...' : 'Simpan Perubahan'}
+        cancelLabel="Tutup"
+        busy={hppBusy}
+        confirmDisabled={hppBusy || hppChanges.length === 0 || hppInvalidCount > 0}
+        onClose={() => { if (!hppBusy) setHppOpen(false); }}
+        onConfirm={() => void submitHppBulk()}
+        maxWidth={760}
+      >
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: 10 }}>
+          <label style={{ ...lbl, flex: 1, minWidth: 220 }}>
+            <span>Cari SKU / Nama Barang</span>
+            <input value={hppQ} onChange={(e) => setHppQ(e.target.value)} placeholder="Cari kode / nama..." style={inputStyle} />
+          </label>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 12, color: '#475569', paddingBottom: 10, cursor: 'pointer' }}>
+            <input type="checkbox" checked={hppOnlyZero} onChange={(e) => setHppOnlyZero(e.target.checked)} />
+            Hanya yang Rp 0
+          </label>
+        </div>
+
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', marginBottom: 8, fontSize: 12 }}>
+          <span style={{ color: '#64748b' }}>Menampilkan <strong style={{ color: '#0f172a' }}>{hppFiltered.length}</strong> SKU</span>
+          <span style={{ color: hppChanges.length > 0 ? '#047857' : '#64748b', fontWeight: 700 }}>
+            {hppChanges.length} perubahan{hppInvalidCount > 0 ? ` · ${hppInvalidCount} input tidak valid` : ''}
+          </span>
+        </div>
+
+        <div style={{ overflowX: 'auto' }}>
+          <table style={{ ...tableStyle, minWidth: 640 }}>
+            <thead>
+              <tr>
+                <th style={th}>Kode</th>
+                <th style={th}>Nama Barang</th>
+                <th style={{ ...th, textAlign: 'right' }}>HPP Saat Ini (Rp)</th>
+                <th style={{ ...th, textAlign: 'right', minWidth: 170 }}>HPP Baru (Rp)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {hppFiltered.length === 0 ? (
+                <tr><td style={td} colSpan={4}><span style={{ color: '#6b7280' }}>Tidak ada SKU yang cocok.</span></td></tr>
+              ) : hppFiltered.map((s) => {
+                const orig = Number(s.hppSatuan ?? 0);
+                const draft = hppDrafts[s.kodeBarang];
+                const draftVal = draft === undefined || draft.trim() === '' ? null : Number(draft);
+                const invalid = draft !== undefined && (draft.trim() === '' || !Number.isFinite(draftVal) || (draftVal as number) < 0);
+                const changed = !invalid && draft !== undefined && draft.trim() !== '' && Math.round(((draftVal as number) + Number.EPSILON) * 100) / 100 !== Math.round((orig + Number.EPSILON) * 100) / 100;
+                return (
+                  <tr key={s.kodeBarang}>
+                    <td style={{ ...td, fontWeight: 600, color: '#0f172a' }}>{s.kodeBarang}</td>
+                    <td style={{ ...td, color: '#1F2937' }}>{s.namaBarang}</td>
+                    <td style={{ ...numTd, color: orig > 0 ? '#0f172a' : '#94a3b8' }}>{fmtRupiah(orig)}</td>
+                    <td style={{ ...td, textAlign: 'right' }}>
+                      <input
+                        type="number"
+                        min={0}
+                        step="any"
+                        value={draft ?? String(orig)}
+                        onFocus={(e) => {
+                          if (hppDrafts[s.kodeBarang] === undefined) {
+                            setHppDrafts((prev) => ({ ...prev, [s.kodeBarang]: String(orig) }));
+                          }
+                          e.currentTarget.select();
+                        }}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          setHppDrafts((prev) => ({ ...prev, [s.kodeBarang]: v }));
+                        }}
+                        style={{
+                          ...inputStyle,
+                          width: 160,
+                          textAlign: 'right',
+                          marginLeft: 'auto',
+                          borderColor: invalid ? '#FCA5A5' : changed ? '#86EFAC' : '#D7DFE8',
+                          background: invalid ? '#FEF2F2' : changed ? '#F0FDF4' : '#fff',
+                        }}
+                        aria-label={`HPP baru untuk ${s.kodeBarang}`}
+                      />
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        <p style={{ margin: '10px 0 0', fontSize: 11, color: '#94a3b8' }}>
+          * Hanya baris yang diubah yang dikirim. Nilai HPP harus angka &gt;= 0.
+        </p>
       </DialogModal>
     </section>
   );
