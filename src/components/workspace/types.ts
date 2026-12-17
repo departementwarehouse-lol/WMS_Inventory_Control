@@ -41,6 +41,7 @@ export type WorkspaceSummary = {
   totalStokMasuk: number;
   totalNilaiStokMasuk: number;
   pendingQcCount?: number;
+  activeDoCount?: number;
 };
 
 export type InboundItem = {
@@ -91,6 +92,28 @@ export type OutboundItem = {
   selisihHari: number | null;
   noResi: string | null;
   tglAktualTiba: string | null;
+  tanggalPick?: string | null;
+  tanggalDispatch?: string | null;
+  ekspedisi?: string | null;
+  buktiResiUrl?: string | null;
+};
+
+export type OutboundCounts = {
+  DRAFT: number;
+  PICKED: number;
+  DISPATCHED: number;
+  DELIVERED: number;
+  CANCELLED: number;
+  ALL: number;
+};
+
+export type OutboundKpi = {
+  totalOrder: number;
+  dalamProses: number;
+  sudahTerkirim: number;
+  otdOnTime: number;
+  otdDelay: number;
+  otdPercent: number;
 };
 
 export type OpnameItem = {

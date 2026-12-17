@@ -60,6 +60,7 @@ export const outboundLog = pgTable(
     status: varchar('status', { length: 30 }).notNull(), // DRAFT | PICKED | DISPATCHED | DELIVERED | CANCELLED
     ekspedisi: varchar('ekspedisi', { length: 150 }),
     noResi: varchar('no_resi', { length: 150 }),
+    buktiResiUrl: text('bukti_resi_url'),
     leadTimeHari: integer('lead_time_hari'),
     selisihHari: integer('selisih_hari'),
     pic: varchar('pic', { length: 255 }),

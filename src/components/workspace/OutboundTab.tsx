@@ -1,11 +1,11 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import TablePagination, { paginate } from '@/components/ui/TablePagination';
 import DialogModal from '@/components/ui/DialogModal';
 import SearchableSelect, { type SearchableOption } from '@/components/ui/SearchableSelect';
-import type { OutboundItem, StockItem, WarehouseEntity } from './types';
-import { Field, StatusPill, buttonGhost, buttonPrimary, formGrid, inputStyle, panel, smallBtn, tableStyle, td, th, todayWitaIso } from './shared';
+import type { OutboundCounts, OutboundItem, OutboundKpi, StockItem, WarehouseEntity, WorkspaceUser } from './types';
+import { Field, StatusPill, buttonGhost, buttonPrimary, formGrid, inputStyle, kpiGrid, panel, smallBtn, tableStyle, td, th, todayWitaIso } from './shared';
 
 type OutletOption = { kodeOutlet: string; namaOutlet: string; kotaKab: string | null; leadTimeHari: number | null };
 
@@ -14,9 +14,59 @@ function makeEmptyForm(): OutboundForm {
   return { noDo: '', tanggalOrder: todayWitaIso(), kodeOutlet: '', kodeBarang: '', qty: '', ekspedisi: '', catatan: '' };
 }
 
+type DispatchModalState = { row: OutboundItem; noResi: string; tanggalDispatch: string; ekspedisi: string; buktiResiUrl: string; fileName: string; fileSize: number };
+type DeliverModalState = { row: OutboundItem; tglAktualTiba: string };
+type CancelModalState = { row: OutboundItem; reason: string };
+
+type DoGroup = {
+  noDo: string;
+  items: OutboundItem[];
+  status: string;
+  outlet: string;
+  itemCount: number;
+  totalQty: number;
+  tanggalOrder: string;
+  tanggalKirim: string | null;
+  targetTiba: string | null;
+  tiba: string | null;
+  leadTime: number | null;
+  selisih: number | null;
+  buktiResiUrl: string | null;
+};
+
+const MAX_BUKTI_BYTES = 1.5 * 1024 * 1024;
+const NEXT_MAP: Record<string, { status: string; label: string }> = {
+  DRAFT: { status: 'PICKED', label: 'Pick' },
+  PICKED: { status: 'DISPATCHED', label: 'Dispatch' },
+  DISPATCHED: { status: 'DELIVERED', label: 'Deliver' },
+};
+
+function fmtNum(n: number) {
+  if (!Number.isFinite(n)) return '0';
+  return n.toLocaleString('id-ID', { maximumFractionDigits: 3 });
+}
+function addDaysIso(dateIso: string, days: number): string {
+  const m = String(dateIso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return '-';
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + days));
+  const yyyy = d.getUTCFullYear();
+  const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(d.getUTCDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
 export default function OutboundTab({
   entity, color, busy, rows, query, statusFilter, onQueryChange, onStatusChange, onSearch,
-  postJson, pushToast, setBusy, onReload, stockOptions, outletOptions,
+  postJson, pushToast, setBusy, onReload, stockOptions, outletOptions, user,
+  kpi, counts, fromDate, toDate, onFromDateChange, onToDateChange, onResetDate, otdFilter, onOtdChange,
 }: {
   entity: WarehouseEntity;
   color: string;
@@ -33,13 +83,26 @@ export default function OutboundTab({
   onReload: () => Promise<void>;
   stockOptions: StockItem[];
   outletOptions: OutletOption[];
+  user: WorkspaceUser;
+  kpi: OutboundKpi;
+  counts: OutboundCounts;
+  fromDate: string;
+  toDate: string;
+  onFromDateChange: (v: string) => void;
+  onToDateChange: (v: string) => void;
+  onResetDate: () => void;
+  otdFilter: string;
+  onOtdChange: (v: string) => void;
 }) {
+  const viewer = String(user?.role || '').toUpperCase() === 'VIEWER';
   const [openCreate, setOpenCreate] = useState(false);
   const [page, setPage] = useState(1);
-  useEffect(() => { setPage(1); }, [query, statusFilter, rows]);
+  useEffect(() => { setPage(1); }, [query, statusFilter, otdFilter, fromDate, toDate, rows]);
   const [form, setForm] = useState<OutboundForm>(makeEmptyForm);
-  const [dispatchModal, setDispatchModal] = useState<{ row: OutboundItem; noResi: string; tanggalDispatch: string } | null>(null);
-  const [deliverModal, setDeliverModal] = useState<{ row: OutboundItem; tglAktualTiba: string } | null>(null);
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [dispatchModal, setDispatchModal] = useState<DispatchModalState | null>(null);
+  const [deliverModal, setDeliverModal] = useState<DeliverModalState | null>(null);
+  const [cancelModal, setCancelModal] = useState<CancelModalState | null>(null);
 
   const apiBase = `/api/warehouse/${entity.toLowerCase()}/outbound`;
 
@@ -66,6 +129,47 @@ export default function OutboundTab({
     });
   }, [outletOptions]);
 
+  const groups = useMemo<DoGroup[]>(() => {
+    const map = new Map<string, OutboundItem[]>();
+    for (const r of rows) {
+      const list = map.get(r.noDo) ?? [];
+      list.push(r);
+      map.set(r.noDo, list);
+    }
+    return Array.from(map.entries()).map(([noDo, items]) => {
+      const first = items[0];
+      const leadTime = first.leadTimeHari === null || first.leadTimeHari === undefined ? null : Number(first.leadTimeHari);
+      return {
+        noDo,
+        items,
+        status: first.status,
+        outlet: first.namaOutlet || first.kodeOutlet,
+        itemCount: items.length,
+        totalQty: items.reduce((a, it) => a + (Number(it.qty) || 0), 0),
+        tanggalOrder: first.tanggalOrder,
+        tanggalKirim: first.tanggalDispatch || first.tanggalPick || null,
+        targetTiba: leadTime !== null ? addDaysIso(first.tanggalOrder, leadTime) : null,
+        tiba: first.tglAktualTiba,
+        leadTime,
+        selisih: first.selisihHari === null || first.selisihHari === undefined ? null : Number(first.selisihHari),
+        buktiResiUrl: first.buktiResiUrl || null,
+      };
+    });
+  }, [rows]);
+
+  const pagedGroups = paginate(groups, page, 10);
+
+  const statusTabs: Array<{ value: string; label: string; count: number }> = [
+    { value: 'PICKED', label: 'Perlu Dispatch', count: counts?.PICKED ?? 0 },
+    { value: 'DISPATCHED', label: 'Dalam Pengiriman', count: counts?.DISPATCHED ?? 0 },
+    { value: 'DELIVERED', label: 'Delivered', count: counts?.DELIVERED ?? 0 },
+    { value: '', label: 'Semua Order', count: counts?.ALL ?? 0 },
+  ];
+  if ((counts?.DRAFT ?? 0) > 0) statusTabs.push({ value: 'DRAFT', label: 'Draft', count: counts.DRAFT });
+  if ((counts?.CANCELLED ?? 0) > 0) statusTabs.push({ value: 'CANCELLED', label: 'Cancelled', count: counts.CANCELLED });
+
+  const toggleExpand = (noDo: string) => setExpanded((prev) => ({ ...prev, [noDo]: !prev[noDo] }));
+
   async function submitOutbound(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -82,26 +186,53 @@ export default function OutboundTab({
     }
   }
 
-  async function advanceOutbound(row: OutboundItem) {
-    const nextMap: Record<string, string> = { DRAFT: 'PICKED', PICKED: 'DISPATCHED', DISPATCHED: 'DELIVERED' };
-    const next = nextMap[row.status];
+  async function advanceGroup(g: DoGroup) {
+    const next = NEXT_MAP[String(g.status).toUpperCase()];
     if (!next) return;
-    if (next === 'DISPATCHED') { setDispatchModal({ row, noResi: row.noResi || '', tanggalDispatch: '' }); return; }
-    if (next === 'DELIVERED') { setDeliverModal({ row, tglAktualTiba: '' }); return; }
+    const row = g.items[0];
+    if (next.status === 'DISPATCHED') {
+      setDispatchModal({ row, noResi: row.noResi || '', tanggalDispatch: '', ekspedisi: row.ekspedisi || '', buktiResiUrl: row.buktiResiUrl || '', fileName: '', fileSize: 0 });
+      return;
+    }
+    if (next.status === 'DELIVERED') {
+      setDeliverModal({ row, tglAktualTiba: '' });
+      return;
+    }
     setBusy(true);
     try {
-      await postJson(apiBase, 'PATCH', { noDo: row.noDo, status: next });
-      pushToast('success', `DO ${row.noDo} diperbarui ke ${next}.`);
+      await postJson(apiBase, 'PATCH', { noDo: g.noDo, status: next.status });
+      pushToast('success', `DO ${g.noDo} diperbarui ke ${next.status}.`);
       await onReload();
     } catch (err: any) { pushToast('error', err.message || 'Terjadi kesalahan.'); }
     finally { setBusy(false); }
+  }
+
+  async function handleBuktiFile(file: File | null) {
+    if (!file) return;
+    if (file.size > MAX_BUKTI_BYTES) {
+      pushToast('error', 'Ukuran bukti resi maksimal 1.5 MB.');
+      return;
+    }
+    try {
+      const dataUrl = await readFileAsDataUrl(file);
+      setDispatchModal((prev) => (prev ? { ...prev, buktiResiUrl: dataUrl, fileName: file.name, fileSize: file.size } : prev));
+    } catch {
+      pushToast('error', 'Gagal membaca file bukti resi.');
+    }
   }
 
   async function submitDispatchModal() {
     if (!dispatchModal) return;
     setBusy(true);
     try {
-      await postJson(apiBase, 'PATCH', { noDo: dispatchModal.row.noDo, status: 'DISPATCHED', noResi: dispatchModal.noResi.trim() || undefined, tanggalDispatch: dispatchModal.tanggalDispatch || undefined });
+      await postJson(apiBase, 'PATCH', {
+        noDo: dispatchModal.row.noDo,
+        status: 'DISPATCHED',
+        noResi: dispatchModal.noResi.trim() || undefined,
+        ekspedisi: dispatchModal.ekspedisi.trim() || undefined,
+        tanggalDispatch: dispatchModal.tanggalDispatch || undefined,
+        buktiResiUrl: dispatchModal.buktiResiUrl.trim() || undefined,
+      });
       pushToast('success', `DO ${dispatchModal.row.noDo} diperbarui ke DISPATCHED.`);
       setDispatchModal(null);
       await onReload();
@@ -121,53 +252,174 @@ export default function OutboundTab({
     finally { setBusy(false); }
   }
 
+  async function submitCancelModal() {
+    if (!cancelModal) return;
+    setBusy(true);
+    try {
+      await postJson(apiBase, 'PATCH', { noDo: cancelModal.row.noDo, status: 'CANCELLED', catatan: cancelModal.reason.trim() || undefined });
+      pushToast('success', `DO ${cancelModal.row.noDo} dibatalkan.`);
+      setCancelModal(null);
+      await onReload();
+    } catch (err: any) { pushToast('error', err.message || 'Terjadi kesalahan.'); }
+    finally { setBusy(false); }
+  }
+
   return (
     <section style={{ marginTop: 14 }}>
+      <div style={{ ...kpiGrid, gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 12, marginBottom: 12 }}>
+        <KpiCard label="TOTAL ORDER" value={fmtNum(kpi?.totalOrder ?? 0)} accent={color} sub="No. DO unik" />
+        <KpiCard label="DALAM PROSES" value={fmtNum(kpi?.dalamProses ?? 0)} accent="#C2410C" sub="PICKED + DISPATCHED" />
+        <KpiCard label="SUDAH TERKIRIM" value={fmtNum(kpi?.sudahTerkirim ?? 0)} accent="#047857" sub="DELIVERED" />
+        <KpiCard
+          label="KPI OTD"
+          value={`${(kpi?.otdPercent ?? 0).toLocaleString('id-ID', { maximumFractionDigits: 2 })}%`}
+          accent="#1D4ED8"
+          sub={`${fmtNum(kpi?.otdOnTime ?? 0)} on-time · ${fmtNum(kpi?.otdDelay ?? 0)} delay dari ${fmtNum(kpi?.sudahTerkirim ?? 0)} terkirim`}
+        />
+      </div>
+
       <div style={panel}>
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', marginBottom: 12 }}>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', marginBottom: 10 }}>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end', flex: 1 }}>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: '#4b5563', fontWeight: 600, minWidth: 160 }}>
-              Status
-              <select style={inputStyle} value={statusFilter} onChange={(e) => onStatusChange(e.target.value)}>
-                <option value="">Semua Status</option>
-                <option value="DRAFT">DRAFT</option><option value="PICKED">PICKED</option><option value="DISPATCHED">DISPATCHED</option><option value="DELIVERED">DELIVERED</option><option value="CANCELLED">CANCELLED</option>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: '#4b5563', fontWeight: 600, flex: 1, minWidth: 220, maxWidth: 360 }}>
+              Pencarian
+              <input style={inputStyle} placeholder="Cari ID, No DO, customer, SKU..." value={query} onChange={(e) => onQueryChange(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); onSearch(); } }} />
+            </label>
+            <label style={filterLabel}>
+              Dari
+              <input style={{ ...inputStyle, width: 145 }} type="date" value={fromDate} onChange={(e) => onFromDateChange(e.target.value)} />
+            </label>
+            <label style={filterLabel}>
+              Sampai
+              <input style={{ ...inputStyle, width: 145 }} type="date" value={toDate} onChange={(e) => onToDateChange(e.target.value)} />
+            </label>
+            <label style={filterLabel}>
+              OTD
+              <select style={{ ...inputStyle, width: 150 }} value={otdFilter} onChange={(e) => onOtdChange(e.target.value)}>
+                <option value="">Semua OTD</option>
+                <option value="ON_TIME">On-Time</option>
+                <option value="DELAY">Delay</option>
               </select>
             </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: '#4b5563', fontWeight: 600, flex: 1, minWidth: 200, maxWidth: 320 }}>
-              Pencarian
-              <input style={inputStyle} placeholder="Cari No DO / outlet..." value={query} onChange={(e) => onQueryChange(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); onSearch(); } }} />
-            </label>
             <button style={buttonGhost} onClick={onSearch} disabled={busy} type="button">Cari</button>
+            <button style={buttonGhost} onClick={onResetDate} disabled={busy} type="button">Semua</button>
           </div>
-          <button style={buttonPrimary(color)} onClick={() => setOpenCreate(true)} disabled={busy} type="button">+ Buat DO Baru</button>
+          {!viewer && <button style={buttonPrimary(color)} onClick={() => setOpenCreate(true)} disabled={busy} type="button">+ Buat Picking Order</button>}
+        </div>
+
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
+          {statusTabs.map((t) => {
+            const active = (statusFilter || '') === t.value;
+            return (
+              <button
+                key={t.value || 'ALL'}
+                type="button"
+                onClick={() => onStatusChange(t.value)}
+                disabled={busy}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '7px 11px', borderRadius: 999, border: `1px solid ${active ? color : '#D7DFE8'}`, background: active ? '#fff7ed' : '#fff', color: active ? color : '#475569', fontSize: 12, fontWeight: 700, cursor: 'pointer', minHeight: 34 }}
+              >
+                {t.label}
+                <span style={{ minWidth: 20, textAlign: 'center', padding: '1px 7px', borderRadius: 999, fontSize: 10, fontWeight: 800, background: active ? color : '#EEF2F7', color: active ? '#fff' : '#475569' }}>{fmtNum(t.count ?? 0)}</span>
+              </button>
+            );
+          })}
         </div>
 
         <div style={{ overflowX: 'auto' }}>
           <table style={tableStyle}>
-            <thead><tr><th style={th}>No DO</th><th style={th}>Tgl Order</th><th style={th}>Outlet</th><th style={th}>Kode Barang</th><th style={th}>Qty</th><th style={th}>Status</th><th style={th}>LT</th><th style={th}>Selisih</th><th style={th}>Aksi</th></tr></thead>
+            <thead>
+              <tr>
+                <th style={th}>No DO / Tujuan</th>
+                <th style={th}>Barang</th>
+                <th style={{ ...th, textAlign: 'right' }}>Qty</th>
+                <th style={th}>Jadwal &amp; Lead Time</th>
+                <th style={th}>OTD</th>
+                <th style={th}>Status Kirim</th>
+                <th style={th}>Aksi</th>
+              </tr>
+            </thead>
             <tbody>
-              {paginate(rows, page, 10).length === 0 ? <tr><td style={td} colSpan={9}><span style={{ color: '#6b7280' }}>Belum ada data outbound.</span></td></tr> :
-                paginate(rows, page, 10).map((r) => {
-                  const nextMap: Record<string, string> = { DRAFT: 'Pick', PICKED: 'Dispatch', DISPATCHED: 'Deliver' };
-                  const nextLabel = nextMap[r.status];
-                  return (
-                    <tr key={r.id}>
-                      <td style={td}>{r.noDo}</td>
-                      <td style={td}>{r.tanggalOrder}</td>
-                      <td style={td}>{r.namaOutlet || r.kodeOutlet}</td>
-                      <td style={td}>{r.kodeBarang}</td>
-                      <td style={td}>{r.qty}</td>
-                      <td style={td}><StatusPill status={r.status} /></td>
-                      <td style={td}>{r.leadTimeHari ?? '-'}</td>
-                      <td style={{ ...td, color: (r.selisihHari ?? 0) > 0 ? '#B91C1C' : '#111827' }}>{r.selisihHari ?? '-'}</td>
-                      <td style={td}>{nextLabel ? <button style={smallBtn(color)} onClick={() => void advanceOutbound(r)} disabled={busy} type="button">{nextLabel}</button> : <span style={{ color: '#6b7280' }}>-</span>}</td>
+              {pagedGroups.length === 0 ? (
+                <tr><td style={td} colSpan={7}><span style={{ color: '#6b7280' }}>Belum ada data outbound.</span></td></tr>
+              ) : pagedGroups.map((g) => {
+                const statusUpper = String(g.status || '').toUpperCase();
+                const next = NEXT_MAP[statusUpper];
+                const canCancel = ['DRAFT', 'PICKED', 'DISPATCHED'].includes(statusUpper);
+                const showResi = !!g.buktiResiUrl && ['DISPATCHED', 'DELIVERED'].includes(statusUpper);
+                return (
+                  <Fragment key={g.noDo}>
+                    <tr>
+                      <td style={td}>
+                        <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+                          {g.itemCount > 1 ? (
+                            <button type="button" onClick={() => toggleExpand(g.noDo)} style={{ border: '1px solid #e2e8f0', background: '#fff', borderRadius: 6, width: 24, height: 24, cursor: 'pointer', color: '#475569', lineHeight: 1 }}>
+                              {expanded[g.noDo] ? '▾' : '▸'}
+                            </button>
+                          ) : null}
+                          <div>
+                            <div style={{ fontWeight: 700, color: '#0f172a' }}>{g.noDo}</div>
+                            <div style={{ fontSize: 11, color: '#64748b' }}>{g.outlet}</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td style={{ ...td, whiteSpace: 'normal', minWidth: 170 }}>
+                        <div style={{ fontWeight: 600 }}>{g.itemCount} Item SKU • Total {fmtNum(g.totalQty)} pcs</div>
+                      </td>
+                      <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtNum(g.totalQty)}</td>
+                      <td style={{ ...td, whiteSpace: 'normal', minWidth: 200 }}>
+                        <div style={{ display: 'grid', gap: 2, fontSize: 12 }}>
+                          <div>Tgl Kirim: <b>{g.tanggalKirim || '-'}</b></div>
+                          <div>Target Tiba: <b>{g.targetTiba || '-'}</b></div>
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 2 }}>
+                            <span style={schedulePill}>Lead time: {g.leadTime ?? '-'} hari</span>
+                            <span style={schedulePill}>Tiba: {g.tiba || '-'}</span>
+                          </div>
+                        </div>
+                      </td>
+                      <td style={td}>
+                        {statusUpper === 'DELIVERED' && g.selisih !== null ? (
+                          g.selisih <= 0
+                            ? <span style={otdOnTime}>On-Time</span>
+                            : <span style={otdDelay}>Delay +{g.selisih} hari</span>
+                        ) : <span style={{ color: '#94a3b8' }}>-</span>}
+                      </td>
+                      <td style={td}><StatusPill status={g.status} /></td>
+                      <td style={td}>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                          {!viewer && next ? <button style={smallBtn(color)} onClick={() => void advanceGroup(g)} disabled={busy} type="button">{next.label}</button> : null}
+                          {!viewer && canCancel ? <button style={{ ...smallBtn('#B91C1C'), color: '#B91C1C' }} onClick={() => setCancelModal({ row: g.items[0], reason: '' })} disabled={busy} type="button">Batal</button> : null}
+                          {showResi ? (
+                            <a href={g.buktiResiUrl as string} target="_blank" rel="noreferrer" style={{ display: 'inline-flex', alignItems: 'center', padding: '6px 10px', borderRadius: 8, border: '1px solid #BFDBFE', background: '#EFF6FF', color: '#1D4ED8', fontSize: 12, fontWeight: 700, textDecoration: 'none', minHeight: 32 }}>
+                              Lihat Resi
+                            </a>
+                          ) : null}
+                          {viewer && !showResi ? <span style={{ color: '#94a3b8', fontSize: 12 }}>-</span> : null}
+                        </div>
+                      </td>
                     </tr>
-                  );
-                })}
+                    {expanded[g.noDo] && g.items.length > 1 ? (
+                      <tr>
+                        <td colSpan={7} style={{ ...td, background: '#F8FAFC', whiteSpace: 'normal' }}>
+                          <div style={{ display: 'grid', gap: 6 }}>
+                            {g.items.map((it) => (
+                              <div key={it.id} style={{ display: 'grid', gridTemplateColumns: 'minmax(150px, 2fr) minmax(180px, 3fr) 90px 110px', gap: 10, alignItems: 'center', padding: '6px 8px', background: '#fff', borderRadius: 8, border: '1px solid #EEF2F7', fontSize: 12 }}>
+                                <span style={{ fontWeight: 700, color: '#0f172a' }}>{it.kodeBarang}</span>
+                                <span style={{ color: '#475569' }}>{it.namaBarang || '-'}</span>
+                                <span style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtNum(Number(it.qty))}</span>
+                                <span><StatusPill status={it.status} /></span>
+                              </div>
+                            ))}
+                          </div>
+                        </td>
+                      </tr>
+                    ) : null}
+                  </Fragment>
+                );
+              })}
             </tbody>
           </table>
         </div>
-        <TablePagination total={rows.length} page={page} pageSize={10} onPageChange={setPage} />
+        <TablePagination total={groups.length} page={page} pageSize={10} onPageChange={setPage} />
       </div>
 
       <DialogModal open={openCreate} title="Buat DO Baru" description="Buat delivery order baru (status awal DRAFT)." onClose={() => { if (!busy) setOpenCreate(false); }} confirmLabel="Simpan DO" cancelLabel="Batal" onConfirm={() => { const formEl = document.getElementById('outbound-form') as HTMLFormElement | null; formEl?.requestSubmit(); }} busy={busy}>
@@ -183,14 +435,47 @@ export default function OutboundTab({
           <Field label="Qty"><input style={inputStyle} type="number" step="any" value={form.qty} onChange={(e) => setForm({ ...form, qty: e.target.value })} required /></Field>
           <Field label="Ekspedisi (opsional)"><input style={inputStyle} value={form.ekspedisi} onChange={(e) => setForm({ ...form, ekspedisi: e.target.value })} /></Field>
         </form>
-        <p style={{ margin: '10px 0 0', fontSize: 12, color: '#6b7280' }}>Stok divalidasi sebelum simpan. Nama outlet & lead time diambil otomatis dari DB_MASTER (jika tersedia).</p>
+        <p style={{ margin: '10px 0 0', fontSize: 12, color: '#6b7280' }}>Stok divalidasi sebelum simpan. Nama outlet &amp; lead time diambil otomatis dari DB_MASTER (jika tersedia).</p>
       </DialogModal>
 
-      <DialogModal open={!!dispatchModal} title="Dispatch DO" description={dispatchModal ? `Konfirmasi dispatch untuk ${dispatchModal.row.noDo}. Isi nomor resi (opsional) dan tanggal dispatch.` : undefined} confirmLabel="Simpan Dispatch" onClose={() => !busy && setDispatchModal(null)} onConfirm={() => void submitDispatchModal()} busy={busy}>
+      <DialogModal
+        open={!!dispatchModal}
+        title="Dispatch DO"
+        description={dispatchModal ? `Konfirmasi dispatch untuk ${dispatchModal.row.noDo}. Resi & bukti bersifat opsional.` : undefined}
+        confirmLabel="Simpan Dispatch"
+        onClose={() => !busy && setDispatchModal(null)}
+        onConfirm={() => void submitDispatchModal()}
+        busy={busy}
+        maxWidth={620}
+      >
         {dispatchModal && (
           <div style={{ display: 'grid', gap: 12 }}>
-            <label className="wms-field-label">Nomor Resi (opsional)<input className="wms-input" value={dispatchModal.noResi} onChange={(e) => setDispatchModal({ ...dispatchModal, noResi: e.target.value })} placeholder="Contoh: JNE123456789" /></label>
             <label className="wms-field-label">Tanggal Dispatch<input className="wms-input" type="date" value={dispatchModal.tanggalDispatch} onChange={(e) => setDispatchModal({ ...dispatchModal, tanggalDispatch: e.target.value })} /><span className="wms-field-hint">Kosongkan untuk memakai tanggal hari ini (WITA).</span></label>
+            <label className="wms-field-label">Ekspedisi<input className="wms-input" value={dispatchModal.ekspedisi} onChange={(e) => setDispatchModal({ ...dispatchModal, ekspedisi: e.target.value })} placeholder="Contoh: JNE / J&T" /></label>
+            <label className="wms-field-label">No Resi<input className="wms-input" value={dispatchModal.noResi} onChange={(e) => setDispatchModal({ ...dispatchModal, noResi: e.target.value })} placeholder="Contoh: JNE123456789" /></label>
+            <label className="wms-field-label">
+              Upload Bukti Resi (PDF / Gambar, opsional, maks 1.5 MB)
+              <input className="wms-input" type="file" accept=".pdf,image/*" onChange={(e) => void handleBuktiFile(e.target.files?.[0] ?? null)} />
+            </label>
+            {dispatchModal.fileName ? (
+              <div style={{ fontSize: 11, color: '#047857', fontWeight: 600 }}>
+                File terpilih: {dispatchModal.fileName} ({Math.max(1, Math.round(dispatchModal.fileSize / 1024))} KB)
+              </div>
+            ) : null}
+            <label className="wms-field-label">
+              Atau Link Manual
+              <input
+                className="wms-input"
+                value={dispatchModal.buktiResiUrl.startsWith('data:') ? '' : dispatchModal.buktiResiUrl}
+                onChange={(e) => setDispatchModal({ ...dispatchModal, buktiResiUrl: e.target.value, fileName: '', fileSize: 0 })}
+                placeholder="https://drive.google.com/..."
+              />
+            </label>
+            {dispatchModal.buktiResiUrl ? (
+              <div style={{ fontSize: 11, color: '#047857', wordBreak: 'break-all' }}>
+                Bukti siap disimpan: {dispatchModal.buktiResiUrl.startsWith('data:') ? 'file terunggah (data URL)' : dispatchModal.buktiResiUrl}
+              </div>
+            ) : null}
           </div>
         )}
       </DialogModal>
@@ -202,6 +487,40 @@ export default function OutboundTab({
           </div>
         )}
       </DialogModal>
+
+      <DialogModal
+        open={!!cancelModal}
+        title="Batalkan DO"
+        description={cancelModal ? `Batalkan ${cancelModal.row.noDo}? Status DO akan menjadi CANCELLED.` : undefined}
+        confirmLabel="Batalkan DO"
+        onClose={() => !busy && setCancelModal(null)}
+        onConfirm={() => void submitCancelModal()}
+        busy={busy}
+        danger
+        maxWidth={520}
+      >
+        {cancelModal && (
+          <label className="wms-field-label">
+            Alasan pembatalan (opsional)
+            <textarea className="wms-input" rows={3} value={cancelModal.reason} onChange={(e) => setCancelModal({ ...cancelModal, reason: e.target.value })} placeholder="Tuliskan alasan pembatalan..." />
+          </label>
+        )}
+      </DialogModal>
     </section>
   );
 }
+
+function KpiCard({ label, value, accent, sub }: { label: string; value: string; accent: string; sub?: string }) {
+  return (
+    <div style={{ ...panel, padding: '14px 16px', minWidth: 0 }}>
+      <div style={{ fontSize: 11, letterSpacing: '0.05em', color: '#64748b', fontWeight: 700 }}>{label}</div>
+      <div style={{ marginTop: 6, fontSize: 24, fontWeight: 800, color: accent, lineHeight: 1.15, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>{value}</div>
+      {sub ? <div style={{ marginTop: 4, fontSize: 11, color: '#64748b', fontWeight: 600 }}>{sub}</div> : null}
+    </div>
+  );
+}
+
+const filterLabel: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: '#4b5563', fontWeight: 600 };
+const schedulePill: React.CSSProperties = { display: 'inline-block', padding: '1px 7px', borderRadius: 999, fontSize: 10, fontWeight: 700, color: '#475569', background: '#F1F5F9', border: '1px solid #E2E8F0' };
+const otdOnTime: React.CSSProperties = { display: 'inline-block', padding: '3px 8px', borderRadius: 999, fontSize: 10, fontWeight: 700, color: '#047857', background: '#EDF7F1', border: '1px solid #C9E8D5' };
+const otdDelay: React.CSSProperties = { display: 'inline-block', padding: '3px 8px', borderRadius: 999, fontSize: 10, fontWeight: 700, color: '#B91C1C', background: '#FEF2F2', border: '1px solid #FECACA' };

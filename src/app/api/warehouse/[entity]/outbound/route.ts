@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, ilike, inArray, lt, lte, ne, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, gt, ilike, inArray, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 
 import { dbMaster } from '@/db';
@@ -10,6 +10,7 @@ import {
   computeSelisihHari,
   computeStockSaldo,
   getTodayWitaIso,
+  isIsoDateString,
   monthRange,
   normalizeMonthFilter,
   type OutboundStatus,
@@ -25,6 +26,10 @@ function normalizeStatus(value: unknown): OutboundStatus | null {
   const s = String(value ?? '').trim().toUpperCase();
   const allowed: OutboundStatus[] = ['DRAFT', 'PICKED', 'DISPATCHED', 'DELIVERED', 'CANCELLED'];
   return (allowed as string[]).includes(s) ? (s as OutboundStatus) : null;
+}
+
+function isViewer(role: unknown): boolean {
+  return String(role ?? '').trim().toUpperCase() === 'VIEWER';
 }
 
 const INBOUND_ACCEPTED_SQL = sql`upper(trim(replace(${inboundLog.statusQc}, '_', ' '))) in ('PASSED', 'RECEIVED', 'PUTAWAY COMPLETED')`;
@@ -65,48 +70,109 @@ export async function GET(
     const statusFilter = normalizeStatus(url.searchParams.get('status'));
     const limit = Math.min(300, Math.max(1, Number(url.searchParams.get('limit') || 150)));
 
-    const conditions = [] as any[];
-    if (month) {
-      const { start, end } = monthRange(month);
-      conditions.push(gte(outboundLog.tanggalOrder, start));
-      conditions.push(lte(outboundLog.tanggalOrder, end));
-    }
-    if (statusFilter) conditions.push(eq(outboundLog.status, statusFilter));
-    if (q) {
-      const like = `%${q}%`;
-      conditions.push(or(ilike(outboundLog.noDo, like), ilike(outboundLog.namaOutlet, like), ilike(outboundLog.kodeOutlet, like)));
+    const fromRaw = (url.searchParams.get('from') || '').trim();
+    const toRaw = (url.searchParams.get('to') || '').trim();
+    if (fromRaw && !isIsoDateString(fromRaw)) return jsonError('Parameter from tidak valid. Gunakan YYYY-MM-DD.');
+    if (toRaw && !isIsoDateString(toRaw)) return jsonError('Parameter to tidak valid. Gunakan YYYY-MM-DD.');
+    if (fromRaw && toRaw && fromRaw > toRaw) return jsonError('Parameter tanggal tidak valid (from harus <= to).');
+
+    const monthBounds = month ? monthRange(month) : null;
+    const start = fromRaw || monthBounds?.start || null;
+    const end = toRaw || monthBounds?.end || null;
+
+    const rawOtd = (url.searchParams.get('otd') || '').trim().toUpperCase();
+    let otdFilter: 'ON_TIME' | 'DELAY' | null = null;
+    if (rawOtd && rawOtd !== 'ALL') {
+      if (rawOtd !== 'ON_TIME' && rawOtd !== 'DELAY') return jsonError('Parameter otd tidak valid. Gunakan ALL, ON_TIME, atau DELAY.');
+      otdFilter = rawOtd;
     }
 
-    const rows = await db
-      .select({
-        id: outboundLog.id,
-        noDo: outboundLog.noDo,
-        tanggalOrder: outboundLog.tanggalOrder,
-        tanggalPick: outboundLog.tanggalPick,
-        tanggalDispatch: outboundLog.tanggalDispatch,
-        tglAktualTiba: outboundLog.tglAktualTiba,
-        kodeOutlet: outboundLog.kodeOutlet,
-        namaOutlet: outboundLog.namaOutlet,
-        kodeBarang: outboundLog.kodeBarang,
-        namaBarang: outboundLog.namaBarang,
-        qty: outboundLog.qty,
-        status: outboundLog.status,
-        ekspedisi: outboundLog.ekspedisi,
-        noResi: outboundLog.noResi,
-        leadTimeHari: outboundLog.leadTimeHari,
-        selisihHari: outboundLog.selisihHari,
-        pic: outboundLog.pic,
-        catatan: outboundLog.catatan,
-      })
-      .from(outboundLog)
-      .where(conditions.length ? and(...conditions) : undefined)
-      .orderBy(desc(outboundLog.tanggalOrder), desc(outboundLog.id))
-      .limit(limit);
+    // Filter tanggal dipakai untuk rows DAN agregat (counts/KPI) agar badge akurat.
+    const dateConditions = [] as any[];
+    if (start) dateConditions.push(gte(outboundLog.tanggalOrder, start));
+    if (end) dateConditions.push(lte(outboundLog.tanggalOrder, end));
+    const dateWhere = dateConditions.length > 0 ? and(...dateConditions) : undefined;
+
+    const conditions = [...dateConditions];
+    if (statusFilter) conditions.push(eq(outboundLog.status, statusFilter));
+    if (otdFilter === 'ON_TIME') conditions.push(lte(outboundLog.selisihHari, 0));
+    if (otdFilter === 'DELAY') conditions.push(gt(outboundLog.selisihHari, 0));
+    if (q) {
+      const like = `%${q}%`;
+      conditions.push(or(ilike(outboundLog.noDo, like), ilike(outboundLog.namaOutlet, like), ilike(outboundLog.kodeOutlet, like), ilike(outboundLog.kodeBarang, like), ilike(outboundLog.namaBarang, like)));
+    }
+
+    const [rows, statusGroups, kpiRows] = await Promise.all([
+      db
+        .select({
+          id: outboundLog.id,
+          noDo: outboundLog.noDo,
+          tanggalOrder: outboundLog.tanggalOrder,
+          tanggalPick: outboundLog.tanggalPick,
+          tanggalDispatch: outboundLog.tanggalDispatch,
+          tglAktualTiba: outboundLog.tglAktualTiba,
+          kodeOutlet: outboundLog.kodeOutlet,
+          namaOutlet: outboundLog.namaOutlet,
+          kodeBarang: outboundLog.kodeBarang,
+          namaBarang: outboundLog.namaBarang,
+          qty: outboundLog.qty,
+          status: outboundLog.status,
+          ekspedisi: outboundLog.ekspedisi,
+          noResi: outboundLog.noResi,
+          buktiResiUrl: outboundLog.buktiResiUrl,
+          leadTimeHari: outboundLog.leadTimeHari,
+          selisihHari: outboundLog.selisihHari,
+          pic: outboundLog.pic,
+          catatan: outboundLog.catatan,
+        })
+        .from(outboundLog)
+        .where(conditions.length ? and(...conditions) : undefined)
+        .orderBy(desc(outboundLog.tanggalOrder), desc(outboundLog.id))
+        .limit(limit),
+      // Counts lintas status (tanpa limit/status/q/otd) agar badge semua tab akurat.
+      db
+        .select({ status: outboundLog.status, total: sql<number>`count(*)::int` })
+        .from(outboundLog)
+        .where(dateWhere)
+        .groupBy(outboundLog.status),
+      db
+        .select({
+          totalOrder: sql<number>`count(distinct ${outboundLog.noDo})::int`,
+          otdOnTime: sql<number>`(count(*) filter (where upper(trim(${outboundLog.status})) = 'DELIVERED' and ${outboundLog.selisihHari} <= 0))::int`,
+          otdDelay: sql<number>`(count(*) filter (where upper(trim(${outboundLog.status})) = 'DELIVERED' and ${outboundLog.selisihHari} > 0))::int`,
+        })
+        .from(outboundLog)
+        .where(dateWhere),
+    ]);
+
+    const counts = { DRAFT: 0, PICKED: 0, DISPATCHED: 0, DELIVERED: 0, CANCELLED: 0, ALL: 0 };
+    for (const g of statusGroups) {
+      const key = String(g.status || '').toUpperCase();
+      const total = toNum(g.total);
+      counts.ALL += total;
+      if (key === 'DRAFT' || key === 'PICKED' || key === 'DISPATCHED' || key === 'DELIVERED' || key === 'CANCELLED') {
+        counts[key] += total;
+      }
+    }
+    const kpiRow = kpiRows[0];
+    const otdOnTime = toNum(kpiRow?.otdOnTime);
+    const otdDelay = toNum(kpiRow?.otdDelay);
+    const otdPercent = counts.DELIVERED > 0 ? Math.round(((otdOnTime / counts.DELIVERED) * 100 + Number.EPSILON) * 100) / 100 : 0;
+    const kpi = {
+      totalOrder: toNum(kpiRow?.totalOrder),
+      dalamProses: counts.PICKED + counts.DISPATCHED,
+      sudahTerkirim: counts.DELIVERED,
+      otdOnTime,
+      otdDelay,
+      otdPercent,
+    };
 
     return NextResponse.json({
       ok: true,
       entity,
-      filters: { month, q, status: statusFilter },
+      filters: { month, from: start, to: end, q, status: statusFilter, otd: otdFilter },
+      kpi,
+      counts,
       rows: rows.map((r) => ({ ...r, qty: toNum(r.qty) })),
     });
   } catch (error) {
@@ -127,6 +193,7 @@ export async function POST(
     const ctx = await requireWarehouseContext(entityParam);
     if (!ctx.ok) return ctx.response;
     const { db, entity, session } = ctx;
+    if (isViewer(session.role)) return jsonError('Akses ditolak. VIEWER tidak dapat membuat DO.', 403);
 
     const body = await request.json().catch(() => null) as Record<string, unknown> | null;
     if (!body) return jsonError('Body JSON tidak valid.');
@@ -216,7 +283,8 @@ export async function PATCH(
     const { entity: entityParam } = await params;
     const ctx = await requireWarehouseContext(entityParam);
     if (!ctx.ok) return ctx.response;
-    const { db, entity } = ctx;
+    const { db, entity, session } = ctx;
+    if (isViewer(session.role)) return jsonError('Akses ditolak. VIEWER tidak dapat mengubah status DO.', 403);
 
     const body = await request.json().catch(() => null) as Record<string, unknown> | null;
     if (!body) return jsonError('Body JSON tidak valid.');
@@ -263,6 +331,11 @@ export async function PATCH(
       updates.tanggalDispatch = normalizeDateToWitaIso(body.tanggalDispatch) || today;
       if (body.noResi !== undefined) updates.noResi = String(body.noResi ?? '').trim() || null;
       if (body.ekspedisi !== undefined) updates.ekspedisi = String(body.ekspedisi ?? '').trim() || null;
+      if (body.buktiResiUrl !== undefined) {
+        const bukti = String(body.buktiResiUrl ?? '').trim();
+        if (bukti.length > 2_100_000) return jsonError('Bukti resi terlalu besar. Maksimal 1.5 MB.');
+        updates.buktiResiUrl = bukti || null;
+      }
     }
     if (nextStatus === 'DELIVERED') {
       const tglAktualTiba = normalizeDateToWitaIso(body.tglAktualTiba) || today;
@@ -300,6 +373,7 @@ export async function PATCH(
           tglAktualTiba: outboundLog.tglAktualTiba,
           selisihHari: outboundLog.selisihHari,
           noResi: outboundLog.noResi,
+          buktiResiUrl: outboundLog.buktiResiUrl,
         });
       if (updated[0]) updatedRows.push(updated[0]);
     }

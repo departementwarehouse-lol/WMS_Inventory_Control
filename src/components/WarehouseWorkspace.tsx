@@ -15,7 +15,9 @@ import type {
   InboundItem,
   InboundKpi,
   OpnameItem,
+  OutboundCounts,
   OutboundItem,
+  OutboundKpi,
   ProcurementItem,
   StockItem,
   WarehouseEntity,
@@ -51,6 +53,11 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
   const [outboundRows, setOutboundRows] = useState<OutboundItem[]>([]);
   const [outboundQ, setOutboundQ] = useState('');
   const [outboundStatus, setOutboundStatus] = useState('');
+  const [outboundFrom, setOutboundFrom] = useState('');
+  const [outboundTo, setOutboundTo] = useState('');
+  const [outboundOtd, setOutboundOtd] = useState('');
+  const [outboundKpi, setOutboundKpi] = useState<OutboundKpi>({ totalOrder: 0, dalamProses: 0, sudahTerkirim: 0, otdOnTime: 0, otdDelay: 0, otdPercent: 0 });
+  const [outboundCounts, setOutboundCounts] = useState<OutboundCounts>({ DRAFT: 0, PICKED: 0, DISPATCHED: 0, DELIVERED: 0, CANCELLED: 0, ALL: 0 });
   const [opnameRows, setOpnameRows] = useState<OpnameItem[]>([]);
   const [opnamePeriode, setOpnamePeriode] = useState(thisMonthWita());
   const [procRows, setProcRows] = useState<ProcurementItem[]>([]);
@@ -112,14 +119,19 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
     try {
       const qs = new URLSearchParams({ month, q: outboundQ });
       if (outboundStatus) qs.set('status', outboundStatus);
+      if (outboundFrom) qs.set('from', outboundFrom);
+      if (outboundTo) qs.set('to', outboundTo);
+      if (outboundOtd) qs.set('otd', outboundOtd);
       const res = await api(`/api/warehouse/${entity.toLowerCase()}/outbound?${qs.toString()}`);
       const json = await res.json();
       if (res.status === 401) return router.replace('/login');
       if (!json.ok) throw new Error(json.error || 'Gagal memuat outbound.');
       setOutboundRows(json.rows ?? []);
+      setOutboundKpi(json.kpi ?? { totalOrder: 0, dalamProses: 0, sudahTerkirim: 0, otdOnTime: 0, otdDelay: 0, otdPercent: 0 });
+      setOutboundCounts(json.counts ?? { DRAFT: 0, PICKED: 0, DISPATCHED: 0, DELIVERED: 0, CANCELLED: 0, ALL: 0 });
     } catch (e: any) { if (!opts?.silent) pushToast('error', e.message || 'Gagal memuat outbound.'); }
     finally { if (!opts?.silent) setBusy(false); }
-  }, [api, entity, month, outboundQ, outboundStatus, router, pushToast]);
+  }, [api, entity, month, outboundQ, outboundStatus, outboundFrom, outboundTo, outboundOtd, router, pushToast]);
 
   const loadOpname = useCallback(async (opts?: { silent?: boolean }) => {
     if (!opts?.silent) setBusy(true);
@@ -189,11 +201,11 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
   }, [tab, loadSummary, loadInbound, loadOutbound, loadOpname, loadProc]);
 
   const counts = useMemo(() => {
-    const activeDo = outboundRows.filter((r) => ['DRAFT', 'PICKED', 'DISPATCHED'].includes(String(r.status || '').toUpperCase())).length;
+    const activeDo = summary?.activeDoCount ?? 0;
     const openOpname = opnameRows.filter((r) => String(r.statusRekonsiliasi || '').toUpperCase() === 'OPEN').length;
     const pendingQc = summary?.pendingQcCount ?? 0;
     return { activeDo, openOpname, pendingQc };
-  }, [outboundRows, opnameRows, summary]);
+  }, [opnameRows, summary]);
 
   const activeTabLabel: Record<WorkspaceTabKey, string> = { stok: 'Kontrol Stok', inbound: 'Inbound & QC', outbound: 'Outbound DO', opname: 'Stock Opname', procurement: 'Pengajuan Order' };
 
@@ -244,7 +256,8 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
           onQcSubmit={async (payload) => { setBusy(true); try { await postJson(`/api/warehouse/${entity.toLowerCase()}/inbound`, 'PATCH', payload); pushToast('success', 'Terima & QC inbound berhasil disimpan.'); await loadInbound({ silent: true }); await loadSummary({ silent: true }); return true; } catch (e: any) { pushToast('error', e.message || 'Terjadi kesalahan.'); return false; } finally { setBusy(false); } }} />
       )}
       {tab === 'outbound' && (
-        <OutboundTab entity={entity} color={color} busy={busy} rows={outboundRows} query={outboundQ} statusFilter={outboundStatus} onQueryChange={setOutboundQ} onStatusChange={setOutboundStatus} onSearch={() => void loadOutbound()} postJson={postJson} pushToast={pushToast} setBusy={setBusy} onReload={async () => { await loadOutbound({ silent: true }); await loadSummary({ silent: true }); }} stockOptions={stock} outletOptions={outletOptions} />
+        <OutboundTab entity={entity} color={color} busy={busy} rows={outboundRows} query={outboundQ} statusFilter={outboundStatus} onQueryChange={setOutboundQ} onStatusChange={setOutboundStatus} onSearch={() => void loadOutbound()} postJson={postJson} pushToast={pushToast} setBusy={setBusy} onReload={async () => { await loadOutbound({ silent: true }); await loadSummary({ silent: true }); }} stockOptions={stock} outletOptions={outletOptions} user={user}
+          kpi={outboundKpi} counts={outboundCounts} fromDate={outboundFrom} toDate={outboundTo} onFromDateChange={setOutboundFrom} onToDateChange={setOutboundTo} onResetDate={() => { setOutboundFrom(''); setOutboundTo(''); }} otdFilter={outboundOtd} onOtdChange={setOutboundOtd} />
       )}
       {tab === 'opname' && (
         <OpnameTab entity={entity} color={color} busy={busy} rows={opnameRows} periode={opnamePeriode} onPeriodeChange={setOpnamePeriode} onSearch={() => void loadOpname()} postJson={postJson} pushToast={pushToast} setBusy={setBusy} onReload={async () => { await loadOpname({ silent: true }); await loadSummary({ silent: true }); }} user={user} stockOptions={stock} />
