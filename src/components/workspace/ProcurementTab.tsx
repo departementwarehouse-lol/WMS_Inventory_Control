@@ -7,14 +7,12 @@ import SearchableSelect, { type SearchableOption } from '@/components/ui/Searcha
 import type { ProcurementItem, StockItem, WarehouseEntity, WorkspaceUser } from './types';
 import { Field, StatusPill, buttonGhost, buttonPrimary, formGrid, inputStyle, kpiGrid, panel, tableStyle, td, th, todayWitaIso } from './shared';
 
+type LineForm = { key: string; kodeBarang: string; namaBarang: string; qtyOrder: string; hargaSatuan: string };
 type ProcForm = {
   noPoSupplier: string;
   tanggalPengajuan: string;
   perihal: string;
   supplier: string;
-  kodeBarang: string;
-  qtyOrder: string;
-  hargaSatuan: string;
   estimasiTiba: string;
   catatan: string;
   jenisDokumen: 'TANPA_KESEPAKATAN' | 'DENGAN_KESEPAKATAN';
@@ -24,17 +22,21 @@ type ProcForm = {
   lamaPengerjaanHari: string;
   dendaPerUnit: string;
   catatanKesepakatan: string;
+  items: LineForm[];
 };
 
+function makeLineKey() {
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+function emptyLine(): LineForm {
+  return { key: makeLineKey(), kodeBarang: '', namaBarang: '', qtyOrder: '', hargaSatuan: '' };
+}
 function makeEmptyForm(): ProcForm {
   return {
     noPoSupplier: '',
     tanggalPengajuan: todayWitaIso(),
     perihal: '',
     supplier: '',
-    kodeBarang: '',
-    qtyOrder: '',
-    hargaSatuan: '',
     estimasiTiba: '',
     catatan: '',
     jenisDokumen: 'TANPA_KESEPAKATAN',
@@ -44,6 +46,7 @@ function makeEmptyForm(): ProcForm {
     lamaPengerjaanHari: '',
     dendaPerUnit: '',
     catatanKesepakatan: '',
+    items: [emptyLine()],
   };
 }
 
@@ -64,6 +67,10 @@ function fmtNum(n: number) {
 function cleanPhone(v: string) {
   return v.replace(/[^0-9]/g, '');
 }
+function toNum(v: unknown): number {
+  const n = typeof v === 'number' ? v : Number(v);
+  return Number.isFinite(n) ? n : 0;
+}
 
 const STATUS_OPTIONS = [
   { value: '', label: 'Semua Status' },
@@ -75,6 +82,8 @@ const STATUS_OPTIONS = [
   { value: 'COMPLETED', label: 'COMPLETED' },
   { value: 'CANCELLED', label: 'CANCELLED' },
 ];
+
+const DETAIL_PAGE_SIZE = 10;
 
 export default function ProcurementTab({
   entity, color, busy, rows, query, statusFilter, onQueryChange, onStatusChange, onSearch, postJson, pushToast, setBusy, onReload, stockOptions, user,
@@ -102,6 +111,7 @@ export default function ProcurementTab({
   useEffect(() => { setPage(1); }, [query, statusFilter, rows]);
   const [form, setForm] = useState<ProcForm>(makeEmptyForm());
   const [detail, setDetail] = useState<ProcurementItem | null>(null);
+  const [detailPage, setDetailPage] = useState(1);
   const [rejectReason, setRejectReason] = useState('');
   const [detailActionBusy, setDetailActionBusy] = useState<'approve' | 'reject' | 'cancel' | null>(null);
   const [linkDriveInput, setLinkDriveInput] = useState('');
@@ -118,12 +128,14 @@ export default function ProcurementTab({
     }));
   }, [stockOptions]);
 
-  const totalNilaiPreview = useMemo(() => {
-    const qty = Number(form.qtyOrder);
-    const harga = Number(form.hargaSatuan);
-    if (!Number.isFinite(qty) || !Number.isFinite(harga) || qty < 0 || harga < 0) return 0;
-    return Math.round((qty * harga + Number.EPSILON) * 100) / 100;
-  }, [form.qtyOrder, form.hargaSatuan]);
+  const totalQtyPreview = useMemo(
+    () => form.items.reduce((a, it) => a + Math.max(0, toNum(it.qtyOrder)), 0),
+    [form.items]
+  );
+  const totalNilaiPreview = useMemo(
+    () => Math.round((form.items.reduce((a, it) => a + Math.max(0, toNum(it.qtyOrder)) * Math.max(0, toNum(it.hargaSatuan)), 0) + Number.EPSILON) * 100) / 100,
+    [form.items]
+  );
   const dpPreview = useMemo(() => {
     const dp = Number(form.dpNominal);
     return Number.isFinite(dp) && dp >= 0 ? dp : 0;
@@ -135,20 +147,52 @@ export default function ProcurementTab({
     const active = rows.filter((r) => activeStatuses.has(String(r.status || '').toUpperCase())).length;
     const pending = rows.filter((r) => String(r.status || '').toUpperCase() === 'PENDING_APPROVAL').length;
     const done = rows.filter((r) => String(r.status || '').toUpperCase() === 'COMPLETED').length;
-    const totalQty = rows.reduce((a, r) => a + (Number(r.qtyOrder) || 0), 0);
-    const totalNilai = rows.filter((r) => String(r.status || '').toUpperCase() !== 'CANCELLED').reduce((a, r) => a + (Number(r.totalNilai) || 0), 0);
+    const totalQty = rows.reduce((a, r) => a + toNum(r.totalQty ?? r.qtyOrder), 0);
+    const totalNilai = rows.filter((r) => String(r.status || '').toUpperCase() !== 'CANCELLED').reduce((a, r) => a + toNum(r.totalNilai), 0);
     return { active, pending, done, totalQty, totalNilai };
   }, [rows]);
 
   function openDetail(r: ProcurementItem) {
     setDetail(r);
+    setDetailPage(1);
     setRejectReason('');
     setLinkDriveInput(r.linkDrivePdf || '');
     setWaPhone('');
   }
 
+  const setLine = (key: string, patch: Partial<LineForm>) => {
+    setForm((p) => ({ ...p, items: p.items.map((it) => (it.key === key ? { ...it, ...patch } : it)) }));
+  };
+  const addLine = () => setForm((p) => ({ ...p, items: [...p.items, emptyLine()] }));
+  const removeLine = (key: string) => setForm((p) => ({ ...p, items: p.items.length <= 1 ? p.items : p.items.filter((it) => it.key !== key) }));
+  const onSelectSku = (key: string, code: string) => {
+    const sku = stockOptions.find((s) => s.kodeBarang === code);
+    setLine(key, { kodeBarang: code, namaBarang: sku?.namaBarang || '' });
+  };
+
   async function submitProc(e: React.FormEvent) {
     e.preventDefault();
+    if (form.items.length === 0) {
+      pushToast('error', 'Minimal 1 item pengajuan.');
+      return;
+    }
+    for (let i = 0; i < form.items.length; i++) {
+      const it = form.items[i];
+      if (!it.kodeBarang.trim()) {
+        pushToast('error', `Item #${i + 1}: SKU wajib dipilih.`);
+        return;
+      }
+      const qty = Number(it.qtyOrder);
+      if (!Number.isFinite(qty) || qty <= 0) {
+        pushToast('error', `Item #${i + 1}: Qty harus lebih dari 0.`);
+        return;
+      }
+      const harga = it.hargaSatuan === '' ? 0 : Number(it.hargaSatuan);
+      if (!Number.isFinite(harga) || harga < 0) {
+        pushToast('error', `Item #${i + 1}: Harga tidak valid.`);
+        return;
+      }
+    }
     if (form.jenisDokumen === 'DENGAN_KESEPAKATAN' && !form.pihakKeduaNama.trim()) {
       pushToast('error', 'Nama pihak kedua wajib diisi untuk dokumen Dengan Kesepakatan.');
       return;
@@ -156,13 +200,10 @@ export default function ProcurementTab({
     setBusy(true);
     try {
       await postJson(apiBase, 'POST', {
-        noPoSupplier: form.noPoSupplier,
+        noPoSupplier: form.noPoSupplier.trim() || undefined,
         tanggalPengajuan: form.tanggalPengajuan,
         perihal: form.perihal,
         supplier: form.supplier,
-        kodeBarang: form.kodeBarang,
-        qtyOrder: Number(form.qtyOrder),
-        hargaSatuan: form.hargaSatuan === '' ? 0 : Number(form.hargaSatuan),
         estimasiTiba: form.estimasiTiba,
         catatan: form.catatan,
         jenisDokumen: form.jenisDokumen,
@@ -172,8 +213,14 @@ export default function ProcurementTab({
         lamaPengerjaanHari: form.lamaPengerjaanHari === '' ? null : Number(form.lamaPengerjaanHari),
         dendaPerUnit: form.dendaPerUnit === '' ? 0 : Number(form.dendaPerUnit),
         catatanKesepakatan: form.catatanKesepakatan,
+        items: form.items.map((it) => ({
+          kodeBarang: it.kodeBarang.trim(),
+          namaBarang: it.namaBarang.trim() || undefined,
+          qtyOrder: Number(it.qtyOrder),
+          hargaSatuan: it.hargaSatuan === '' ? 0 : Number(it.hargaSatuan),
+        })),
       });
-      pushToast('success', 'Pengajuan order berhasil dibuat (menunggu approval).');
+      pushToast('success', `Pengajuan order berhasil dibuat (${form.items.length} item, menunggu approval).`);
       setForm(makeEmptyForm());
       setOpenCreate(false);
       await onReload();
@@ -199,7 +246,7 @@ export default function ProcurementTab({
       const label = action === 'approve' ? 'disetujui' : action === 'reject' ? 'ditolak' : 'dibatalkan';
       pushToast('success', `PO ${detail.noPoSupplier} berhasil ${label}.`);
       const updated = res?.row as ProcurementItem | undefined;
-      if (updated) { setDetail(updated); setLinkDriveInput(updated.linkDrivePdf || ''); }
+      if (updated) { setDetail(updated); setDetailPage(1); setLinkDriveInput(updated.linkDrivePdf || ''); }
       if (action !== 'reject') setRejectReason('');
       await onReload();
     } catch (err: any) {
@@ -226,10 +273,30 @@ export default function ProcurementTab({
     }
   }
 
+  const detailItems = useMemo(() => {
+    if (!detail) return [];
+    if (detail.items && detail.items.length > 0) return detail.items;
+    return [{
+      id: 0,
+      pengajuanId: detail.id,
+      kodeBarang: detail.kodeBarang,
+      namaBarang: detail.namaBarang,
+      qtyOrder: detail.qtyOrder,
+      qtyTerealisasi: detail.qtyTerealisasi,
+      hargaSatuan: detail.hargaSatuan,
+      totalNilai: detail.totalNilai,
+    }];
+  }, [detail]);
+  const detailPaged = useMemo(() => paginate(detailItems, detailPage, DETAIL_PAGE_SIZE), [detailItems, detailPage]);
+  const detailTotalQty = useMemo(() => detailItems.reduce((a, it) => a + toNum(it.qtyOrder), 0), [detailItems]);
+  const detailTotalNilai = useMemo(() => detailItems.reduce((a, it) => a + toNum(it.totalNilai), 0), [detailItems]);
+
   function openWhatsApp() {
     if (!detail) return;
     const companyName = entity === 'EPIC' ? 'CV. EPIC' : 'PT. GUDANG EDUKASI ANAK';
     const docType = detail.jenisDokumen === 'DENGAN_KESEPAKATAN' ? 'Surat Kesepakatan' : 'Pengajuan Order';
+    const itemCount = detailItems.length;
+    const totalQty = detailTotalQty || toNum(detail.totalQty ?? detail.qtyOrder);
     const lines = [
       `Halo ${detail.supplier || detail.pihakKeduaNama || 'Bapak/Ibu'},`,
       '',
@@ -237,8 +304,8 @@ export default function ProcurementTab({
       `- No: ${detail.noPoSupplier}`,
       `- Perihal: ${detail.perihal || '-'}`,
       `- Tanggal: ${detail.tanggalPengajuan}`,
-      `- Barang: ${detail.namaBarang || detail.kodeBarang}`,
-      `- Qty: ${fmtNum(detail.qtyOrder)}`,
+      `- Jumlah item: ${itemCount} SKU`,
+      `- Total qty: ${fmtNum(totalQty)} unit`,
       `- Status: ${detail.status}`,
     ];
     if (detail.linkDrivePdf) {
@@ -287,7 +354,7 @@ export default function ProcurementTab({
             </label>
             <button style={buttonGhost} onClick={onSearch} disabled={busy} type="button">Cari</button>
           </div>
-          {!viewer && <button style={buttonPrimary(color)} onClick={() => setOpenCreate(true)} disabled={busy} type="button">+ Ajukan PO</button>}
+          {!viewer && <button style={buttonPrimary(color)} onClick={() => { setForm(makeEmptyForm()); setOpenCreate(true); }} disabled={busy} type="button">+ Ajukan PO</button>}
         </div>
 
         <div style={{ overflowX: 'auto' }}>
@@ -298,27 +365,43 @@ export default function ProcurementTab({
                 <th style={th}>No PO</th>
                 <th style={th}>Perihal</th>
                 <th style={th}>Supplier/Vendor</th>
+                <th style={{ ...th, textAlign: 'right' }}>Qty</th>
+                <th style={{ ...th, textAlign: 'right' }}>Nilai</th>
                 <th style={th}>Status</th>
                 <th style={th}>Aksi</th>
               </tr>
             </thead>
             <tbody>
               {paged.length === 0 ? (
-                <tr><td style={td} colSpan={6}><span style={{ color: '#6b7280' }}>Belum ada pengajuan order.</span></td></tr>
-              ) : paged.map((r) => (
-                <tr key={r.id}>
-                  <td style={td}>{r.tanggalPengajuan}</td>
-                  <td style={{ ...td, fontWeight: 600, color: '#0f172a' }}>{r.noPoSupplier}</td>
-                  <td style={{ ...td, whiteSpace: 'normal', minWidth: 180 }}>{r.perihal || '-'}</td>
-                  <td style={td}>{r.supplier || '-'}</td>
-                  <td style={td}><StatusPill status={r.status} /></td>
-                  <td style={td}>
-                    <button type="button" className="wms-btn" style={{ minHeight: 32, padding: '6px 10px' }} onClick={() => openDetail(r)}>
-                      Detail / Proses
-                    </button>
-                  </td>
-                </tr>
-              ))}
+                <tr><td style={td} colSpan={8}><span style={{ color: '#6b7280' }}>Belum ada pengajuan order.</span></td></tr>
+              ) : paged.map((r) => {
+                const itemCount = toNum(r.itemCount ?? r.items?.length ?? 1);
+                const rowQty = toNum(r.totalQty ?? r.qtyOrder);
+                return (
+                  <tr key={r.id}>
+                    <td style={td}>{r.tanggalPengajuan}</td>
+                    <td style={{ ...td, fontWeight: 600, color: '#0f172a' }}>
+                      <div>{r.noPoSupplier}</div>
+                      <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 4 }}>
+                        <span style={{ fontSize: 10, fontWeight: 700, color: '#64748b' }}>{r.jenisDokumen === 'DENGAN_KESEPAKATAN' ? 'SK' : 'PR'}</span>
+                        {itemCount > 1 && (
+                          <span style={{ fontSize: 10, fontWeight: 700, color: '#475569', background: '#F1F5F9', border: '1px solid #E2E8F0', borderRadius: 999, padding: '1px 7px' }}>{itemCount} item</span>
+                        )}
+                      </div>
+                    </td>
+                    <td style={{ ...td, whiteSpace: 'normal', minWidth: 180 }}>{r.perihal || '-'}</td>
+                    <td style={td}>{r.supplier || '-'}</td>
+                    <td style={numTd}>{fmtNum(rowQty)}</td>
+                    <td style={numTd}>{fmtRupiah(toNum(r.totalNilai))}</td>
+                    <td style={td}><StatusPill status={r.status} /></td>
+                    <td style={td}>
+                      <button type="button" className="wms-btn" style={{ minHeight: 32, padding: '6px 10px' }} onClick={() => openDetail(r)}>
+                        Detail / Proses
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -327,69 +410,118 @@ export default function ProcurementTab({
 
       <DialogModal
         open={openCreate}
-        title="Ajukan PO Supplier"
-        description="Buat pengajuan order/pembelian ke supplier. Status awal: Menunggu Approval."
+        title="Ajukan PO Supplier (Multi-Item)"
+        description="Buat pengajuan order/pembelian ke supplier. Satu dokumen dapat berisi banyak SKU. Status awal: Menunggu Approval."
         onClose={() => { if (!busy) setOpenCreate(false); }}
         confirmLabel="Simpan PO"
         cancelLabel="Batal"
         onConfirm={() => { const formEl = document.getElementById('proc-form') as HTMLFormElement | null; formEl?.requestSubmit(); }}
         busy={busy}
-        maxWidth={820}
+        maxWidth={980}
       >
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
           <button type="button" onClick={() => setForm((p) => ({ ...p, jenisDokumen: 'TANPA_KESEPAKATAN' }))} style={{ padding: '9px 12px', borderRadius: 10, border: `1px solid ${form.jenisDokumen === 'TANPA_KESEPAKATAN' ? color : '#d1d5db'}`, background: form.jenisDokumen === 'TANPA_KESEPAKATAN' ? '#fff7ed' : '#fff', color: form.jenisDokumen === 'TANPA_KESEPAKATAN' ? color : '#475569', fontWeight: 700, cursor: 'pointer' }}>
-            Tanpa Kesepakatan
+            Tanpa Kesepakatan (PR)
           </button>
           <button type="button" onClick={() => setForm((p) => ({ ...p, jenisDokumen: 'DENGAN_KESEPAKATAN' }))} style={{ padding: '9px 12px', borderRadius: 10, border: `1px solid ${form.jenisDokumen === 'DENGAN_KESEPAKATAN' ? color : '#d1d5db'}`, background: form.jenisDokumen === 'DENGAN_KESEPAKATAN' ? '#fff7ed' : '#fff', color: form.jenisDokumen === 'DENGAN_KESEPAKATAN' ? color : '#475569', fontWeight: 700, cursor: 'pointer' }}>
-            Dengan Kesepakatan
+            Dengan Kesepakatan (SK)
           </button>
           <span style={{ fontSize: 12, color: '#64748b', alignSelf: 'center' }}>
             {form.jenisDokumen === 'DENGAN_KESEPAKATAN' ? 'Surat kesepakatan kerja sama produksi/pengadaan.' : 'Pengajuan Order / PO standar.'}
           </span>
         </div>
 
-        <form id="proc-form" onSubmit={submitProc} style={formGrid}>
-          <Field label="No PO Supplier"><input style={inputStyle} value={form.noPoSupplier} onChange={(e) => setForm({ ...form, noPoSupplier: e.target.value })} required /></Field>
-          <Field label="Tanggal Pengajuan"><input style={inputStyle} type="date" value={form.tanggalPengajuan} onChange={(e) => setForm({ ...form, tanggalPengajuan: e.target.value })} /></Field>
-          <Field label="Perihal"><input style={inputStyle} value={form.perihal} onChange={(e) => setForm({ ...form, perihal: e.target.value })} placeholder="Contoh: Restock bahan kemasan" /></Field>
-          <Field label="Supplier/Vendor"><input style={inputStyle} value={form.supplier} onChange={(e) => setForm({ ...form, supplier: e.target.value })} /></Field>
-          <Field label="Kode Barang"><SearchableSelect value={form.kodeBarang} onChange={(v) => setForm((prev) => ({ ...prev, kodeBarang: v }))} options={skuOptions} placeholder="Cari kode / nama barang..." required /></Field>
-          <Field label="Qty Order"><input style={inputStyle} type="number" step="any" min={0} value={form.qtyOrder} onChange={(e) => setForm({ ...form, qtyOrder: e.target.value })} required /></Field>
-          <Field label="Harga Satuan (Rp)"><input style={inputStyle} type="number" step="any" min={0} value={form.hargaSatuan} onChange={(e) => setForm({ ...form, hargaSatuan: e.target.value })} placeholder="0" /></Field>
-          <Field label="Estimasi Tiba"><input style={inputStyle} type="date" value={form.estimasiTiba} onChange={(e) => setForm({ ...form, estimasiTiba: e.target.value })} /></Field>
-          <div style={{ gridColumn: '1 / -1' }}>
+        <form id="proc-form" onSubmit={submitProc} style={{ display: 'grid', gap: 14 }}>
+          <div style={formGrid}>
+            <Field label="Tanggal"><input style={inputStyle} type="date" value={form.tanggalPengajuan} onChange={(e) => setForm({ ...form, tanggalPengajuan: e.target.value })} /></Field>
+            <Field label="Perihal / Kebutuhan"><input style={inputStyle} value={form.perihal} onChange={(e) => setForm({ ...form, perihal: e.target.value })} placeholder="Contoh: Restock bahan kemasan" /></Field>
+            <Field label="Nama Supplier (Opsional)"><input style={inputStyle} value={form.supplier} onChange={(e) => setForm({ ...form, supplier: e.target.value })} /></Field>
+            <Field label="No Dokumen (Opsional — otomatis jika kosong)"><input style={inputStyle} value={form.noPoSupplier} onChange={(e) => setForm({ ...form, noPoSupplier: e.target.value })} placeholder="Kosongkan untuk auto nomor PR/SK" /></Field>
+            <Field label="Estimasi Tiba"><input style={inputStyle} type="date" value={form.estimasiTiba} onChange={(e) => setForm({ ...form, estimasiTiba: e.target.value })} /></Field>
             <Field label="Catatan"><input style={inputStyle} value={form.catatan} onChange={(e) => setForm({ ...form, catatan: e.target.value })} placeholder="Catatan tambahan (opsional)" /></Field>
           </div>
-        </form>
 
-        <div style={{ marginTop: 12, padding: '10px 12px', border: '1px solid #eef2f7', borderRadius: 10, background: '#fcfcfd', display: 'grid', gap: 6 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-            <span style={{ fontSize: 12, color: '#64748b', fontWeight: 600 }}>Total Nilai (Rp)</span>
-            <span style={{ fontSize: 15, color: '#0f172a', fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{fmtRupiah(totalNilaiPreview)}</span>
-          </div>
-          {form.jenisDokumen === 'DENGAN_KESEPAKATAN' && (
-            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-              <span style={{ fontSize: 12, color: '#64748b', fontWeight: 600 }}>Estimasi Sisa Pembayaran (Total - DP)</span>
-              <span style={{ fontSize: 13, color: '#334155', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmtRupiah(sisaPreview)}</span>
+          <div style={{ border: '1px solid #eef2f7', borderRadius: 12, padding: 12, background: '#fcfcfd' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 8 }}>
+              <div>
+                <div style={{ fontSize: 13, fontWeight: 800, color: '#0f172a' }}>Rincian Item</div>
+                <div style={{ fontSize: 11, color: '#64748b' }}>Tambahkan satu atau lebih SKU dalam 1 dokumen.</div>
+              </div>
+              <button type="button" className="wms-btn" style={{ minHeight: 34, padding: '6px 10px' }} onClick={addLine}>+ Tambah Item</button>
             </div>
-          )}
-        </div>
+            <div style={{ overflowX: 'auto' }}>
+              <table style={{ ...tableStyle, minWidth: 760 }}>
+                <thead>
+                  <tr>
+                    <th style={th}>SKU</th>
+                    <th style={th}>Nama Barang</th>
+                    <th style={{ ...th, textAlign: 'right' }}>Qty</th>
+                    <th style={{ ...th, textAlign: 'right' }}>Estimasi Harga (Opsional)</th>
+                    <th style={{ ...th, textAlign: 'right' }}>Subtotal</th>
+                    <th style={th}>Aksi</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {form.items.map((it) => {
+                    const subtotal = Math.max(0, toNum(it.qtyOrder)) * Math.max(0, toNum(it.hargaSatuan));
+                    return (
+                      <tr key={it.key}>
+                        <td style={{ ...td, minWidth: 220 }}>
+                          <SearchableSelect value={it.kodeBarang} onChange={(v) => onSelectSku(it.key, v)} options={skuOptions} placeholder="Cari kode / nama barang..." />
+                        </td>
+                        <td style={{ ...td, whiteSpace: 'normal', minWidth: 160 }}>{it.namaBarang || '-'}</td>
+                        <td style={{ ...td, minWidth: 110 }}><input style={inputStyle} type="number" step="any" min={0} value={it.qtyOrder} onChange={(e) => setLine(it.key, { qtyOrder: e.target.value })} placeholder="0" /></td>
+                        <td style={{ ...td, minWidth: 150 }}><input style={inputStyle} type="number" step="any" min={0} value={it.hargaSatuan} onChange={(e) => setLine(it.key, { hargaSatuan: e.target.value })} placeholder="0" /></td>
+                        <td style={numTd}>{fmtRupiah(subtotal)}</td>
+                        <td style={td}><button type="button" className="wms-btn" style={{ minHeight: 32, padding: '6px 10px' }} onClick={() => removeLine(it.key)} disabled={form.items.length <= 1}>×</button></td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <div style={{ marginTop: 8 }}>
+              <button type="button" className="wms-btn" style={{ minHeight: 34, padding: '6px 10px' }} onClick={addLine}>+ Tambah Item</button>
+            </div>
+          </div>
 
-        {form.jenisDokumen === 'DENGAN_KESEPAKATAN' && (
-          <div style={{ marginTop: 14, paddingTop: 14, borderTop: '1px solid #eef2f7' }}>
-            <div style={{ fontSize: 13, fontWeight: 800, color: '#0f172a', marginBottom: 10 }}>Detail Kesepakatan (Pihak Kedua)</div>
-            <div style={formGrid}>
-              <Field label="Nama Pihak Kedua (Vendor/Produsen)"><input style={inputStyle} value={form.pihakKeduaNama} onChange={(e) => setForm({ ...form, pihakKeduaNama: e.target.value })} placeholder="Nama perwakilan vendor" /></Field>
-              <Field label="Jabatan Pihak Kedua"><input style={inputStyle} value={form.pihakKeduaJabatan} onChange={(e) => setForm({ ...form, pihakKeduaJabatan: e.target.value })} placeholder="Contoh: Owner / Manager" /></Field>
-              <Field label="DP / Uang Muka (Rp)"><input style={inputStyle} type="number" step="any" min={0} value={form.dpNominal} onChange={(e) => setForm({ ...form, dpNominal: e.target.value })} placeholder="0" /></Field>
-              <Field label="Jangka Waktu Pengerjaan (Hari)"><input style={inputStyle} type="number" step="1" min={0} value={form.lamaPengerjaanHari} onChange={(e) => setForm({ ...form, lamaPengerjaanHari: e.target.value })} placeholder="Contoh: 21" /></Field>
-              <Field label="Potongan Denda Keterlambatan / Unit (Rp)"><input style={inputStyle} type="number" step="any" min={0} value={form.dendaPerUnit} onChange={(e) => setForm({ ...form, dendaPerUnit: e.target.value })} placeholder="Contoh: 5000" /></Field>
-              <div style={{ gridColumn: '1 / -1' }}>
-                <Field label="Klausul / Catatan Kesepakatan Tambahan"><textarea style={{ ...inputStyle, minHeight: 80, height: 'auto', resize: 'vertical' }} value={form.catatanKesepakatan} onChange={(e) => setForm({ ...form, catatanKesepakatan: e.target.value })} placeholder="Opsional" /></Field>
+          <div style={{ padding: '10px 12px', border: '1px solid #eef2f7', borderRadius: 10, background: '#fcfcfd', display: 'grid', gap: 6 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+              <span style={{ fontSize: 12, color: '#64748b', fontWeight: 600 }}>TOTAL QTY</span>
+              <span style={{ fontSize: 13, color: '#0f172a', fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{fmtNum(totalQtyPreview)} unit</span>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+              <span style={{ fontSize: 12, color: '#64748b', fontWeight: 600 }}>ESTIMASI TOTAL (Rp)</span>
+              <span style={{ fontSize: 15, color: '#0f172a', fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{fmtRupiah(totalNilaiPreview)}</span>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+              <span style={{ fontSize: 12, color: '#64748b', fontWeight: 600 }}>JUMLAH ITEM</span>
+              <span style={{ fontSize: 13, color: '#0f172a', fontWeight: 800 }}>{form.items.length} SKU</span>
+            </div>
+            {form.jenisDokumen === 'DENGAN_KESEPAKATAN' && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+                <span style={{ fontSize: 12, color: '#64748b', fontWeight: 600 }}>Estimasi Sisa Pembayaran (Total - DP)</span>
+                <span style={{ fontSize: 13, color: '#334155', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmtRupiah(sisaPreview)}</span>
+              </div>
+            )}
+          </div>
+
+          {form.jenisDokumen === 'DENGAN_KESEPAKATAN' && (
+            <div style={{ paddingTop: 14, borderTop: '1px solid #eef2f7' }}>
+              <div style={{ fontSize: 13, fontWeight: 800, color: '#0f172a', marginBottom: 10 }}>Detail Kesepakatan (Pihak Kedua)</div>
+              <div style={formGrid}>
+                <Field label="Nama Pihak Kedua (Vendor/Produsen)"><input style={inputStyle} value={form.pihakKeduaNama} onChange={(e) => setForm({ ...form, pihakKeduaNama: e.target.value })} placeholder="Nama perwakilan vendor" /></Field>
+                <Field label="Jabatan Pihak Kedua"><input style={inputStyle} value={form.pihakKeduaJabatan} onChange={(e) => setForm({ ...form, pihakKeduaJabatan: e.target.value })} placeholder="Contoh: Owner / Manager" /></Field>
+                <Field label="DP / Uang Muka (Rp)"><input style={inputStyle} type="number" step="any" min={0} value={form.dpNominal} onChange={(e) => setForm({ ...form, dpNominal: e.target.value })} placeholder="0" /></Field>
+                <Field label="Jangka Waktu Pengerjaan (Hari)"><input style={inputStyle} type="number" step="1" min={0} value={form.lamaPengerjaanHari} onChange={(e) => setForm({ ...form, lamaPengerjaanHari: e.target.value })} placeholder="Contoh: 21" /></Field>
+                <Field label="Potongan Denda Keterlambatan / Unit (Rp)"><input style={inputStyle} type="number" step="any" min={0} value={form.dendaPerUnit} onChange={(e) => setForm({ ...form, dendaPerUnit: e.target.value })} placeholder="Contoh: 5000" /></Field>
+                <div style={{ gridColumn: '1 / -1' }}>
+                  <Field label="Klausul / Catatan Kesepakatan Tambahan"><textarea style={{ ...inputStyle, minHeight: 80, height: 'auto', resize: 'vertical' }} value={form.catatanKesepakatan} onChange={(e) => setForm({ ...form, catatanKesepakatan: e.target.value })} placeholder="Opsional" /></Field>
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          )}
+        </form>
       </DialogModal>
 
       <DialogModal
@@ -398,7 +530,7 @@ export default function ProcurementTab({
         description={detail ? `${detail.noPoSupplier} — ${detail.perihal || 'Tanpa perihal'}` : undefined}
         cancelLabel="Tutup"
         onClose={() => { if (!busy && !detailActionBusy && !savingLink) { setDetail(null); setRejectReason(''); } }}
-        maxWidth={860}
+        maxWidth={920}
       >
         {detail && (
           <div style={{ display: 'grid', gap: 14 }}>
@@ -426,16 +558,27 @@ export default function ProcurementTab({
                   </tr>
                 </thead>
                 <tbody>
-                  <tr>
-                    <td style={{ ...td, fontWeight: 600 }}>{detail.kodeBarang}</td>
-                    <td style={td}>{detail.namaBarang || '-'}</td>
-                    <td style={numTd}>{fmtNum(detail.qtyOrder)}</td>
-                    <td style={numTd}>{fmtRupiah(detail.hargaSatuan)}</td>
-                    <td style={{ ...numTd, fontWeight: 700 }}>{fmtRupiah(detail.totalNilai)}</td>
-                    <td style={numTd}>{fmtNum(detail.qtyTerealisasi)}</td>
-                  </tr>
+                  {detailPaged.map((it, idx) => (
+                    <tr key={`${it.id}-${idx}`}>
+                      <td style={{ ...td, fontWeight: 600 }}>{it.kodeBarang}</td>
+                      <td style={{ ...td, whiteSpace: 'normal' }}>{it.namaBarang || '-'}</td>
+                      <td style={numTd}>{fmtNum(toNum(it.qtyOrder))}</td>
+                      <td style={numTd}>{fmtRupiah(toNum(it.hargaSatuan))}</td>
+                      <td style={{ ...numTd, fontWeight: 700 }}>{fmtRupiah(toNum(it.totalNilai))}</td>
+                      <td style={numTd}>{fmtNum(toNum(it.qtyTerealisasi))}</td>
+                    </tr>
+                  ))}
+                  {detailItems.length === 0 && <tr><td style={td} colSpan={6}>Tidak ada item.</td></tr>}
                 </tbody>
               </table>
+            </div>
+            {detailItems.length > DETAIL_PAGE_SIZE && (
+              <TablePagination total={detailItems.length} page={detailPage} pageSize={DETAIL_PAGE_SIZE} onPageChange={setDetailPage} />
+            )}
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
+              <Info label="Total Qty" value={`${fmtNum(detailTotalQty)} unit`} />
+              <Info label="Total Harga" value={fmtRupiah(detailTotalNilai)} />
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
@@ -443,7 +586,7 @@ export default function ProcurementTab({
               <Info label="Approved At" value={detail.approvedAt ? new Date(detail.approvedAt).toLocaleString('id-ID') : '-'} />
               <Info label="Alasan Tolak" value={detail.alasanTolak || '-'} accent={detail.alasanTolak ? '#b91c1c' : undefined} />
               {detail.jenisDokumen === 'DENGAN_KESEPAKATAN' && <Info label="Pihak Kedua" value={`${detail.pihakKeduaNama || '-'}${detail.pihakKeduaJabatan ? ` (${detail.pihakKeduaJabatan})` : ''}`} />}
-              {detail.jenisDokumen === 'DENGAN_KESEPAKATAN' && <Info label="DP / Sisa" value={`${fmtRupiah(detail.dpNominal)} / ${fmtRupiah(Math.max(0, detail.totalNilai - detail.dpNominal))}`} />}
+              {detail.jenisDokumen === 'DENGAN_KESEPAKATAN' && <Info label="DP / Sisa" value={`${fmtRupiah(detail.dpNominal)} / ${fmtRupiah(Math.max(0, detailTotalNilai - detail.dpNominal))}`} />}
               {detail.jenisDokumen === 'DENGAN_KESEPAKATAN' && <Info label="Jangka Waktu / Denda" value={`${detail.lamaPengerjaanHari ?? '-'} hari · ${fmtRupiah(detail.dendaPerUnit)} / unit`} />}
             </div>
 
@@ -483,7 +626,7 @@ export default function ProcurementTab({
                   Kirim WhatsApp
                 </button>
               </div>
-              <div style={{ fontSize: 11, color: '#94a3b8' }}>Pesan WA akan berisi ringkasan dokumen dan link PDF Google Drive (jika sudah diisi).</div>
+              <div style={{ fontSize: 11, color: '#94a3b8' }}>Pesan WA berisi ringkasan dokumen (jumlah item & total qty) dan link PDF Google Drive (jika sudah diisi).</div>
             </div>
 
             {manager && (
