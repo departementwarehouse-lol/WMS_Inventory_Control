@@ -61,6 +61,21 @@ export type InboundItem = {
   hargaSatuan: number;
 };
 
+export type InboundCounts = {
+  PENDING_QC: number;
+  PASSED: number;
+  PARTIAL: number;
+  REJECTED: number;
+  ALL: number;
+};
+
+export type InboundKpi = {
+  pendingQc: number;
+  totalLolosQc: number;
+  totalReject: number;
+  totalSupplier: number;
+};
+
 export type OutboundItem = {
   id: number;
   noDo: string;

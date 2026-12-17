@@ -1,9 +1,9 @@
-import { and, desc, eq, gte, ilike, lte, or } from 'drizzle-orm';
+import { and, desc, eq, gte, ilike, lte, or, sql } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 
 import { inboundLog, masterBarang, pengajuanOrder, pengajuanOrderItems } from '@/db/schema/warehouse';
 import { normalizeDateToWitaIso, normalizeNumber } from '@/lib/normalize';
-import { getTodayWitaIso, monthRange, normalizeMonthFilter } from '@/lib/warehouse';
+import { getTodayWitaIso, isIsoDateString, monthRange, normalizeMonthFilter } from '@/lib/warehouse';
 import { jsonError, requireWarehouseContext } from '@/lib/warehouse-api';
 
 function toNum(v: unknown): number {
@@ -36,12 +36,32 @@ export async function GET(
     const q = (url.searchParams.get('q') || '').trim();
     const limit = Math.min(200, Math.max(1, Number(url.searchParams.get('limit') || 100)));
 
-    const conditions = [] as any[];
-    if (month) {
-      const { start, end } = monthRange(month);
-      conditions.push(gte(inboundLog.tanggal, start));
-      conditions.push(lte(inboundLog.tanggal, end));
+    const fromRaw = (url.searchParams.get('from') || '').trim();
+    const toRaw = (url.searchParams.get('to') || '').trim();
+    if (fromRaw && !isIsoDateString(fromRaw)) return jsonError('Parameter from tidak valid. Gunakan YYYY-MM-DD.');
+    if (toRaw && !isIsoDateString(toRaw)) return jsonError('Parameter to tidak valid. Gunakan YYYY-MM-DD.');
+    if (fromRaw && toRaw && fromRaw > toRaw) return jsonError('Parameter tanggal tidak valid (from harus <= to).');
+
+    const monthBounds = month ? monthRange(month) : null;
+    const start = fromRaw || monthBounds?.start || null;
+    const end = toRaw || monthBounds?.end || null;
+
+    const rawStatus = (url.searchParams.get('status') || '').trim().toUpperCase();
+    let statusFilter: string | null = null;
+    if (rawStatus && rawStatus !== 'ALL') {
+      if (!(ALLOWED_QC_STATUS as readonly string[]).includes(rawStatus)) {
+        return jsonError('Parameter status tidak valid. Gunakan ALL, PENDING_QC, PASSED, PARTIAL, atau REJECTED.');
+      }
+      statusFilter = rawStatus;
     }
+
+    // Filter tanggal dipakai untuk rows DAN agregat (counts/KPI) agar badge akurat.
+    const dateConditions = [] as any[];
+    if (start) dateConditions.push(gte(inboundLog.tanggal, start));
+    if (end) dateConditions.push(lte(inboundLog.tanggal, end));
+    const dateWhere = dateConditions.length > 0 ? and(...dateConditions) : undefined;
+
+    const conditions = [...dateConditions];
     if (q) {
       const like = `%${q}%`;
       conditions.push(
@@ -54,36 +74,71 @@ export async function GET(
         )
       );
     }
+    if (statusFilter) conditions.push(eq(inboundLog.statusQc, statusFilter));
 
     const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
-    const rows = await db
-      .select({
-        id: inboundLog.id,
-        tanggal: inboundLog.tanggal,
-        noDokumen: inboundLog.noDokumen,
-        supplier: inboundLog.supplier,
-        kodeBarang: inboundLog.kodeBarang,
-        namaBarang: inboundLog.namaBarang,
-        qtyDiterima: inboundLog.qtyDiterima,
-        qtyLolosQc: inboundLog.qtyLolosQc,
-        qtyReject: inboundLog.qtyReject,
-        statusQc: inboundLog.statusQc,
-        pengajuanId: inboundLog.pengajuanId,
-        pengajuanItemId: inboundLog.pengajuanItemId,
-        qtyTarget: inboundLog.qtyTarget,
-        hargaSatuan: inboundLog.hargaSatuan,
-        pic: inboundLog.pic,
-        catatan: inboundLog.catatan,
-      })
-      .from(inboundLog)
-      .where(whereClause)
-      .orderBy(desc(inboundLog.tanggal), desc(inboundLog.id))
-      .limit(limit);
+    const [rows, statusGroups, kpiRows] = await Promise.all([
+      db
+        .select({
+          id: inboundLog.id,
+          tanggal: inboundLog.tanggal,
+          noDokumen: inboundLog.noDokumen,
+          supplier: inboundLog.supplier,
+          kodeBarang: inboundLog.kodeBarang,
+          namaBarang: inboundLog.namaBarang,
+          qtyDiterima: inboundLog.qtyDiterima,
+          qtyLolosQc: inboundLog.qtyLolosQc,
+          qtyReject: inboundLog.qtyReject,
+          statusQc: inboundLog.statusQc,
+          pengajuanId: inboundLog.pengajuanId,
+          pengajuanItemId: inboundLog.pengajuanItemId,
+          qtyTarget: inboundLog.qtyTarget,
+          hargaSatuan: inboundLog.hargaSatuan,
+          pic: inboundLog.pic,
+          catatan: inboundLog.catatan,
+        })
+        .from(inboundLog)
+        .where(whereClause)
+        .orderBy(desc(inboundLog.tanggal), desc(inboundLog.id))
+        .limit(limit),
+      // Counts lintas status (tanpa limit/status/q) agar badge semua tab akurat.
+      db
+        .select({ statusQc: inboundLog.statusQc, total: sql<number>`count(*)::int` })
+        .from(inboundLog)
+        .where(dateWhere)
+        .groupBy(inboundLog.statusQc),
+      db
+        .select({
+          totalLolosQc: sql<string>`coalesce(sum(${inboundLog.qtyLolosQc}), 0)`,
+          totalReject: sql<string>`coalesce(sum(${inboundLog.qtyReject}), 0)`,
+          totalSupplier: sql<number>`count(distinct ${inboundLog.supplier})::int`,
+        })
+        .from(inboundLog)
+        .where(dateWhere),
+    ]);
+
+    const counts = { PENDING_QC: 0, PASSED: 0, PARTIAL: 0, REJECTED: 0, ALL: 0 };
+    for (const g of statusGroups) {
+      const key = String(g.statusQc || '').toUpperCase();
+      const total = toNum(g.total);
+      counts.ALL += total;
+      if (key === 'PENDING_QC' || key === 'PASSED' || key === 'PARTIAL' || key === 'REJECTED') {
+        counts[key] += total;
+      }
+    }
+    const kpi = {
+      pendingQc: counts.PENDING_QC,
+      totalLolosQc: toNum(kpiRows[0]?.totalLolosQc),
+      totalReject: toNum(kpiRows[0]?.totalReject),
+      totalSupplier: toNum(kpiRows[0]?.totalSupplier),
+    };
 
     return NextResponse.json({
       ok: true,
       entity,
-      filters: { month, q },
+      filters: { month, from: start, to: end, q, status: statusFilter },
+      kpi,
+      counts,
       rows: rows.map((r) => ({
         ...r,
         qtyDiterima: toNum(r.qtyDiterima),
@@ -123,7 +178,7 @@ export async function POST(
     const qtyDiterima = normalizeNumber(body.qtyDiterima, NaN);
     const qtyLolosQc = normalizeNumber(body.qtyLolosQc, NaN);
     const qtyReject = normalizeNumber(body.qtyReject, 0);
-    const statusQc = String(body.statusQc ?? (qtyReject > 0 ? 'PARTIAL' : 'PASSED')).trim() || 'PASSED';
+    const statusQc = normalizeQcStatus(body.statusQc) ?? (qtyReject > 0 ? 'PARTIAL' : 'PASSED');
     const catatan = String(body.catatan ?? '').trim() || null;
 
     if (!noDokumen) return jsonError('noDokumen wajib diisi.');

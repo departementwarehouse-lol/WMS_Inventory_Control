@@ -11,7 +11,9 @@ import OpnameTab from '@/components/workspace/OpnameTab';
 import ProcurementTab from '@/components/workspace/ProcurementTab';
 import { entityColor, entityLabel, monthRange, thisMonthWita } from '@/components/workspace/shared';
 import type {
+  InboundCounts,
   InboundItem,
+  InboundKpi,
   OpnameItem,
   OutboundItem,
   ProcurementItem,
@@ -41,6 +43,11 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
   const [stock, setStock] = useState<StockItem[]>([]);
   const [inboundRows, setInboundRows] = useState<InboundItem[]>([]);
   const [inboundQ, setInboundQ] = useState('');
+  const [inboundStatus, setInboundStatus] = useState('');
+  const [inboundFrom, setInboundFrom] = useState('');
+  const [inboundTo, setInboundTo] = useState('');
+  const [inboundKpi, setInboundKpi] = useState<InboundKpi>({ pendingQc: 0, totalLolosQc: 0, totalReject: 0, totalSupplier: 0 });
+  const [inboundCounts, setInboundCounts] = useState<InboundCounts>({ PENDING_QC: 0, PASSED: 0, PARTIAL: 0, REJECTED: 0, ALL: 0 });
   const [outboundRows, setOutboundRows] = useState<OutboundItem[]>([]);
   const [outboundQ, setOutboundQ] = useState('');
   const [outboundStatus, setOutboundStatus] = useState('');
@@ -85,14 +92,20 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
   const loadInbound = useCallback(async (opts?: { silent?: boolean }) => {
     if (!opts?.silent) setBusy(true);
     try {
-      const res = await api(`/api/warehouse/${entity.toLowerCase()}/inbound?month=${encodeURIComponent(month)}&q=${encodeURIComponent(inboundQ)}`);
+      const qs = new URLSearchParams({ month, q: inboundQ });
+      if (inboundStatus) qs.set('status', inboundStatus);
+      if (inboundFrom) qs.set('from', inboundFrom);
+      if (inboundTo) qs.set('to', inboundTo);
+      const res = await api(`/api/warehouse/${entity.toLowerCase()}/inbound?${qs.toString()}`);
       const json = await res.json();
       if (res.status === 401) return router.replace('/login');
       if (!json.ok) throw new Error(json.error || 'Gagal memuat inbound.');
       setInboundRows(json.rows ?? []);
+      setInboundKpi(json.kpi ?? { pendingQc: 0, totalLolosQc: 0, totalReject: 0, totalSupplier: 0 });
+      setInboundCounts(json.counts ?? { PENDING_QC: 0, PASSED: 0, PARTIAL: 0, REJECTED: 0, ALL: 0 });
     } catch (e: any) { if (!opts?.silent) pushToast('error', e.message || 'Gagal memuat inbound.'); }
     finally { if (!opts?.silent) setBusy(false); }
-  }, [api, entity, month, inboundQ, router, pushToast]);
+  }, [api, entity, month, inboundQ, inboundStatus, inboundFrom, inboundTo, router, pushToast]);
 
   const loadOutbound = useCallback(async (opts?: { silent?: boolean }) => {
     if (!opts?.silent) setBusy(true);
@@ -223,6 +236,9 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
       )}
       {tab === 'inbound' && (
         <InboundTab entity={entity} color={color} busy={busy} rows={inboundRows} query={inboundQ} onQueryChange={setInboundQ} onSearch={() => void loadInbound()} stockOptions={stock} user={user}
+          kpi={inboundKpi} counts={inboundCounts} statusFilter={inboundStatus} onStatusChange={setInboundStatus}
+          fromDate={inboundFrom} toDate={inboundTo} onFromDateChange={setInboundFrom} onToDateChange={setInboundTo}
+          onResetDate={() => { setInboundFrom(''); setInboundTo(''); }}
           onSubmit={async (form) => { setBusy(true); try { await postJson(`/api/warehouse/${entity.toLowerCase()}/inbound`, 'POST', { ...form, qtyDiterima: Number(form.qtyDiterima), qtyLolosQc: Number(form.qtyLolosQc), qtyReject: Number(form.qtyReject || 0) }); pushToast('success', 'Inbound berhasil disimpan.'); await loadInbound({ silent: true }); await loadSummary({ silent: true }); return true; } catch (e: any) { pushToast('error', e.message || 'Terjadi kesalahan.'); return false; } finally { setBusy(false); } }}
           onQcSubmit={async (payload) => { setBusy(true); try { await postJson(`/api/warehouse/${entity.toLowerCase()}/inbound`, 'PATCH', payload); pushToast('success', 'Terima & QC inbound berhasil disimpan.'); await loadInbound({ silent: true }); await loadSummary({ silent: true }); return true; } catch (e: any) { pushToast('error', e.message || 'Terjadi kesalahan.'); return false; } finally { setBusy(false); } }} />
       )}

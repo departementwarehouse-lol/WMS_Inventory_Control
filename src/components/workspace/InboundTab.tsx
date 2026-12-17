@@ -4,8 +4,8 @@ import { useEffect, useMemo, useState } from 'react';
 import DialogModal from '@/components/ui/DialogModal';
 import SearchableSelect, { type SearchableOption } from '@/components/ui/SearchableSelect';
 import TablePagination, { paginate } from '@/components/ui/TablePagination';
-import type { InboundItem, StockItem, WarehouseEntity, WorkspaceUser } from './types';
-import { Field, StatusPill, buttonGhost, buttonPrimary, formGrid, inputStyle, panel, tableStyle, td, th, todayWitaIso } from './shared';
+import type { InboundCounts, InboundItem, InboundKpi, StockItem, WarehouseEntity, WorkspaceUser } from './types';
+import { Field, StatusPill, buttonGhost, buttonPrimary, formGrid, inputStyle, kpiGrid, panel, tableStyle, td, th, todayWitaIso } from './shared';
 
 type InboundForm = {
   noDokumen: string; tanggal: string; supplier: string; kodeBarang: string; namaBarang: string;
@@ -54,6 +54,7 @@ function QcStatusPill({ status }: { status: string }) {
 
 export default function InboundTab({
   color, busy, rows, query, onQueryChange, onSearch, onSubmit, onQcSubmit, stockOptions, user,
+  kpi, counts, statusFilter, onStatusChange, fromDate, toDate, onFromDateChange, onToDateChange, onResetDate,
 }: {
   entity: WarehouseEntity;
   color: string;
@@ -66,6 +67,15 @@ export default function InboundTab({
   onQcSubmit: (payload: InboundQcPayload) => Promise<boolean>;
   stockOptions: StockItem[];
   user: WorkspaceUser;
+  kpi: InboundKpi;
+  counts: InboundCounts;
+  statusFilter: string;
+  onStatusChange: (v: string) => void;
+  fromDate: string;
+  toDate: string;
+  onFromDateChange: (v: string) => void;
+  onToDateChange: (v: string) => void;
+  onResetDate: () => void;
 }) {
   const viewer = String(user?.role || '').toUpperCase() === 'VIEWER';
   const [open, setOpen] = useState(false);
@@ -129,18 +139,67 @@ export default function InboundTab({
 
   const paged = paginate(rows, page, 10);
 
+  const statusTabs = [
+    { value: 'PENDING_QC', label: 'Menunggu QC', count: counts?.PENDING_QC ?? 0 },
+    { value: 'PASSED', label: 'Lolos QC', count: counts?.PASSED ?? 0 },
+    { value: 'PARTIAL', label: 'Partial', count: counts?.PARTIAL ?? 0 },
+    { value: 'REJECTED', label: 'Reject', count: counts?.REJECTED ?? 0 },
+    { value: '', label: 'Semua', count: counts?.ALL ?? 0 },
+  ];
+
   return (
     <section style={{ marginTop: 14 }}>
+      <div style={{ ...kpiGrid, gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, marginBottom: 12 }}>
+        {[
+          { label: 'MENUNGGU QC', value: fmtNum(kpi?.pendingQc ?? 0), accent: '#B45309' },
+          { label: 'TOTAL QC PASS', value: fmtNum(kpi?.totalLolosQc ?? 0), accent: '#047857' },
+          { label: 'TOTAL KARANTINA', value: fmtNum(kpi?.totalReject ?? 0), accent: '#B91C1C' },
+          { label: 'SUPPLIER', value: fmtNum(kpi?.totalSupplier ?? 0), accent: '#1D4ED8' },
+        ].map((k) => (
+          <div key={k.label} style={{ ...panel, padding: '14px 16px', minWidth: 0 }}>
+            <div style={{ fontSize: 11, letterSpacing: '0.05em', color: '#64748b', fontWeight: 700 }}>{k.label}</div>
+            <div style={{ marginTop: 6, fontSize: 24, fontWeight: 800, color: k.accent, lineHeight: 1.15, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>{k.value}</div>
+          </div>
+        ))}
+      </div>
+
       <div style={panel}>
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', marginBottom: 12 }}>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', marginBottom: 10 }}>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end', flex: 1 }}>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: '#4b5563', fontWeight: 600, flex: 1, minWidth: 220, maxWidth: 360 }}>
               Pencarian
-              <input style={inputStyle} placeholder="Cari dokumen / SKU..." value={query} onChange={(e) => onQueryChange(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); onSearch(); } }} />
+              <input style={inputStyle} placeholder="Cari No PO, supplier, SKU..." value={query} onChange={(e) => onQueryChange(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); onSearch(); } }} />
+            </label>
+            <label style={filterLabel}>
+              Dari
+              <input style={{ ...inputStyle, width: 150 }} type="date" value={fromDate} onChange={(e) => onFromDateChange(e.target.value)} />
+            </label>
+            <label style={filterLabel}>
+              Sampai
+              <input style={{ ...inputStyle, width: 150 }} type="date" value={toDate} onChange={(e) => onToDateChange(e.target.value)} />
             </label>
             <button style={buttonGhost} onClick={onSearch} disabled={busy} type="button">Cari</button>
+            <button style={buttonGhost} onClick={onResetDate} disabled={busy} type="button">Semua</button>
           </div>
           {!viewer && <button style={buttonPrimary(color)} onClick={() => setOpen(true)} disabled={busy} type="button">+ Input Inbound</button>}
+        </div>
+
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
+          {statusTabs.map((t) => {
+            const active = (statusFilter || '') === t.value;
+            return (
+              <button
+                key={t.value || 'ALL'}
+                type="button"
+                onClick={() => onStatusChange(t.value)}
+                disabled={busy}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '7px 11px', borderRadius: 999, border: `1px solid ${active ? color : '#D7DFE8'}`, background: active ? '#fff7ed' : '#fff', color: active ? color : '#475569', fontSize: 12, fontWeight: 700, cursor: 'pointer', minHeight: 34 }}
+              >
+                {t.label}
+                <span style={{ minWidth: 20, textAlign: 'center', padding: '1px 7px', borderRadius: 999, fontSize: 10, fontWeight: 800, background: active ? color : '#EEF2F7', color: active ? '#fff' : '#475569' }}>{fmtNum(t.count ?? 0)}</span>
+              </button>
+            );
+          })}
         </div>
 
         <div style={{ overflowX: 'auto' }}>
@@ -299,5 +358,7 @@ function Info({ label, value }: { label: string; value: React.ReactNode }) {
     </div>
   );
 }
+
+const filterLabel: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: '#4b5563', fontWeight: 600 };
 
 export type { InboundForm };
