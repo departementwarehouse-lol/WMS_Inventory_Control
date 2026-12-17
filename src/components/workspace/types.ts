@@ -21,6 +21,7 @@ export type StockItem = {
   sisa: number;
   saldo: number; // alias sisa (kompatibilitas)
   minStok: number;
+  hppSatuan?: number;
   status: 'AMAN' | 'MENIPIS' | 'HABIS' | 'MINUS';
   aktif: boolean;
 };
@@ -32,6 +33,10 @@ export type WorkspaceSummary = {
   jumlahHabis: number;
   totalDoBulanBerjalan: number;
   totalInboundBulanBerjalan: number;
+  totalSisaStok: number;
+  totalNilaiSisaStok: number;
+  totalStokMasuk: number;
+  totalNilaiStokMasuk: number;
 };
 
 export type InboundItem = {

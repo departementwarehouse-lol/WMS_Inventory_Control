@@ -17,7 +17,7 @@ export async function PATCH(
     const { db, entity, session } = ctx;
 
     if (!canManageUsers(session.role)) {
-      return jsonError('Akses ditolak. Hanya SPV/SUPERVISOR/HOD yang dapat mengubah minimum stok.', 403);
+      return jsonError('Akses ditolak. Hanya SPV/SUPERVISOR/HOD yang dapat mengubah minimum stok / HPP.', 403);
     }
 
     const kodeBarang = decodeURIComponent(String(kodeBarangParam || '')).trim();
@@ -26,22 +26,43 @@ export async function PATCH(
     const body = await request.json().catch(() => null) as Record<string, unknown> | null;
     if (!body) return jsonError('Body JSON tidak valid.');
 
-    const minStok = normalizeNumber(body.minStok, NaN);
-    if (!Number.isFinite(minStok) || minStok < 0) {
-      return jsonError('minStok harus berupa angka >= 0.');
+    const hasMinStok = body.minStok !== undefined && body.minStok !== null && body.minStok !== '';
+    const hasHppSatuan = body.hppSatuan !== undefined && body.hppSatuan !== null && body.hppSatuan !== '';
+    if (!hasMinStok && !hasHppSatuan) {
+      return jsonError('minStok atau hppSatuan wajib diisi.');
+    }
+
+    let minStok: number | null = null;
+    if (hasMinStok) {
+      minStok = normalizeNumber(body.minStok, NaN);
+      if (!Number.isFinite(minStok) || minStok < 0) {
+        return jsonError('minStok harus berupa angka >= 0.');
+      }
+    }
+
+    let hppSatuan: number | null = null;
+    if (hasHppSatuan) {
+      hppSatuan = normalizeNumber(body.hppSatuan, NaN);
+      if (!Number.isFinite(hppSatuan) || hppSatuan < 0) {
+        return jsonError('hppSatuan harus berupa angka >= 0.');
+      }
     }
 
     const existing = await db
-      .select({ kodeBarang: masterBarang.kodeBarang, namaBarang: masterBarang.namaBarang, minStok: masterBarang.minStok })
+      .select({ kodeBarang: masterBarang.kodeBarang, namaBarang: masterBarang.namaBarang, minStok: masterBarang.minStok, hppSatuan: masterBarang.hppSatuan })
       .from(masterBarang)
       .where(eq(masterBarang.kodeBarang, kodeBarang))
       .limit(1);
     const row = existing[0];
     if (!row) return jsonError(`SKU ${kodeBarang} tidak ditemukan.`, 404);
 
+    const updates: { updatedAt: Date; minStok?: string; hppSatuan?: string } = { updatedAt: new Date() };
+    if (minStok !== null) updates.minStok = String(minStok);
+    if (hppSatuan !== null) updates.hppSatuan = String(hppSatuan);
+
     const updated = await db
       .update(masterBarang)
-      .set({ minStok: String(minStok), updatedAt: new Date() })
+      .set(updates)
       .where(eq(masterBarang.kodeBarang, kodeBarang))
       .returning({
         kodeBarang: masterBarang.kodeBarang,
@@ -49,6 +70,7 @@ export async function PATCH(
         satuan: masterBarang.satuan,
         kategori: masterBarang.kategori,
         minStok: masterBarang.minStok,
+        hppSatuan: masterBarang.hppSatuan,
         aktif: masterBarang.aktif,
       });
 
@@ -57,13 +79,13 @@ export async function PATCH(
       ok: true,
       entity,
       row: out
-        ? { ...out, minStok: Number(out.minStok) || 0 }
-        : { kodeBarang, namaBarang: row.namaBarang, minStok },
+        ? { ...out, minStok: Number(out.minStok) || 0, hppSatuan: Number(out.hppSatuan) || 0 }
+        : { kodeBarang, namaBarang: row.namaBarang, minStok, hppSatuan },
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error';
     return NextResponse.json(
-      { ok: false, error: 'Gagal memperbarui minimum stok.', detail: process.env.NODE_ENV === 'production' ? undefined : message },
+      { ok: false, error: 'Gagal memperbarui minimum stok / HPP.', detail: process.env.NODE_ENV === 'production' ? undefined : message },
       { status: 500 }
     );
   }

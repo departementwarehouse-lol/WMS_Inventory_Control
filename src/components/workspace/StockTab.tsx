@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import DialogModal from '@/components/ui/DialogModal';
 import TablePagination, { paginate } from '@/components/ui/TablePagination';
 import type { StockItem, WorkspaceSummary, WorkspaceUser, WarehouseEntity } from './types';
-import { StatusPill, buttonGhost, inputStyle, panel, tableStyle, td, th } from './shared';
+import { StatusPill, buttonGhost, inputStyle, kpiGrid, panel, tableStyle, td, th } from './shared';
 
 type ToastTone = 'success' | 'error' | 'info' | 'warning';
 type Summary = WorkspaceSummary;
@@ -44,6 +44,16 @@ function fmtNum(n: number) {
   const abs = Math.abs(n);
   const fixed = abs % 1 === 0 ? String(n) : n.toFixed(3).replace(/\.?0+$/, '');
   return fixed;
+}
+
+function fmtInt(n: number) {
+  if (!Number.isFinite(n)) return '0';
+  return n.toLocaleString('id-ID', { maximumFractionDigits: 3 });
+}
+
+function fmtRupiah(n: number) {
+  if (!Number.isFinite(n)) return 'Rp 0';
+  return `Rp ${n.toLocaleString('id-ID', { maximumFractionDigits: 2 })}`;
 }
 
 function parseCsv(text: string): Array<Record<string, string>> {
@@ -145,6 +155,7 @@ export default function StockTab({
   const [editOpen, setEditOpen] = useState(false);
   const [editSku, setEditSku] = useState<StockItem | null>(null);
   const [editMin, setEditMin] = useState('');
+  const [editHpp, setEditHpp] = useState('');
   const [editBusy, setEditBusy] = useState(false);
 
   const [importOpen, setImportOpen] = useState(false);
@@ -176,12 +187,11 @@ export default function StockTab({
   const pagedStock = paginate(filteredStock, page, 10);
 
   const metrics = [
-    { label: 'Total SKU Aktif', value: summary?.totalSkuAktif ?? 0, accent: color },
-    { label: 'SKU Minus', value: summary?.jumlahMinus ?? 0, accent: '#DC2626' },
-    { label: 'SKU Menipis', value: summary?.jumlahMenipis ?? 0, accent: '#B45309' },
-    { label: 'SKU Habis', value: summary?.jumlahHabis ?? 0, accent: '#6B7280' },
-    { label: 'DO Bulan Ini', value: summary?.totalDoBulanBerjalan ?? 0, accent: '#0f172a' },
-    { label: 'Inbound Bulan Ini', value: summary?.totalInboundBulanBerjalan ?? 0, accent: '#0f172a' },
+    { label: 'Total SKU Aktif', value: fmtInt(summary?.totalSkuAktif ?? 0), accent: color },
+    { label: 'Total Sisa Stok', value: fmtInt(summary?.totalSisaStok ?? 0), accent: '#0f172a' },
+    { label: 'Total Nilai Sisa Stok', value: fmtRupiah(summary?.totalNilaiSisaStok ?? 0), accent: '#047857' },
+    { label: 'Total Stok Masuk', value: fmtInt(summary?.totalStokMasuk ?? 0), accent: '#0f172a' },
+    { label: 'Total Nilai Stok Masuk', value: fmtRupiah(summary?.totalNilaiStokMasuk ?? 0), accent: '#047857' },
   ];
 
   async function openLedger(sku: StockItem) {
@@ -207,6 +217,7 @@ export default function StockTab({
   function openEditMin(sku: StockItem) {
     setEditSku(sku);
     setEditMin(String(sku.minStok ?? 0));
+    setEditHpp(String(sku.hppSatuan ?? 0));
     setEditOpen(true);
   }
 
@@ -214,20 +225,22 @@ export default function StockTab({
     if (!editSku) return;
     const val = Number(editMin);
     if (!Number.isFinite(val) || val < 0) { pushToast('error', 'Min stok harus angka >= 0.'); return; }
+    const hpp = Number(editHpp);
+    if (!Number.isFinite(hpp) || hpp < 0) { pushToast('error', 'HPP satuan harus angka >= 0.'); return; }
     setEditBusy(true);
     try {
       const res = await fetch(`/api/warehouse/${entity.toLowerCase()}/stock/${encodeURIComponent(editSku.kodeBarang)}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ minStok: val }),
+        body: JSON.stringify({ minStok: val, hppSatuan: hpp }),
       });
       const json = await res.json().catch(() => ({}));
-      if (!res.ok || !json.ok) throw new Error(json.error || 'Gagal memperbarui min stok.');
-      pushToast('success', `Min stok ${editSku.kodeBarang} diperbarui.`);
+      if (!res.ok || !json.ok) throw new Error(json.error || 'Gagal memperbarui min stok / HPP.');
+      pushToast('success', `Min stok & HPP ${editSku.kodeBarang} diperbarui.`);
       setEditOpen(false);
       onReload();
     } catch (e: any) {
-      pushToast('error', e?.message || 'Gagal memperbarui min stok.');
+      pushToast('error', e?.message || 'Gagal memperbarui min stok / HPP.');
     } finally {
       setEditBusy(false);
     }
@@ -241,9 +254,9 @@ export default function StockTab({
   }
 
   function onDownloadTemplate() {
-    downloadCsv('template_import_stok.csv', ['kode_barang', 'nama_barang', 'satuan', 'kategori', 'stok_awal', 'min_stok'], [
-      ['SKU-001', 'Contoh Barang A', 'PCS', 'ATK', 10, 2],
-      ['SKU-002', 'Contoh Barang B', 'BOX', 'Packaging', 0, 5],
+    downloadCsv('template_import_stok.csv', ['kode_barang', 'nama_barang', 'satuan', 'kategori', 'stok_awal', 'min_stok', 'hpp_satuan'], [
+      ['SKU-001', 'Contoh Barang A', 'PCS', 'ATK', 10, 2, 15000],
+      ['SKU-002', 'Contoh Barang B', 'BOX', 'Packaging', 0, 5, 25000],
     ]);
   }
 
@@ -274,6 +287,7 @@ export default function StockTab({
         kategori: r.kategori ?? '',
         stok_awal: r.stok_awal ?? r.awal ?? '0',
         min_stok: r.min_stok ?? r.min ?? '0',
+        hpp_satuan: r.hpp_satuan ?? r.hpp ?? '',
         aktif: r.aktif ?? '',
       })) };
       const res = await fetch(`/api/warehouse/${entity.toLowerCase()}/stock/import`, {
@@ -306,15 +320,13 @@ export default function StockTab({
 
   return (
     <section style={{ marginTop: 14 }}>
-      <div style={{ ...panel, padding: '12px 14px', marginBottom: 12 }}>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 0 }}>
-          {metrics.map((m, idx) => (
-            <div key={m.label} style={{ padding: '6px 12px', borderLeft: idx === 0 ? 'none' : '1px solid #eef2f7', minWidth: 0 }}>
-              <div style={{ fontSize: 11, color: '#64748b', fontWeight: 600, whiteSpace: 'nowrap' }}>{m.label}</div>
-              <div style={{ marginTop: 4, fontSize: 22, fontWeight: 800, color: m.accent, lineHeight: 1.1, fontVariantNumeric: 'tabular-nums' }}>{m.value}</div>
-            </div>
-          ))}
-        </div>
+      <div style={{ ...kpiGrid, gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, marginBottom: 12 }}>
+        {metrics.map((m) => (
+          <div key={m.label} style={{ ...panel, padding: '14px 16px', minWidth: 0 }}>
+            <div style={{ fontSize: 12, color: '#64748b', fontWeight: 600 }}>{m.label}</div>
+            <div style={{ marginTop: 6, fontSize: 22, fontWeight: 800, color: m.accent, lineHeight: 1.15, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>{m.value}</div>
+          </div>
+        ))}
       </div>
 
       <div style={panel}>
@@ -394,7 +406,7 @@ export default function StockTab({
                         {rowMenuKode === r.kodeBarang && (
                           <div style={{ ...menuBox, right: 0, left: 'auto', minWidth: 170 }}>
                             <button type="button" style={menuItem} onClick={() => { setRowMenuKode(null); void openLedger(r); }}>Kartu Stok</button>
-                            {manager && <button type="button" style={menuItem} onClick={() => { setRowMenuKode(null); openEditMin(r); }}>Edit Min Stok</button>}
+                            {manager && <button type="button" style={menuItem} onClick={() => { setRowMenuKode(null); openEditMin(r); }}>Edit Min Stok &amp; HPP</button>}
                           </div>
                         )}
                       </div>
@@ -474,10 +486,10 @@ export default function StockTab({
         <TablePagination total={ledgerRows.length} page={ledgerPage} pageSize={10} onPageChange={setLedgerPage} />
       </DialogModal>
 
-      {/* Edit Min Stok */}
+      {/* Edit Min Stok & HPP */}
       <DialogModal
         open={editOpen}
-        title="Edit Min Stok"
+        title="Edit Min Stok & HPP"
         description={editSku ? `${editSku.kodeBarang} — ${editSku.namaBarang}` : undefined}
         confirmLabel={editBusy ? 'Menyimpan...' : 'Simpan'}
         cancelLabel="Batal"
@@ -489,14 +501,18 @@ export default function StockTab({
           <span>Minimum Stok (&gt;= 0)</span>
           <input type="number" min={0} step="any" value={editMin} onChange={(e) => setEditMin(e.target.value)} style={inputStyle} />
         </label>
-        <p style={{ margin: '10px 0 0', fontSize: 12, color: '#64748b' }}>Perubahan min stok memengaruhi status AMAN/MENIPIS/HABIS pada kontrol stok.</p>
+        <label style={{ ...lbl, marginTop: 12 }}>
+          <span>HPP Satuan (Rp)</span>
+          <input type="number" min={0} step="any" value={editHpp} onChange={(e) => setEditHpp(e.target.value)} placeholder="0" style={inputStyle} />
+        </label>
+        <p style={{ margin: '10px 0 0', fontSize: 12, color: '#64748b' }}>Perubahan min stok memengaruhi status AMAN/MENIPIS/HABIS; HPP satuan dipakai untuk perhitungan nilai rupiah stok.</p>
       </DialogModal>
 
       {/* Import CSV */}
       <DialogModal
         open={importOpen}
         title="Import Data Stok (CSV)"
-        description="Upload CSV untuk upsert master barang (kode_barang, nama_barang, satuan, kategori, stok_awal, min_stok)."
+        description="Upload CSV untuk upsert master barang (kode_barang, nama_barang, satuan, kategori, stok_awal, min_stok, hpp_satuan)."
         confirmLabel={importBusy ? 'Mengimport...' : 'Import'}
         cancelLabel="Tutup"
         busy={importBusy}
@@ -506,7 +522,7 @@ export default function StockTab({
       >
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10 }}>
           <button type="button" className="wms-btn" style={{ minHeight: 36, padding: '8px 12px' }} onClick={onDownloadTemplate}>Download Template CSV</button>
-          <span style={{ fontSize: 12, color: '#64748b' }}>Kolom: kode_barang, nama_barang, satuan, kategori, stok_awal, min_stok</span>
+          <span style={{ fontSize: 12, color: '#64748b' }}>Kolom: kode_barang, nama_barang, satuan, kategori, stok_awal, min_stok, hpp_satuan (opsional)</span>
         </div>
         <input type="file" accept=".csv,text/csv" onChange={(e) => void onImportFile(e.target.files?.[0] || null)} style={{ fontSize: 13 }} />
         {importName && <p style={{ margin: '8px 0 0', fontSize: 12, color: '#475569' }}>File: <strong>{importName}</strong> {importRows.length > 0 ? `(${importRows.length} baris terbaca)` : ''}</p>}
@@ -514,7 +530,7 @@ export default function StockTab({
         {importRows.length > 0 && (
           <div style={{ marginTop: 10, overflowX: 'auto', border: '1px solid #e5e7eb', borderRadius: 10 }}>
             <table style={{ ...tableStyle, minWidth: 520 }}>
-              <thead><tr><th style={th}>Kode</th><th style={th}>Nama</th><th style={th}>Satuan</th><th style={{ ...th, textAlign: 'right' }}>Stok Awal</th><th style={{ ...th, textAlign: 'right' }}>Min</th></tr></thead>
+              <thead><tr><th style={th}>Kode</th><th style={th}>Nama</th><th style={th}>Satuan</th><th style={{ ...th, textAlign: 'right' }}>Stok Awal</th><th style={{ ...th, textAlign: 'right' }}>Min</th><th style={{ ...th, textAlign: 'right' }}>HPP Satuan</th></tr></thead>
               <tbody>
                 {importRows.slice(0, 5).map((r, idx) => (
                   <tr key={idx}>
@@ -523,6 +539,7 @@ export default function StockTab({
                     <td style={td}>{r.satuan || 'PCS'}</td>
                     <td style={numTd}>{r.stok_awal || r.awal || '0'}</td>
                     <td style={numTd}>{r.min_stok || r.min || '0'}</td>
+                    <td style={numTd}>{r.hpp_satuan || r.hpp || '-'}</td>
                   </tr>
                 ))}
               </tbody>

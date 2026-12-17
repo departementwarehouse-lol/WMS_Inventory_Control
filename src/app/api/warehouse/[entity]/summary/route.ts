@@ -65,6 +65,7 @@ export async function GET(
           satuan: masterBarang.satuan,
           stokAwal: masterBarang.stokAwal,
           minStok: masterBarang.minStok,
+          hppSatuan: masterBarang.hppSatuan,
           aktif: masterBarang.aktif,
         })
         .from(masterBarang),
@@ -119,6 +120,7 @@ export async function GET(
     const stock = barangRows.map((row) => {
       const masterStokAwal = toNum(row.stokAwal);
       const minStok = toNum(row.minStok);
+      const hppSatuan = toNum(row.hppSatuan);
       const inBefore = inBeforeMap.get(row.kodeBarang) || 0;
       const outBefore = outBeforeMap.get(row.kodeBarang) || 0;
       const stokMasuk = inRangeMap.get(row.kodeBarang) || 0;
@@ -138,6 +140,7 @@ export async function GET(
         sisa,
         saldo: sisa, // alias kompatibilitas
         minStok,
+        hppSatuan,
         status,
         aktif: row.aktif,
       };
@@ -151,6 +154,10 @@ export async function GET(
       jumlahHabis: activeStock.filter((s) => s.status === 'HABIS').length,
       totalDoBulanBerjalan: new Set(outboundMonthRows.map((r) => r.noDo)).size,
       totalInboundBulanBerjalan: inboundMonthRows.length,
+      totalSisaStok: activeStock.reduce((acc, s) => acc + s.sisa, 0),
+      totalNilaiSisaStok: activeStock.reduce((acc, s) => acc + s.sisa * s.hppSatuan, 0),
+      totalStokMasuk: activeStock.reduce((acc, s) => acc + s.stokMasuk, 0),
+      totalNilaiStokMasuk: activeStock.reduce((acc, s) => acc + s.stokMasuk * s.hppSatuan, 0),
     };
 
     return NextResponse.json({

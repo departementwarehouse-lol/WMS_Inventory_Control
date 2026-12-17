@@ -12,6 +12,7 @@ type ImportRow = {
   kategori?: unknown;
   stok_awal?: unknown;
   min_stok?: unknown;
+  hpp_satuan?: unknown;
   aktif?: unknown;
 };
 
@@ -51,6 +52,9 @@ export async function POST(
       const kategori = cleanText(r.kategori) || null;
       const stokAwal = normalizeNumber(r.stok_awal, 0);
       const minStok = normalizeNumber(r.min_stok, 0);
+      const hppRaw = cleanText(r.hpp_satuan);
+      const hasHpp = hppRaw !== '';
+      const hppSatuan = hasHpp ? normalizeNumber(r.hpp_satuan, NaN) : null;
       const aktifRaw = cleanText(r.aktif).toLowerCase();
       const aktif = aktifRaw === '' ? true : !['false', '0', 'tidak', 'no', 'nonaktif'].includes(aktifRaw);
 
@@ -66,6 +70,10 @@ export async function POST(
         errors.push({ row: rowNum, kodeBarang, error: 'stok_awal/min_stok tidak valid (min_stok >= 0).' });
         continue;
       }
+      if (hasHpp && (!Number.isFinite(hppSatuan) || (hppSatuan as number) < 0)) {
+        errors.push({ row: rowNum, kodeBarang, error: 'hpp_satuan tidak valid (harus angka >= 0).' });
+        continue;
+      }
 
       try {
         await db
@@ -77,6 +85,7 @@ export async function POST(
             satuan,
             stokAwal: String(stokAwal),
             minStok: String(minStok),
+            ...(hasHpp ? { hppSatuan: String(hppSatuan) } : {}),
             aktif,
             updatedAt: new Date(),
           })
@@ -88,6 +97,7 @@ export async function POST(
               satuan,
               stokAwal: String(stokAwal),
               minStok: String(minStok),
+              ...(hasHpp ? { hppSatuan: String(hppSatuan) } : {}),
               aktif,
               updatedAt: new Date(),
             },
