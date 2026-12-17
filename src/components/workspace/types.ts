@@ -92,7 +92,14 @@ export type ProcurementItem = {
   qtyOrder: number;
   qtyTerealisasi: number;
   estimasiTiba: string | null;
+  perihal: string | null;
+  hargaSatuan: number;
+  totalNilai: number;
   status: string;
+  approvedBy: string | null;
+  approvedAt: string | null;
+  alasanTolak: string | null;
+  catatan: string | null;
 };
 
 export type ToastTone = 'success' | 'error' | 'info' | 'warning';

@@ -4,130 +4,347 @@ import { useEffect, useMemo, useState } from 'react';
 import TablePagination, { paginate } from '@/components/ui/TablePagination';
 import DialogModal from '@/components/ui/DialogModal';
 import SearchableSelect, { type SearchableOption } from '@/components/ui/SearchableSelect';
-import type { ProcurementItem, StockItem, WarehouseEntity } from './types';
-import { Field, StatusPill, buttonGhost, buttonPrimary, formGrid, inputStyle, panel, smallBtn, tableStyle, td, th, todayWitaIso } from './shared';
+import type { ProcurementItem, StockItem, WarehouseEntity, WorkspaceUser } from './types';
+import { Field, StatusPill, buttonGhost, buttonPrimary, formGrid, inputStyle, kpiGrid, panel, tableStyle, td, th, todayWitaIso } from './shared';
 
-type ProcForm = { noPoSupplier: string; tanggalPengajuan: string; supplier: string; kodeBarang: string; qtyOrder: string; estimasiTiba: string; catatan: string };
+type ProcForm = {
+  noPoSupplier: string;
+  tanggalPengajuan: string;
+  perihal: string;
+  supplier: string;
+  kodeBarang: string;
+  qtyOrder: string;
+  hargaSatuan: string;
+  estimasiTiba: string;
+  catatan: string;
+};
+
 function makeEmptyForm(): ProcForm {
-  return { noPoSupplier: '', tanggalPengajuan: todayWitaIso(), supplier: '', kodeBarang: '', qtyOrder: '', estimasiTiba: '', catatan: '' };
+  return { noPoSupplier: '', tanggalPengajuan: todayWitaIso(), perihal: '', supplier: '', kodeBarang: '', qtyOrder: '', hargaSatuan: '', estimasiTiba: '', catatan: '' };
 }
 
+function canManage(role: string) {
+  return ['SPV', 'SUPERVISOR', 'HOD'].includes(String(role || '').toUpperCase());
+}
+function isViewer(role: string) {
+  return String(role || '').toUpperCase() === 'VIEWER';
+}
+function fmtRupiah(n: number) {
+  if (!Number.isFinite(n)) return 'Rp 0';
+  return `Rp ${n.toLocaleString('id-ID', { maximumFractionDigits: 2 })}`;
+}
+function fmtNum(n: number) {
+  if (!Number.isFinite(n)) return '0';
+  return n.toLocaleString('id-ID', { maximumFractionDigits: 3 });
+}
+
+const STATUS_OPTIONS = [
+  { value: '', label: 'Semua Status' },
+  { value: 'PENDING_APPROVAL', label: 'PENDING_APPROVAL' },
+  { value: 'APPROVED', label: 'APPROVED' },
+  { value: 'REJECTED', label: 'REJECTED' },
+  { value: 'ON_PROGRESS', label: 'ON_PROGRESS' },
+  { value: 'PARTIAL', label: 'PARTIAL' },
+  { value: 'COMPLETED', label: 'COMPLETED' },
+  { value: 'CANCELLED', label: 'CANCELLED' },
+];
+
 export default function ProcurementTab({
-  entity, color, busy, rows, query, onQueryChange, onSearch, postJson, pushToast, setBusy, onReload, stockOptions,
+  entity, color, busy, rows, query, statusFilter, onQueryChange, onStatusChange, onSearch, postJson, pushToast, setBusy, onReload, stockOptions, user,
 }: {
   entity: WarehouseEntity;
   color: string;
   busy: boolean;
   rows: ProcurementItem[];
   query: string;
+  statusFilter: string;
   onQueryChange: (v: string) => void;
+  onStatusChange: (v: string) => void;
   onSearch: () => void;
   postJson: (url: string, method: string, body: any) => Promise<any>;
   pushToast: (tone: 'success' | 'error' | 'info' | 'warning', message: string) => void;
   setBusy: (v: boolean) => void;
   onReload: () => Promise<void>;
   stockOptions: StockItem[];
+  user: WorkspaceUser;
 }) {
+  const manager = canManage(user.role);
+  const viewer = isViewer(user.role);
   const [openCreate, setOpenCreate] = useState(false);
   const [page, setPage] = useState(1);
-  useEffect(() => { setPage(1); }, [query, rows]);
+  useEffect(() => { setPage(1); }, [query, statusFilter, rows]);
   const [form, setForm] = useState<ProcForm>(makeEmptyForm());
-  const [poModal, setPoModal] = useState<{ row: ProcurementItem; qtyTerealisasi: string; status: string } | null>(null);
+  const [detail, setDetail] = useState<ProcurementItem | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [detailActionBusy, setDetailActionBusy] = useState<'approve' | 'reject' | 'cancel' | null>(null);
   const apiBase = `/api/warehouse/${entity.toLowerCase()}/procurement`;
 
   const skuOptions = useMemo<SearchableOption[]>(() => {
     return stockOptions.map((s) => ({
       value: s.kodeBarang,
       label: `${s.kodeBarang} — ${s.namaBarang}`,
-      subLabel: `Stok Saat Ini: ${s.saldo} ${s.satuan || 'Pcs'} · Min: ${s.minStok}`,
+      subLabel: `Stok: ${s.saldo} ${s.satuan || 'Pcs'} · Min: ${s.minStok}`,
       keywords: `${s.namaBarang} ${s.kodeBarang}`,
     }));
   }, [stockOptions]);
+
+  const totalNilaiPreview = useMemo(() => {
+    const qty = Number(form.qtyOrder);
+    const harga = Number(form.hargaSatuan);
+    if (!Number.isFinite(qty) || !Number.isFinite(harga) || qty < 0 || harga < 0) return 0;
+    return Math.round((qty * harga + Number.EPSILON) * 100) / 100;
+  }, [form.qtyOrder, form.hargaSatuan]);
+
+  const kpis = useMemo(() => {
+    const activeStatuses = new Set(['PENDING_APPROVAL', 'APPROVED', 'ON_PROGRESS', 'PARTIAL']);
+    const active = rows.filter((r) => activeStatuses.has(String(r.status || '').toUpperCase())).length;
+    const pending = rows.filter((r) => String(r.status || '').toUpperCase() === 'PENDING_APPROVAL').length;
+    const done = rows.filter((r) => String(r.status || '').toUpperCase() === 'COMPLETED').length;
+    const totalQty = rows.reduce((a, r) => a + (Number(r.qtyOrder) || 0), 0);
+    const totalNilai = rows.filter((r) => String(r.status || '').toUpperCase() !== 'CANCELLED').reduce((a, r) => a + (Number(r.totalNilai) || 0), 0);
+    return { active, pending, done, totalQty, totalNilai };
+  }, [rows]);
 
   async function submitProc(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
     try {
-      await postJson(apiBase, 'POST', { ...form, qtyOrder: Number(form.qtyOrder) });
-      pushToast('success', 'Pengajuan order berhasil dibuat.');
+      await postJson(apiBase, 'POST', {
+        noPoSupplier: form.noPoSupplier,
+        tanggalPengajuan: form.tanggalPengajuan,
+        perihal: form.perihal,
+        supplier: form.supplier,
+        kodeBarang: form.kodeBarang,
+        qtyOrder: Number(form.qtyOrder),
+        hargaSatuan: form.hargaSatuan === '' ? 0 : Number(form.hargaSatuan),
+        estimasiTiba: form.estimasiTiba,
+        catatan: form.catatan,
+      });
+      pushToast('success', 'Pengajuan order berhasil dibuat (menunggu approval).');
       setForm(makeEmptyForm());
       setOpenCreate(false);
       await onReload();
-    } catch (err: any) { pushToast('error', err.message || 'Terjadi kesalahan.'); }
-    finally { setBusy(false); }
+    } catch (err: any) {
+      pushToast('error', err.message || 'Terjadi kesalahan.');
+    } finally {
+      setBusy(false);
+    }
   }
 
-  async function submitUpdateProc() {
-    if (!poModal) return;
-    const qty = Number(poModal.qtyTerealisasi);
-    if (!Number.isFinite(qty) || qty < 0) { pushToast('error', 'Qty terealisasi tidak valid.'); return; }
+  async function runDetailAction(action: 'approve' | 'reject' | 'cancel') {
+    if (!detail) return;
+    if (action === 'reject' && !rejectReason.trim()) {
+      pushToast('error', 'Alasan penolakan wajib diisi.');
+      return;
+    }
+    setDetailActionBusy(action);
     setBusy(true);
     try {
-      await postJson(apiBase, 'PATCH', { id: poModal.row.id, qtyTerealisasi: qty, ...(poModal.status.trim() ? { status: poModal.status.trim().toUpperCase() } : {}) });
-      pushToast('success', `PO ${poModal.row.noPoSupplier} diperbarui.`);
-      setPoModal(null);
+      const body: any = { id: detail.id, action };
+      if (action === 'reject') body.alasanTolak = rejectReason.trim();
+      const res = await postJson(apiBase, 'PATCH', body);
+      const label = action === 'approve' ? 'disetujui' : action === 'reject' ? 'ditolak' : 'dibatalkan';
+      pushToast('success', `PO ${detail.noPoSupplier} berhasil ${label}.`);
+      const updated = res?.row as ProcurementItem | undefined;
+      if (updated) setDetail(updated);
+      if (action !== 'reject') setRejectReason('');
       await onReload();
-    } catch (err: any) { pushToast('error', err.message || 'Terjadi kesalahan.'); }
-    finally { setBusy(false); }
+    } catch (err: any) {
+      pushToast('error', err.message || 'Terjadi kesalahan.');
+    } finally {
+      setBusy(false);
+      setDetailActionBusy(null);
+    }
   }
+
+  const paged = paginate(rows, page, 10);
 
   return (
     <section style={{ marginTop: 14 }}>
+      <div style={{ ...kpiGrid, gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, marginBottom: 12 }}>
+        {[
+          { label: 'Total PO Aktif', value: fmtNum(kpis.active), accent: color },
+          { label: 'Menunggu Approval', value: fmtNum(kpis.pending), accent: '#C2410C' },
+          { label: 'PO Selesai', value: fmtNum(kpis.done), accent: '#047857' },
+          { label: 'Total Qty Dipesan', value: fmtNum(kpis.totalQty), accent: '#0f172a' },
+          { label: 'Total Nilai PO', value: fmtRupiah(kpis.totalNilai), accent: '#047857' },
+        ].map((k) => (
+          <div key={k.label} style={{ ...panel, padding: '14px 16px', minWidth: 0 }}>
+            <div style={{ fontSize: 12, color: '#64748b', fontWeight: 600 }}>{k.label}</div>
+            <div style={{ marginTop: 6, fontSize: 22, fontWeight: 800, color: k.accent, lineHeight: 1.15, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>{k.value}</div>
+          </div>
+        ))}
+      </div>
+
       <div style={panel}>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', marginBottom: 12 }}>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end', flex: 1 }}>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: '#4b5563', fontWeight: 600, flex: 1, minWidth: 220, maxWidth: 360 }}>
               Pencarian
-              <input style={inputStyle} placeholder="Cari PO / supplier / SKU..." value={query} onChange={(e) => onQueryChange(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); onSearch(); } }} />
+              <input style={inputStyle} placeholder="Cari No PO / perihal / supplier / barang..." value={query} onChange={(e) => onQueryChange(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); onSearch(); } }} />
+            </label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: '#4b5563', fontWeight: 600 }}>
+              Status
+              <select style={{ ...inputStyle, width: 190 }} value={statusFilter} onChange={(e) => onStatusChange(e.target.value)}>
+                {STATUS_OPTIONS.map((o) => <option key={o.value || 'ALL'} value={o.value}>{o.label}</option>)}
+              </select>
             </label>
             <button style={buttonGhost} onClick={onSearch} disabled={busy} type="button">Cari</button>
           </div>
-          <button style={buttonPrimary(color)} onClick={() => setOpenCreate(true)} disabled={busy} type="button">+ Ajukan PO</button>
+          {!viewer && <button style={buttonPrimary(color)} onClick={() => setOpenCreate(true)} disabled={busy} type="button">+ Ajukan PO</button>}
         </div>
 
         <div style={{ overflowX: 'auto' }}>
           <table style={tableStyle}>
-            <thead><tr><th style={th}>No PO</th><th style={th}>Tanggal</th><th style={th}>Supplier</th><th style={th}>Kode</th><th style={th}>Nama</th><th style={th}>Order</th><th style={th}>Realisasi</th><th style={th}>ETA</th><th style={th}>Status</th><th style={th}>Aksi</th></tr></thead>
+            <thead>
+              <tr>
+                <th style={th}>Tanggal</th>
+                <th style={th}>No PO</th>
+                <th style={th}>Perihal</th>
+                <th style={th}>Supplier/Vendor</th>
+                <th style={th}>Status</th>
+                <th style={th}>Aksi</th>
+              </tr>
+            </thead>
             <tbody>
-              {paginate(rows, page, 10).length === 0 ? <tr><td style={td} colSpan={10}><span style={{ color: '#6b7280' }}>Belum ada pengajuan order.</span></td></tr> :
-                paginate(rows, page, 10).map((r) => (
-                  <tr key={r.id}>
-                    <td style={td}>{r.noPoSupplier}</td><td style={td}>{r.tanggalPengajuan}</td><td style={td}>{r.supplier || '-'}</td><td style={td}>{r.kodeBarang}</td><td style={td}>{r.namaBarang || '-'}</td>
-                    <td style={td}>{r.qtyOrder}</td><td style={td}>{r.qtyTerealisasi}</td><td style={td}>{r.estimasiTiba || '-'}</td>
-                    <td style={td}><StatusPill status={r.status} /></td>
-                    <td style={td}><button style={smallBtn(color)} onClick={() => setPoModal({ row: r, qtyTerealisasi: String(r.qtyTerealisasi ?? 0), status: r.status || 'ON_PROGRESS' })} disabled={busy} type="button">Update</button></td>
-                  </tr>
-                ))}
+              {paged.length === 0 ? (
+                <tr><td style={td} colSpan={6}><span style={{ color: '#6b7280' }}>Belum ada pengajuan order.</span></td></tr>
+              ) : paged.map((r) => (
+                <tr key={r.id}>
+                  <td style={td}>{r.tanggalPengajuan}</td>
+                  <td style={{ ...td, fontWeight: 600, color: '#0f172a' }}>{r.noPoSupplier}</td>
+                  <td style={{ ...td, whiteSpace: 'normal', minWidth: 180 }}>{r.perihal || '-'}</td>
+                  <td style={td}>{r.supplier || '-'}</td>
+                  <td style={td}><StatusPill status={r.status} /></td>
+                  <td style={td}>
+                    <button type="button" className="wms-btn" style={{ minHeight: 32, padding: '6px 10px' }} onClick={() => { setDetail(r); setRejectReason(''); }}>
+                      Detail / Proses
+                    </button>
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>
         <TablePagination total={rows.length} page={page} pageSize={10} onPageChange={setPage} />
       </div>
 
-      <DialogModal open={openCreate} title="Ajukan PO Supplier" description="Buat pengajuan order/pembelian ke supplier." onClose={() => { if (!busy) setOpenCreate(false); }} confirmLabel="Simpan PO" cancelLabel="Batal" onConfirm={() => { const formEl = document.getElementById('proc-form') as HTMLFormElement | null; formEl?.requestSubmit(); }} busy={busy}>
+      <DialogModal
+        open={openCreate}
+        title="Ajukan PO Supplier"
+        description="Buat pengajuan order/pembelian ke supplier. Status awal: Menunggu Approval."
+        onClose={() => { if (!busy) setOpenCreate(false); }}
+        confirmLabel="Simpan PO"
+        cancelLabel="Batal"
+        onConfirm={() => { const formEl = document.getElementById('proc-form') as HTMLFormElement | null; formEl?.requestSubmit(); }}
+        busy={busy}
+        maxWidth={760}
+      >
         <form id="proc-form" onSubmit={submitProc} style={formGrid}>
           <Field label="No PO Supplier"><input style={inputStyle} value={form.noPoSupplier} onChange={(e) => setForm({ ...form, noPoSupplier: e.target.value })} required /></Field>
           <Field label="Tanggal Pengajuan"><input style={inputStyle} type="date" value={form.tanggalPengajuan} onChange={(e) => setForm({ ...form, tanggalPengajuan: e.target.value })} /></Field>
-          <Field label="Supplier"><input style={inputStyle} value={form.supplier} onChange={(e) => setForm({ ...form, supplier: e.target.value })} /></Field>
+          <Field label="Perihal"><input style={inputStyle} value={form.perihal} onChange={(e) => setForm({ ...form, perihal: e.target.value })} placeholder="Contoh: Restock bahan kemasan" /></Field>
+          <Field label="Supplier/Vendor"><input style={inputStyle} value={form.supplier} onChange={(e) => setForm({ ...form, supplier: e.target.value })} /></Field>
           <Field label="Kode Barang"><SearchableSelect value={form.kodeBarang} onChange={(v) => setForm((prev) => ({ ...prev, kodeBarang: v }))} options={skuOptions} placeholder="Cari kode / nama barang..." required /></Field>
-          <Field label="Qty Order"><input style={inputStyle} type="number" step="any" value={form.qtyOrder} onChange={(e) => setForm({ ...form, qtyOrder: e.target.value })} required /></Field>
+          <Field label="Qty Order"><input style={inputStyle} type="number" step="any" min={0} value={form.qtyOrder} onChange={(e) => setForm({ ...form, qtyOrder: e.target.value })} required /></Field>
+          <Field label="Harga Satuan (Rp)"><input style={inputStyle} type="number" step="any" min={0} value={form.hargaSatuan} onChange={(e) => setForm({ ...form, hargaSatuan: e.target.value })} placeholder="0" /></Field>
           <Field label="Estimasi Tiba"><input style={inputStyle} type="date" value={form.estimasiTiba} onChange={(e) => setForm({ ...form, estimasiTiba: e.target.value })} /></Field>
+          <div style={{ gridColumn: '1 / -1' }}>
+            <Field label="Catatan"><input style={inputStyle} value={form.catatan} onChange={(e) => setForm({ ...form, catatan: e.target.value })} placeholder="Catatan tambahan (opsional)" /></Field>
+          </div>
         </form>
+        <div style={{ marginTop: 12, padding: '10px 12px', border: '1px solid #eef2f7', borderRadius: 10, background: '#fcfcfd', display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+          <span style={{ fontSize: 12, color: '#64748b', fontWeight: 600 }}>Total Nilai (Rp)</span>
+          <span style={{ fontSize: 15, color: '#0f172a', fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{fmtRupiah(totalNilaiPreview)}</span>
+        </div>
       </DialogModal>
 
-      <DialogModal open={!!poModal} title="Update Realisasi PO" description={poModal ? `Perbarui realisasi untuk ${poModal.row.noPoSupplier} (Qty order: ${poModal.row.qtyOrder}).` : undefined} confirmLabel="Simpan Update" onClose={() => !busy && setPoModal(null)} onConfirm={() => void submitUpdateProc()} busy={busy}>
-        {poModal && (
-          <div style={{ display: 'grid', gap: 12 }}>
-            <label className="wms-field-label">Qty Terealisasi<input className="wms-input" type="number" min={0} step="any" value={poModal.qtyTerealisasi} onChange={(e) => setPoModal({ ...poModal, qtyTerealisasi: e.target.value })} /></label>
-            <label className="wms-field-label">Status PO
-              <select className="wms-select" value={poModal.status} onChange={(e) => setPoModal({ ...poModal, status: e.target.value })}>
-                <option value="ON_PROGRESS">ON_PROGRESS</option><option value="PARTIAL">PARTIAL</option><option value="COMPLETED">COMPLETED</option><option value="CANCELLED">CANCELLED</option>
-              </select>
-              <span className="wms-field-hint">Pilih status sesuai realisasi penerimaan.</span>
-            </label>
+      <DialogModal
+        open={!!detail}
+        title="Detail Pengajuan Order"
+        description={detail ? `${detail.noPoSupplier} — ${detail.perihal || 'Tanpa perihal'}` : undefined}
+        cancelLabel="Tutup"
+        onClose={() => { if (!busy && !detailActionBusy) { setDetail(null); setRejectReason(''); } }}
+        maxWidth={820}
+      >
+        {detail && (
+          <div style={{ display: 'grid', gap: 14 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
+              <Info label="Tanggal" value={detail.tanggalPengajuan} />
+              <Info label="No PO" value={detail.noPoSupplier} />
+              <Info label="Supplier/Vendor" value={detail.supplier || '-'} />
+              <Info label="Status" value={<StatusPill status={detail.status} />} />
+              <Info label="Perihal" value={detail.perihal || '-'} />
+              <Info label="Estimasi Tiba" value={detail.estimasiTiba || '-'} />
+            </div>
+
+            <div style={{ overflowX: 'auto', border: '1px solid #eef2f7', borderRadius: 12, background: '#fff' }}>
+              <table style={{ ...tableStyle, minWidth: 620 }}>
+                <thead>
+                  <tr>
+                    <th style={th}>SKU</th>
+                    <th style={th}>Nama Barang</th>
+                    <th style={{ ...th, textAlign: 'right' }}>Qty Order</th>
+                    <th style={{ ...th, textAlign: 'right' }}>Harga Satuan</th>
+                    <th style={{ ...th, textAlign: 'right' }}>Total Nilai</th>
+                    <th style={{ ...th, textAlign: 'right' }}>Realisasi</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td style={{ ...td, fontWeight: 600 }}>{detail.kodeBarang}</td>
+                    <td style={td}>{detail.namaBarang || '-'}</td>
+                    <td style={numTd}>{fmtNum(detail.qtyOrder)}</td>
+                    <td style={numTd}>{fmtRupiah(detail.hargaSatuan)}</td>
+                    <td style={{ ...numTd, fontWeight: 700 }}>{fmtRupiah(detail.totalNilai)}</td>
+                    <td style={numTd}>{fmtNum(detail.qtyTerealisasi)}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
+              <Info label="Catatan" value={detail.catatan || '-'} />
+              <Info label="Approved By" value={detail.approvedBy || '-'} />
+              <Info label="Approved At" value={detail.approvedAt ? new Date(detail.approvedAt).toLocaleString('id-ID') : '-'} />
+              <Info label="Alasan Tolak" value={detail.alasanTolak || '-'} accent={detail.alasanTolak ? '#b91c1c' : undefined} />
+            </div>
+
+            {manager && (
+              <div style={{ borderTop: '1px solid #eef2f7', paddingTop: 12, display: 'grid', gap: 10 }}>
+                <div style={{ fontSize: 12, color: '#64748b', fontWeight: 700 }}>Aksi Supervisor (SPV/SUPERVISOR/HOD)</div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button type="button" className="wms-btn" style={{ minHeight: 36, padding: '8px 12px', borderColor: '#16a34a', color: '#166534', background: '#f0fdf4' }} disabled={busy || !!detailActionBusy || detail.status === 'APPROVED' || detail.status === 'CANCELLED' || detail.status === 'COMPLETED'} onClick={() => void runDetailAction('approve')}>
+                    {detailActionBusy === 'approve' ? 'Memproses...' : 'Setujui (Approve)'}
+                  </button>
+                  <button type="button" className="wms-btn" style={{ minHeight: 36, padding: '8px 12px', borderColor: '#f59e0b', color: '#92400e', background: '#fffbeb' }} disabled={busy || !!detailActionBusy || detail.status === 'REJECTED' || detail.status === 'CANCELLED' || detail.status === 'COMPLETED'} onClick={() => void runDetailAction('reject')}>
+                    {detailActionBusy === 'reject' ? 'Memproses...' : 'Tolak (Reject)'}
+                  </button>
+                  <button type="button" className="wms-btn wms-btn-danger" style={{ minHeight: 36, padding: '8px 12px' }} disabled={busy || !!detailActionBusy || detail.status === 'CANCELLED' || detail.status === 'COMPLETED'} onClick={() => void runDetailAction('cancel')}>
+                    {detailActionBusy === 'cancel' ? 'Memproses...' : 'Batalkan PO'}
+                  </button>
+                </div>
+                <label style={lbl}>
+                  <span>Alasan Tolak (wajib jika Reject)</span>
+                  <textarea value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} rows={3} style={{ ...inputStyle, minHeight: 72, height: 'auto', resize: 'vertical' }} placeholder="Tuliskan alasan penolakan..." />
+                </label>
+              </div>
+            )}
           </div>
         )}
       </DialogModal>
     </section>
   );
 }
+
+function Info({ label, value, accent }: { label: string; value: React.ReactNode; accent?: string }) {
+  return (
+    <div style={{ padding: '10px 12px', border: '1px solid #eef2f7', borderRadius: 10, background: '#fcfcfd' }}>
+      <div style={{ fontSize: 11, color: '#64748b', fontWeight: 600, marginBottom: 4 }}>{label}</div>
+      <div style={{ fontSize: 13, color: accent || '#0f172a', fontWeight: 700, whiteSpace: 'pre-wrap' }}>{value}</div>
+    </div>
+  );
+}
+
+const lbl: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: '#4b5563', fontWeight: 600 };
+const numTd: React.CSSProperties = { ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' };

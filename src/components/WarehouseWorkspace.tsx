@@ -48,6 +48,7 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
   const [opnamePeriode, setOpnamePeriode] = useState(thisMonthWita());
   const [procRows, setProcRows] = useState<ProcurementItem[]>([]);
   const [procQ, setProcQ] = useState('');
+  const [procStatus, setProcStatus] = useState('');
   const [outletOptions, setOutletOptions] = useState<OutletLookupRow[]>([]);
 
   const pushToast = useCallback((tone: ToastTone, message: string) => {
@@ -122,14 +123,16 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
   const loadProc = useCallback(async (opts?: { silent?: boolean }) => {
     if (!opts?.silent) setBusy(true);
     try {
-      const res = await api(`/api/warehouse/${entity.toLowerCase()}/procurement?q=${encodeURIComponent(procQ)}`);
+      const qs = new URLSearchParams({ q: procQ });
+      if (procStatus) qs.set('status', procStatus);
+      const res = await api(`/api/warehouse/${entity.toLowerCase()}/procurement?${qs.toString()}`);
       const json = await res.json();
       if (res.status === 401) return router.replace('/login');
       if (!json.ok) throw new Error(json.error || 'Gagal memuat pengajuan order.');
       setProcRows(json.rows ?? []);
     } catch (e: any) { if (!opts?.silent) pushToast('error', e.message || 'Gagal memuat pengajuan order.'); }
     finally { if (!opts?.silent) setBusy(false); }
-  }, [api, entity, procQ, router, pushToast]);
+  }, [api, entity, procQ, procStatus, router, pushToast]);
 
   const loadOutletOptions = useCallback(async () => {
     try {
@@ -229,7 +232,7 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
         <OpnameTab entity={entity} color={color} busy={busy} rows={opnameRows} periode={opnamePeriode} onPeriodeChange={setOpnamePeriode} onSearch={() => void loadOpname()} postJson={postJson} pushToast={pushToast} setBusy={setBusy} onReload={async () => { await loadOpname({ silent: true }); await loadSummary({ silent: true }); }} user={user} stockOptions={stock} />
       )}
       {tab === 'procurement' && (
-        <ProcurementTab entity={entity} color={color} busy={busy} rows={procRows} query={procQ} onQueryChange={setProcQ} onSearch={() => void loadProc()} postJson={postJson} pushToast={pushToast} setBusy={setBusy} onReload={async () => { await loadProc({ silent: true }); }} stockOptions={stock} />
+        <ProcurementTab entity={entity} color={color} busy={busy} rows={procRows} query={procQ} statusFilter={procStatus} onQueryChange={setProcQ} onStatusChange={setProcStatus} onSearch={() => void loadProc()} postJson={postJson} pushToast={pushToast} setBusy={setBusy} onReload={async () => { await loadProc({ silent: true }); }} stockOptions={stock} user={user} />
       )}
     </AppShell>
   );

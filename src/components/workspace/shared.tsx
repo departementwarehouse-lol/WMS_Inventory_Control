@@ -37,6 +37,7 @@ export function StatusPill({ status }: { status: string }) {
     ON_PROGRESS: { bg: '#FBF1EC', fg: '#C96A3A', bd: 'transparent' },
     PARTIAL: { bg: '#FBF4E6', fg: '#B07A2E', bd: 'transparent' },
     OPEN: { bg: '#FBF1EC', fg: '#C96A3A', bd: 'transparent' },
+    PENDING_APPROVAL: { bg: '#FFF7ED', fg: '#C2410C', bd: 'transparent' },
     CANCELLED: { bg: '#FBECEC', fg: '#D96C6C', bd: 'transparent' },
     REJECTED: { bg: '#FBECEC', fg: '#D96C6C', bd: 'transparent' },
   };
