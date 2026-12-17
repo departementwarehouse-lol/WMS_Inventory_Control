@@ -17,10 +17,34 @@ type ProcForm = {
   hargaSatuan: string;
   estimasiTiba: string;
   catatan: string;
+  jenisDokumen: 'TANPA_KESEPAKATAN' | 'DENGAN_KESEPAKATAN';
+  pihakKeduaNama: string;
+  pihakKeduaJabatan: string;
+  dpNominal: string;
+  lamaPengerjaanHari: string;
+  dendaPerUnit: string;
+  catatanKesepakatan: string;
 };
 
 function makeEmptyForm(): ProcForm {
-  return { noPoSupplier: '', tanggalPengajuan: todayWitaIso(), perihal: '', supplier: '', kodeBarang: '', qtyOrder: '', hargaSatuan: '', estimasiTiba: '', catatan: '' };
+  return {
+    noPoSupplier: '',
+    tanggalPengajuan: todayWitaIso(),
+    perihal: '',
+    supplier: '',
+    kodeBarang: '',
+    qtyOrder: '',
+    hargaSatuan: '',
+    estimasiTiba: '',
+    catatan: '',
+    jenisDokumen: 'TANPA_KESEPAKATAN',
+    pihakKeduaNama: '',
+    pihakKeduaJabatan: '',
+    dpNominal: '',
+    lamaPengerjaanHari: '',
+    dendaPerUnit: '',
+    catatanKesepakatan: '',
+  };
 }
 
 function canManage(role: string) {
@@ -36,6 +60,9 @@ function fmtRupiah(n: number) {
 function fmtNum(n: number) {
   if (!Number.isFinite(n)) return '0';
   return n.toLocaleString('id-ID', { maximumFractionDigits: 3 });
+}
+function cleanPhone(v: string) {
+  return v.replace(/[^0-9]/g, '');
 }
 
 const STATUS_OPTIONS = [
@@ -77,6 +104,9 @@ export default function ProcurementTab({
   const [detail, setDetail] = useState<ProcurementItem | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [detailActionBusy, setDetailActionBusy] = useState<'approve' | 'reject' | 'cancel' | null>(null);
+  const [linkDriveInput, setLinkDriveInput] = useState('');
+  const [waPhone, setWaPhone] = useState('');
+  const [savingLink, setSavingLink] = useState(false);
   const apiBase = `/api/warehouse/${entity.toLowerCase()}/procurement`;
 
   const skuOptions = useMemo<SearchableOption[]>(() => {
@@ -94,6 +124,11 @@ export default function ProcurementTab({
     if (!Number.isFinite(qty) || !Number.isFinite(harga) || qty < 0 || harga < 0) return 0;
     return Math.round((qty * harga + Number.EPSILON) * 100) / 100;
   }, [form.qtyOrder, form.hargaSatuan]);
+  const dpPreview = useMemo(() => {
+    const dp = Number(form.dpNominal);
+    return Number.isFinite(dp) && dp >= 0 ? dp : 0;
+  }, [form.dpNominal]);
+  const sisaPreview = Math.max(0, Math.round((totalNilaiPreview - dpPreview + Number.EPSILON) * 100) / 100);
 
   const kpis = useMemo(() => {
     const activeStatuses = new Set(['PENDING_APPROVAL', 'APPROVED', 'ON_PROGRESS', 'PARTIAL']);
@@ -105,8 +140,19 @@ export default function ProcurementTab({
     return { active, pending, done, totalQty, totalNilai };
   }, [rows]);
 
+  function openDetail(r: ProcurementItem) {
+    setDetail(r);
+    setRejectReason('');
+    setLinkDriveInput(r.linkDrivePdf || '');
+    setWaPhone('');
+  }
+
   async function submitProc(e: React.FormEvent) {
     e.preventDefault();
+    if (form.jenisDokumen === 'DENGAN_KESEPAKATAN' && !form.pihakKeduaNama.trim()) {
+      pushToast('error', 'Nama pihak kedua wajib diisi untuk dokumen Dengan Kesepakatan.');
+      return;
+    }
     setBusy(true);
     try {
       await postJson(apiBase, 'POST', {
@@ -119,6 +165,13 @@ export default function ProcurementTab({
         hargaSatuan: form.hargaSatuan === '' ? 0 : Number(form.hargaSatuan),
         estimasiTiba: form.estimasiTiba,
         catatan: form.catatan,
+        jenisDokumen: form.jenisDokumen,
+        pihakKeduaNama: form.pihakKeduaNama,
+        pihakKeduaJabatan: form.pihakKeduaJabatan,
+        dpNominal: form.dpNominal === '' ? 0 : Number(form.dpNominal),
+        lamaPengerjaanHari: form.lamaPengerjaanHari === '' ? null : Number(form.lamaPengerjaanHari),
+        dendaPerUnit: form.dendaPerUnit === '' ? 0 : Number(form.dendaPerUnit),
+        catatanKesepakatan: form.catatanKesepakatan,
       });
       pushToast('success', 'Pengajuan order berhasil dibuat (menunggu approval).');
       setForm(makeEmptyForm());
@@ -146,7 +199,7 @@ export default function ProcurementTab({
       const label = action === 'approve' ? 'disetujui' : action === 'reject' ? 'ditolak' : 'dibatalkan';
       pushToast('success', `PO ${detail.noPoSupplier} berhasil ${label}.`);
       const updated = res?.row as ProcurementItem | undefined;
-      if (updated) setDetail(updated);
+      if (updated) { setDetail(updated); setLinkDriveInput(updated.linkDrivePdf || ''); }
       if (action !== 'reject') setRejectReason('');
       await onReload();
     } catch (err: any) {
@@ -155,6 +208,49 @@ export default function ProcurementTab({
       setBusy(false);
       setDetailActionBusy(null);
     }
+  }
+
+  async function saveDriveLink() {
+    if (!detail) return;
+    setSavingLink(true);
+    try {
+      const res = await postJson(apiBase, 'PATCH', { id: detail.id, action: 'update', linkDrivePdf: linkDriveInput.trim() });
+      const updated = res?.row as ProcurementItem | undefined;
+      if (updated) { setDetail(updated); setLinkDriveInput(updated.linkDrivePdf || ''); }
+      pushToast('success', 'Link PDF Google Drive berhasil disimpan.');
+      await onReload();
+    } catch (err: any) {
+      pushToast('error', err.message || 'Gagal menyimpan link.');
+    } finally {
+      setSavingLink(false);
+    }
+  }
+
+  function openWhatsApp() {
+    if (!detail) return;
+    const companyName = entity === 'EPIC' ? 'CV. EPIC' : 'PT. GUDANG EDUKASI ANAK';
+    const docType = detail.jenisDokumen === 'DENGAN_KESEPAKATAN' ? 'Surat Kesepakatan' : 'Pengajuan Order';
+    const lines = [
+      `Halo ${detail.supplier || detail.pihakKeduaNama || 'Bapak/Ibu'},`,
+      '',
+      `Berikut kami sampaikan ${docType} dari ${companyName}:`,
+      `- No: ${detail.noPoSupplier}`,
+      `- Perihal: ${detail.perihal || '-'}`,
+      `- Tanggal: ${detail.tanggalPengajuan}`,
+      `- Barang: ${detail.namaBarang || detail.kodeBarang}`,
+      `- Qty: ${fmtNum(detail.qtyOrder)}`,
+      `- Status: ${detail.status}`,
+    ];
+    if (detail.linkDrivePdf) {
+      lines.push(`- Link PDF: ${detail.linkDrivePdf}`);
+    } else {
+      lines.push('- Link PDF: (menyusul / silakan lampirkan PDF)');
+    }
+    lines.push('', 'Mohon konfirmasi penerimaan dokumen ini. Terima kasih.');
+    const text = encodeURIComponent(lines.join('\n'));
+    const phone = cleanPhone(waPhone);
+    const url = phone ? `https://wa.me/${phone}?text=${text}` : `https://wa.me/?text=${text}`;
+    window.open(url, '_blank', 'noopener,noreferrer');
   }
 
   const paged = paginate(rows, page, 10);
@@ -217,7 +313,7 @@ export default function ProcurementTab({
                   <td style={td}>{r.supplier || '-'}</td>
                   <td style={td}><StatusPill status={r.status} /></td>
                   <td style={td}>
-                    <button type="button" className="wms-btn" style={{ minHeight: 32, padding: '6px 10px' }} onClick={() => { setDetail(r); setRejectReason(''); }}>
+                    <button type="button" className="wms-btn" style={{ minHeight: 32, padding: '6px 10px' }} onClick={() => openDetail(r)}>
                       Detail / Proses
                     </button>
                   </td>
@@ -238,8 +334,20 @@ export default function ProcurementTab({
         cancelLabel="Batal"
         onConfirm={() => { const formEl = document.getElementById('proc-form') as HTMLFormElement | null; formEl?.requestSubmit(); }}
         busy={busy}
-        maxWidth={760}
+        maxWidth={820}
       >
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+          <button type="button" onClick={() => setForm((p) => ({ ...p, jenisDokumen: 'TANPA_KESEPAKATAN' }))} style={{ padding: '9px 12px', borderRadius: 10, border: `1px solid ${form.jenisDokumen === 'TANPA_KESEPAKATAN' ? color : '#d1d5db'}`, background: form.jenisDokumen === 'TANPA_KESEPAKATAN' ? '#fff7ed' : '#fff', color: form.jenisDokumen === 'TANPA_KESEPAKATAN' ? color : '#475569', fontWeight: 700, cursor: 'pointer' }}>
+            Tanpa Kesepakatan
+          </button>
+          <button type="button" onClick={() => setForm((p) => ({ ...p, jenisDokumen: 'DENGAN_KESEPAKATAN' }))} style={{ padding: '9px 12px', borderRadius: 10, border: `1px solid ${form.jenisDokumen === 'DENGAN_KESEPAKATAN' ? color : '#d1d5db'}`, background: form.jenisDokumen === 'DENGAN_KESEPAKATAN' ? '#fff7ed' : '#fff', color: form.jenisDokumen === 'DENGAN_KESEPAKATAN' ? color : '#475569', fontWeight: 700, cursor: 'pointer' }}>
+            Dengan Kesepakatan
+          </button>
+          <span style={{ fontSize: 12, color: '#64748b', alignSelf: 'center' }}>
+            {form.jenisDokumen === 'DENGAN_KESEPAKATAN' ? 'Surat kesepakatan kerja sama produksi/pengadaan.' : 'Pengajuan Order / PO standar.'}
+          </span>
+        </div>
+
         <form id="proc-form" onSubmit={submitProc} style={formGrid}>
           <Field label="No PO Supplier"><input style={inputStyle} value={form.noPoSupplier} onChange={(e) => setForm({ ...form, noPoSupplier: e.target.value })} required /></Field>
           <Field label="Tanggal Pengajuan"><input style={inputStyle} type="date" value={form.tanggalPengajuan} onChange={(e) => setForm({ ...form, tanggalPengajuan: e.target.value })} /></Field>
@@ -253,10 +361,35 @@ export default function ProcurementTab({
             <Field label="Catatan"><input style={inputStyle} value={form.catatan} onChange={(e) => setForm({ ...form, catatan: e.target.value })} placeholder="Catatan tambahan (opsional)" /></Field>
           </div>
         </form>
-        <div style={{ marginTop: 12, padding: '10px 12px', border: '1px solid #eef2f7', borderRadius: 10, background: '#fcfcfd', display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-          <span style={{ fontSize: 12, color: '#64748b', fontWeight: 600 }}>Total Nilai (Rp)</span>
-          <span style={{ fontSize: 15, color: '#0f172a', fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{fmtRupiah(totalNilaiPreview)}</span>
+
+        <div style={{ marginTop: 12, padding: '10px 12px', border: '1px solid #eef2f7', borderRadius: 10, background: '#fcfcfd', display: 'grid', gap: 6 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+            <span style={{ fontSize: 12, color: '#64748b', fontWeight: 600 }}>Total Nilai (Rp)</span>
+            <span style={{ fontSize: 15, color: '#0f172a', fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{fmtRupiah(totalNilaiPreview)}</span>
+          </div>
+          {form.jenisDokumen === 'DENGAN_KESEPAKATAN' && (
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+              <span style={{ fontSize: 12, color: '#64748b', fontWeight: 600 }}>Estimasi Sisa Pembayaran (Total - DP)</span>
+              <span style={{ fontSize: 13, color: '#334155', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmtRupiah(sisaPreview)}</span>
+            </div>
+          )}
         </div>
+
+        {form.jenisDokumen === 'DENGAN_KESEPAKATAN' && (
+          <div style={{ marginTop: 14, paddingTop: 14, borderTop: '1px solid #eef2f7' }}>
+            <div style={{ fontSize: 13, fontWeight: 800, color: '#0f172a', marginBottom: 10 }}>Detail Kesepakatan (Pihak Kedua)</div>
+            <div style={formGrid}>
+              <Field label="Nama Pihak Kedua (Vendor/Produsen)"><input style={inputStyle} value={form.pihakKeduaNama} onChange={(e) => setForm({ ...form, pihakKeduaNama: e.target.value })} placeholder="Nama perwakilan vendor" /></Field>
+              <Field label="Jabatan Pihak Kedua"><input style={inputStyle} value={form.pihakKeduaJabatan} onChange={(e) => setForm({ ...form, pihakKeduaJabatan: e.target.value })} placeholder="Contoh: Owner / Manager" /></Field>
+              <Field label="DP / Uang Muka (Rp)"><input style={inputStyle} type="number" step="any" min={0} value={form.dpNominal} onChange={(e) => setForm({ ...form, dpNominal: e.target.value })} placeholder="0" /></Field>
+              <Field label="Jangka Waktu Pengerjaan (Hari)"><input style={inputStyle} type="number" step="1" min={0} value={form.lamaPengerjaanHari} onChange={(e) => setForm({ ...form, lamaPengerjaanHari: e.target.value })} placeholder="Contoh: 21" /></Field>
+              <Field label="Potongan Denda Keterlambatan / Unit (Rp)"><input style={inputStyle} type="number" step="any" min={0} value={form.dendaPerUnit} onChange={(e) => setForm({ ...form, dendaPerUnit: e.target.value })} placeholder="Contoh: 5000" /></Field>
+              <div style={{ gridColumn: '1 / -1' }}>
+                <Field label="Klausul / Catatan Kesepakatan Tambahan"><textarea style={{ ...inputStyle, minHeight: 80, height: 'auto', resize: 'vertical' }} value={form.catatanKesepakatan} onChange={(e) => setForm({ ...form, catatanKesepakatan: e.target.value })} placeholder="Opsional" /></Field>
+              </div>
+            </div>
+          </div>
+        )}
       </DialogModal>
 
       <DialogModal
@@ -264,8 +397,8 @@ export default function ProcurementTab({
         title="Detail Pengajuan Order"
         description={detail ? `${detail.noPoSupplier} — ${detail.perihal || 'Tanpa perihal'}` : undefined}
         cancelLabel="Tutup"
-        onClose={() => { if (!busy && !detailActionBusy) { setDetail(null); setRejectReason(''); } }}
-        maxWidth={820}
+        onClose={() => { if (!busy && !detailActionBusy && !savingLink) { setDetail(null); setRejectReason(''); } }}
+        maxWidth={860}
       >
         {detail && (
           <div style={{ display: 'grid', gap: 14 }}>
@@ -275,7 +408,9 @@ export default function ProcurementTab({
               <Info label="Supplier/Vendor" value={detail.supplier || '-'} />
               <Info label="Status" value={<StatusPill status={detail.status} />} />
               <Info label="Perihal" value={detail.perihal || '-'} />
+              <Info label="Jenis Dokumen" value={detail.jenisDokumen === 'DENGAN_KESEPAKATAN' ? 'Dengan Kesepakatan' : 'Tanpa Kesepakatan'} />
               <Info label="Estimasi Tiba" value={detail.estimasiTiba || '-'} />
+              <Info label="Approved By" value={detail.approvedBy || '-'} />
             </div>
 
             <div style={{ overflowX: 'auto', border: '1px solid #eef2f7', borderRadius: 12, background: '#fff' }}>
@@ -305,9 +440,50 @@ export default function ProcurementTab({
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
               <Info label="Catatan" value={detail.catatan || '-'} />
-              <Info label="Approved By" value={detail.approvedBy || '-'} />
               <Info label="Approved At" value={detail.approvedAt ? new Date(detail.approvedAt).toLocaleString('id-ID') : '-'} />
               <Info label="Alasan Tolak" value={detail.alasanTolak || '-'} accent={detail.alasanTolak ? '#b91c1c' : undefined} />
+              {detail.jenisDokumen === 'DENGAN_KESEPAKATAN' && <Info label="Pihak Kedua" value={`${detail.pihakKeduaNama || '-'}${detail.pihakKeduaJabatan ? ` (${detail.pihakKeduaJabatan})` : ''}`} />}
+              {detail.jenisDokumen === 'DENGAN_KESEPAKATAN' && <Info label="DP / Sisa" value={`${fmtRupiah(detail.dpNominal)} / ${fmtRupiah(Math.max(0, detail.totalNilai - detail.dpNominal))}`} />}
+              {detail.jenisDokumen === 'DENGAN_KESEPAKATAN' && <Info label="Jangka Waktu / Denda" value={`${detail.lamaPengerjaanHari ?? '-'} hari · ${fmtRupiah(detail.dendaPerUnit)} / unit`} />}
+            </div>
+
+            <div style={{ borderTop: '1px solid #eef2f7', paddingTop: 12, display: 'grid', gap: 10 }}>
+              <div style={{ fontSize: 12, color: '#64748b', fontWeight: 700 }}>Cetak PDF Resmi (Opsi A - Browser Print)</div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button type="button" className="wms-btn" style={{ minHeight: 36, padding: '8px 12px' }} onClick={() => window.open(`/procurement/print/${entity.toLowerCase()}/${detail.id}?mode=lengkap`, '_blank', 'noopener,noreferrer')}>
+                  PDF Lengkap
+                </button>
+                <button type="button" className="wms-btn" style={{ minHeight: 36, padding: '8px 12px' }} onClick={() => window.open(`/procurement/print/${entity.toLowerCase()}/${detail.id}?mode=tanpa-harga`, '_blank', 'noopener,noreferrer')}>
+                  PDF Tanpa Harga
+                </button>
+              </div>
+            </div>
+
+            <div style={{ borderTop: '1px solid #eef2f7', paddingTop: 12, display: 'grid', gap: 10 }}>
+              <div style={{ fontSize: 12, color: '#64748b', fontWeight: 700 }}>Link PDF Google Drive (Manual)</div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+                <label style={{ ...lbl, flex: 1, minWidth: 240 }}>
+                  <span>Tempel link Google Drive (setelah upload manual)</span>
+                  <input style={inputStyle} value={linkDriveInput} onChange={(e) => setLinkDriveInput(e.target.value)} placeholder="https://drive.google.com/..." />
+                </label>
+                <button type="button" className="wms-btn" style={{ minHeight: 38, padding: '8px 12px' }} disabled={savingLink || busy} onClick={() => void saveDriveLink()}>
+                  {savingLink ? 'Menyimpan...' : 'Simpan Link'}
+                </button>
+              </div>
+            </div>
+
+            <div style={{ borderTop: '1px solid #eef2f7', paddingTop: 12, display: 'grid', gap: 10 }}>
+              <div style={{ fontSize: 12, color: '#64748b', fontWeight: 700 }}>Kirim via WhatsApp</div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+                <label style={{ ...lbl, width: 260 }}>
+                  <span>No. WA Supplier (opsional)</span>
+                  <input style={inputStyle} value={waPhone} onChange={(e) => setWaPhone(e.target.value)} placeholder="Contoh: 628123456789" />
+                </label>
+                <button type="button" className="wms-btn" style={{ minHeight: 38, padding: '8px 12px', borderColor: '#16a34a', color: '#166534', background: '#f0fdf4' }} onClick={openWhatsApp}>
+                  Kirim WhatsApp
+                </button>
+              </div>
+              <div style={{ fontSize: 11, color: '#94a3b8' }}>Pesan WA akan berisi ringkasan dokumen dan link PDF Google Drive (jika sudah diisi).</div>
             </div>
 
             {manager && (

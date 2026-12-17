@@ -40,6 +40,18 @@ function isViewer(role: unknown): boolean {
   return roleUpper(role) === 'VIEWER';
 }
 
+function toIntOrNull(v: unknown): number | null {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(v);
+  if (!Number.isFinite(n)) return null;
+  return Math.trunc(n);
+}
+
+function normalizeJenisDokumen(value: unknown): 'TANPA_KESEPAKATAN' | 'DENGAN_KESEPAKATAN' {
+  const s = String(value ?? '').trim().toUpperCase();
+  return s === 'DENGAN_KESEPAKATAN' ? 'DENGAN_KESEPAKATAN' : 'TANPA_KESEPAKATAN';
+}
+
 function mapRow(r: any) {
   return {
     id: r.id,
@@ -58,6 +70,14 @@ function mapRow(r: any) {
     approvedBy: r.approvedBy ?? null,
     approvedAt: r.approvedAt ? new Date(r.approvedAt).toISOString() : null,
     alasanTolak: r.alasanTolak ?? null,
+    jenisDokumen: r.jenisDokumen ?? 'TANPA_KESEPAKATAN',
+    pihakKeduaNama: r.pihakKeduaNama ?? null,
+    pihakKeduaJabatan: r.pihakKeduaJabatan ?? null,
+    dpNominal: toNum(r.dpNominal),
+    lamaPengerjaanHari: r.lamaPengerjaanHari === null || r.lamaPengerjaanHari === undefined ? null : Number(r.lamaPengerjaanHari),
+    dendaPerUnit: toNum(r.dendaPerUnit),
+    catatanKesepakatan: r.catatanKesepakatan ?? null,
+    linkDrivePdf: r.linkDrivePdf ?? null,
     catatan: r.catatan ?? null,
   };
 }
@@ -79,6 +99,14 @@ const selectFields = {
   approvedBy: pengajuanOrder.approvedBy,
   approvedAt: pengajuanOrder.approvedAt,
   alasanTolak: pengajuanOrder.alasanTolak,
+  jenisDokumen: pengajuanOrder.jenisDokumen,
+  pihakKeduaNama: pengajuanOrder.pihakKeduaNama,
+  pihakKeduaJabatan: pengajuanOrder.pihakKeduaJabatan,
+  dpNominal: pengajuanOrder.dpNominal,
+  lamaPengerjaanHari: pengajuanOrder.lamaPengerjaanHari,
+  dendaPerUnit: pengajuanOrder.dendaPerUnit,
+  catatanKesepakatan: pengajuanOrder.catatanKesepakatan,
+  linkDrivePdf: pengajuanOrder.linkDrivePdf,
   catatan: pengajuanOrder.catatan,
 };
 
@@ -163,14 +191,35 @@ export async function POST(
     const tanggalPengajuan = normalizeDateToWitaIso(body.tanggalPengajuan) || getTodayWitaIso();
     const estimasiTiba = normalizeDateToWitaIso(body.estimasiTiba);
     const catatan = String(body.catatan ?? '').trim() || null;
+    const jenisDokumen = normalizeJenisDokumen(body.jenisDokumen);
+    const pihakKeduaNama = String(body.pihakKeduaNama ?? '').trim() || null;
+    const pihakKeduaJabatan = String(body.pihakKeduaJabatan ?? '').trim() || null;
+    const dpNominalRaw = body.dpNominal === undefined || body.dpNominal === null || body.dpNominal === '' ? 0 : normalizeNumber(body.dpNominal, NaN);
+    const lamaPengerjaanHari = body.lamaPengerjaanHari === undefined || body.lamaPengerjaanHari === null || body.lamaPengerjaanHari === ''
+      ? null
+      : toIntOrNull(body.lamaPengerjaanHari);
+    const dendaPerUnitRaw = body.dendaPerUnit === undefined || body.dendaPerUnit === null || body.dendaPerUnit === '' ? 0 : normalizeNumber(body.dendaPerUnit, NaN);
+    const catatanKesepakatan = String(body.catatanKesepakatan ?? '').trim() || null;
+    const linkDrivePdf = String(body.linkDrivePdf ?? '').trim() || null;
 
     if (!noPoSupplier) return jsonError('noPoSupplier wajib diisi.');
     if (!kodeBarang) return jsonError('kodeBarang wajib diisi.');
     if (!Number.isFinite(qtyOrder) || qtyOrder <= 0) return jsonError('qtyOrder harus lebih dari 0.');
     if (!Number.isFinite(hargaSatuanRaw) || hargaSatuanRaw < 0) return jsonError('hargaSatuan tidak valid (harus >= 0).');
+    if (!Number.isFinite(dpNominalRaw) || dpNominalRaw < 0) return jsonError('dpNominal tidak valid (harus >= 0).');
+    if (!Number.isFinite(dendaPerUnitRaw) || dendaPerUnitRaw < 0) return jsonError('dendaPerUnit tidak valid (harus >= 0).');
+    if (body.lamaPengerjaanHari !== undefined && body.lamaPengerjaanHari !== null && body.lamaPengerjaanHari !== '' && lamaPengerjaanHari === null) {
+      return jsonError('lamaPengerjaanHari tidak valid.');
+    }
+    if (lamaPengerjaanHari !== null && lamaPengerjaanHari < 0) return jsonError('lamaPengerjaanHari tidak valid (harus >= 0).');
+    if (jenisDokumen === 'DENGAN_KESEPAKATAN' && !pihakKeduaNama) {
+      return jsonError('Nama pihak kedua wajib diisi untuk dokumen dengan kesepakatan.');
+    }
 
     const hargaSatuan = Math.round((hargaSatuanRaw + Number.EPSILON) * 100) / 100;
     const totalNilai = Math.round((qtyOrder * hargaSatuan + Number.EPSILON) * 100) / 100;
+    const dpNominal = Math.round((dpNominalRaw + Number.EPSILON) * 100) / 100;
+    const dendaPerUnit = Math.round((dendaPerUnitRaw + Number.EPSILON) * 100) / 100;
 
     const skuRows = await db
       .select({ kodeBarang: masterBarang.kodeBarang, namaBarang: masterBarang.namaBarang })
@@ -197,6 +246,14 @@ export async function POST(
         hargaSatuan: String(hargaSatuan),
         totalNilai: String(totalNilai),
         status: 'PENDING_APPROVAL',
+        jenisDokumen,
+        pihakKeduaNama,
+        pihakKeduaJabatan,
+        dpNominal: String(dpNominal),
+        lamaPengerjaanHari,
+        dendaPerUnit: String(dendaPerUnit),
+        catatanKesepakatan,
+        linkDrivePdf,
         catatan,
       })
       .returning(selectFields);
@@ -294,6 +351,34 @@ export async function PATCH(
     const nextHargaSatuan = Math.round((nextHargaSatuanRaw + Number.EPSILON) * 100) / 100;
     const nextTotalNilai = Math.round((qtyOrder * nextHargaSatuan + Number.EPSILON) * 100) / 100;
 
+    const nextDpRaw = body.dpNominal !== undefined
+      ? (body.dpNominal === '' || body.dpNominal === null ? 0 : normalizeNumber(body.dpNominal, NaN))
+      : toNum(existing.dpNominal);
+    if (!Number.isFinite(nextDpRaw) || nextDpRaw < 0) return jsonError('dpNominal tidak valid (harus >= 0).');
+    const nextDpNominal = Math.round((nextDpRaw + Number.EPSILON) * 100) / 100;
+
+    const nextDendaRaw = body.dendaPerUnit !== undefined
+      ? (body.dendaPerUnit === '' || body.dendaPerUnit === null ? 0 : normalizeNumber(body.dendaPerUnit, NaN))
+      : toNum(existing.dendaPerUnit);
+    if (!Number.isFinite(nextDendaRaw) || nextDendaRaw < 0) return jsonError('dendaPerUnit tidak valid (harus >= 0).');
+    const nextDendaPerUnit = Math.round((nextDendaRaw + Number.EPSILON) * 100) / 100;
+
+    let nextLamaPengerjaanHari = existing.lamaPengerjaanHari === null || existing.lamaPengerjaanHari === undefined ? null : Number(existing.lamaPengerjaanHari);
+    if (body.lamaPengerjaanHari !== undefined) {
+      if (body.lamaPengerjaanHari === '' || body.lamaPengerjaanHari === null) nextLamaPengerjaanHari = null;
+      else {
+        const n = toIntOrNull(body.lamaPengerjaanHari);
+        if (n === null || n < 0) return jsonError('lamaPengerjaanHari tidak valid (harus >= 0).');
+        nextLamaPengerjaanHari = n;
+      }
+    }
+
+    const nextJenisDokumen = body.jenisDokumen !== undefined ? normalizeJenisDokumen(body.jenisDokumen) : normalizeJenisDokumen(existing.jenisDokumen);
+    const nextPihakKeduaNama = body.pihakKeduaNama !== undefined ? (String(body.pihakKeduaNama ?? '').trim() || null) : (existing.pihakKeduaNama ?? null);
+    if (nextJenisDokumen === 'DENGAN_KESEPAKATAN' && !nextPihakKeduaNama) {
+      return jsonError('Nama pihak kedua wajib diisi untuk dokumen dengan kesepakatan.');
+    }
+
     let nextStatus = normalizeStatus(body.status);
     if (!nextStatus) {
       // preserve current status when it's an approval-state unless caller explicitly updates status;
@@ -323,6 +408,14 @@ export async function PATCH(
         catatan: body.catatan !== undefined ? (String(body.catatan ?? '').trim() || null) : existing.catatan,
         estimasiTiba: body.estimasiTiba !== undefined ? normalizeDateToWitaIso(body.estimasiTiba) : existing.estimasiTiba,
         perihal: body.perihal !== undefined ? (String(body.perihal ?? '').trim() || null) : existing.perihal,
+        jenisDokumen: nextJenisDokumen,
+        pihakKeduaNama: nextPihakKeduaNama,
+        pihakKeduaJabatan: body.pihakKeduaJabatan !== undefined ? (String(body.pihakKeduaJabatan ?? '').trim() || null) : (existing.pihakKeduaJabatan ?? null),
+        dpNominal: String(nextDpNominal),
+        lamaPengerjaanHari: nextLamaPengerjaanHari,
+        dendaPerUnit: String(nextDendaPerUnit),
+        catatanKesepakatan: body.catatanKesepakatan !== undefined ? (String(body.catatanKesepakatan ?? '').trim() || null) : (existing.catatanKesepakatan ?? null),
+        linkDrivePdf: body.linkDrivePdf !== undefined ? (String(body.linkDrivePdf ?? '').trim() || null) : (existing.linkDrivePdf ?? null),
       })
       .where(eq(pengajuanOrder.id, id))
       .returning(selectFields);

@@ -99,6 +99,14 @@ export type ProcurementItem = {
   approvedBy: string | null;
   approvedAt: string | null;
   alasanTolak: string | null;
+  jenisDokumen: 'TANPA_KESEPAKATAN' | 'DENGAN_KESEPAKATAN' | string;
+  pihakKeduaNama: string | null;
+  pihakKeduaJabatan: string | null;
+  dpNominal: number;
+  lamaPengerjaanHari: number | null;
+  dendaPerUnit: number;
+  catatanKesepakatan: string | null;
+  linkDrivePdf: string | null;
   catatan: string | null;
 };
 
