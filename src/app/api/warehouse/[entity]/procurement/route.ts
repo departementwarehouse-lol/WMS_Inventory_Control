@@ -1,88 +1,27 @@
-import { and, desc, eq, ilike, or } from 'drizzle-orm';
+﻿import { and, desc, eq, gte, ilike, inArray, lte, or, sql } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 
-import { masterBarang, pengajuanOrder } from '@/db/schema/warehouse';
+import { masterBarang, pengajuanOrder, pengajuanOrderItems } from '@/db/schema/warehouse';
 import { normalizeDateToWitaIso, normalizeNumber } from '@/lib/normalize';
 import { getTodayWitaIso } from '@/lib/warehouse';
 import { canManageUsers } from '@/lib/user-admin';
 import { jsonError, requireWarehouseContext } from '@/lib/warehouse-api';
+import { formatDocumentNumber } from '@/lib/company-profile';
+import type { WarehouseEntity } from '@/lib/entity';
 
-function toNum(v: unknown): number {
-  const n = typeof v === 'number' ? v : Number(v);
-  return Number.isFinite(n) ? n : 0;
-}
+function toNum(v: unknown): number { const n = typeof v === 'number' ? v : Number(v); return Number.isFinite(n) ? n : 0; }
+function toIntOrNull(v: unknown): number | null { if (v === null || v === undefined || v === '') return null; const n = Number(v); return Number.isFinite(n) ? Math.trunc(n) : null; }
+function round2(n: number) { return Math.round((n + Number.EPSILON) * 100) / 100; }
 
-const ALLOWED_STATUS = [
-  'PENDING_APPROVAL',
-  'APPROVED',
-  'REJECTED',
-  'ON_PROGRESS',
-  'PARTIAL',
-  'COMPLETED',
-  'CANCELLED',
-] as const;
+const ALLOWED_STATUS = ['PENDING_APPROVAL','APPROVED','REJECTED','ON_PROGRESS','PARTIAL','COMPLETED','CANCELLED'] as const;
 type ProcurementStatus = (typeof ALLOWED_STATUS)[number];
+function normalizeStatus(value: unknown): ProcurementStatus | null { const s = String(value ?? '').trim().toUpperCase(); return (ALLOWED_STATUS as readonly string[]).includes(s) ? (s as ProcurementStatus) : null; }
+function roleUpper(role: unknown): string { return String(role ?? '').trim().toUpperCase(); }
+function canCreateProcurement(role: unknown): boolean { return ['STAFF','FINANCE','SPV','SUPERVISOR','HOD'].includes(roleUpper(role)); }
+function isViewer(role: unknown): boolean { return roleUpper(role) === 'VIEWER'; }
+function normalizeJenisDokumen(value: unknown): 'TANPA_KESEPAKATAN' | 'DENGAN_KESEPAKATAN' { const s = String(value ?? '').trim().toUpperCase(); return s === 'DENGAN_KESEPAKATAN' ? 'DENGAN_KESEPAKATAN' : 'TANPA_KESEPAKATAN'; }
 
-function normalizeStatus(value: unknown): ProcurementStatus | null {
-  const s = String(value ?? '').trim().toUpperCase();
-  return (ALLOWED_STATUS as readonly string[]).includes(s) ? (s as ProcurementStatus) : null;
-}
-
-function roleUpper(role: unknown): string {
-  return String(role ?? '').trim().toUpperCase();
-}
-
-function canCreateProcurement(role: unknown): boolean {
-  return ['STAFF', 'FINANCE', 'SPV', 'SUPERVISOR', 'HOD'].includes(roleUpper(role));
-}
-
-function isViewer(role: unknown): boolean {
-  return roleUpper(role) === 'VIEWER';
-}
-
-function toIntOrNull(v: unknown): number | null {
-  if (v === null || v === undefined || v === '') return null;
-  const n = Number(v);
-  if (!Number.isFinite(n)) return null;
-  return Math.trunc(n);
-}
-
-function normalizeJenisDokumen(value: unknown): 'TANPA_KESEPAKATAN' | 'DENGAN_KESEPAKATAN' {
-  const s = String(value ?? '').trim().toUpperCase();
-  return s === 'DENGAN_KESEPAKATAN' ? 'DENGAN_KESEPAKATAN' : 'TANPA_KESEPAKATAN';
-}
-
-function mapRow(r: any) {
-  return {
-    id: r.id,
-    noPoSupplier: r.noPoSupplier,
-    tanggalPengajuan: r.tanggalPengajuan,
-    supplier: r.supplier ?? null,
-    kodeBarang: r.kodeBarang,
-    namaBarang: r.namaBarang ?? null,
-    qtyOrder: toNum(r.qtyOrder),
-    qtyTerealisasi: toNum(r.qtyTerealisasi),
-    estimasiTiba: r.estimasiTiba ?? null,
-    perihal: r.perihal ?? null,
-    hargaSatuan: toNum(r.hargaSatuan),
-    totalNilai: toNum(r.totalNilai),
-    status: r.status,
-    approvedBy: r.approvedBy ?? null,
-    approvedAt: r.approvedAt ? new Date(r.approvedAt).toISOString() : null,
-    alasanTolak: r.alasanTolak ?? null,
-    jenisDokumen: r.jenisDokumen ?? 'TANPA_KESEPAKATAN',
-    pihakKeduaNama: r.pihakKeduaNama ?? null,
-    pihakKeduaJabatan: r.pihakKeduaJabatan ?? null,
-    dpNominal: toNum(r.dpNominal),
-    lamaPengerjaanHari: r.lamaPengerjaanHari === null || r.lamaPengerjaanHari === undefined ? null : Number(r.lamaPengerjaanHari),
-    dendaPerUnit: toNum(r.dendaPerUnit),
-    catatanKesepakatan: r.catatanKesepakatan ?? null,
-    linkDrivePdf: r.linkDrivePdf ?? null,
-    catatan: r.catatan ?? null,
-  };
-}
-
-const selectFields = {
+const headerFields = {
   id: pengajuanOrder.id,
   noPoSupplier: pengajuanOrder.noPoSupplier,
   tanggalPengajuan: pengajuanOrder.tanggalPengajuan,
@@ -110,324 +49,207 @@ const selectFields = {
   catatan: pengajuanOrder.catatan,
 };
 
-export async function GET(
-  request: Request,
-  { params }: { params: Promise<{ entity: string }> }
-) {
-  try {
-    const { entity: entityParam } = await params;
-    const ctx = await requireWarehouseContext(entityParam);
-    if (!ctx.ok) return ctx.response;
-    const { db, entity } = ctx;
-
-    const url = new URL(request.url);
-    const q = (url.searchParams.get('q') || '').trim();
-    const statusFilter = normalizeStatus(url.searchParams.get('status'));
-    const limit = Math.min(300, Math.max(1, Number(url.searchParams.get('limit') || 200)));
-
-    const conditions = [] as any[];
-    if (statusFilter) conditions.push(eq(pengajuanOrder.status, statusFilter));
-    if (q) {
-      const like = `%${q}%`;
-      conditions.push(
-        or(
-          ilike(pengajuanOrder.noPoSupplier, like),
-          ilike(pengajuanOrder.supplier, like),
-          ilike(pengajuanOrder.kodeBarang, like),
-          ilike(pengajuanOrder.namaBarang, like),
-          ilike(pengajuanOrder.perihal, like)
-        )
-      );
-    }
-
-    const whereClause = conditions.length === 0 ? undefined : and(...conditions);
-
-    const rows = await db
-      .select(selectFields)
-      .from(pengajuanOrder)
-      .where(whereClause)
-      .orderBy(desc(pengajuanOrder.tanggalPengajuan), desc(pengajuanOrder.id))
-      .limit(limit);
-
-    return NextResponse.json({
-      ok: true,
-      entity,
-      filters: { q, status: statusFilter },
-      rows: rows.map(mapRow),
-    });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'Unknown error';
-    console.error('[procurement] GET failed:', error);
-    return NextResponse.json(
-      { ok: false, error: 'Gagal memuat data pengajuan order.', detail: process.env.NODE_ENV === 'production' ? undefined : message },
-      { status: 500 }
-    );
-  }
+function mapItem(r: any) {
+  return { id: r.id, pengajuanId: r.pengajuanId, kodeBarang: r.kodeBarang, namaBarang: r.namaBarang ?? null, qtyOrder: toNum(r.qtyOrder), qtyTerealisasi: toNum(r.qtyTerealisasi), hargaSatuan: toNum(r.hargaSatuan), totalNilai: toNum(r.totalNilai) };
+}
+function mapHeader(r: any, items: any[]) {
+  const mappedItems = items.length > 0 ? items.map(mapItem) : [{ id: 0, pengajuanId: r.id, kodeBarang: r.kodeBarang, namaBarang: r.namaBarang ?? null, qtyOrder: toNum(r.qtyOrder), qtyTerealisasi: toNum(r.qtyTerealisasi), hargaSatuan: toNum(r.hargaSatuan), totalNilai: toNum(r.totalNilai) }];
+  const totalQty = mappedItems.reduce((a, it) => a + toNum(it.qtyOrder), 0);
+  const totalNilai = mappedItems.reduce((a, it) => a + toNum(it.totalNilai), 0);
+  const totalReal = mappedItems.reduce((a, it) => a + toNum(it.qtyTerealisasi), 0);
+  return {
+    id: r.id, noPoSupplier: r.noPoSupplier, tanggalPengajuan: r.tanggalPengajuan, supplier: r.supplier ?? null,
+    kodeBarang: r.kodeBarang, namaBarang: r.namaBarang ?? null,
+    qtyOrder: toNum(r.qtyOrder) || totalQty, qtyTerealisasi: toNum(r.qtyTerealisasi) || totalReal,
+    estimasiTiba: r.estimasiTiba ?? null, perihal: r.perihal ?? null,
+    hargaSatuan: toNum(r.hargaSatuan), totalNilai: toNum(r.totalNilai) || totalNilai,
+    status: r.status, approvedBy: r.approvedBy ?? null, approvedAt: r.approvedAt ? new Date(r.approvedAt).toISOString() : null, alasanTolak: r.alasanTolak ?? null,
+    jenisDokumen: r.jenisDokumen ?? 'TANPA_KESEPAKATAN', pihakKeduaNama: r.pihakKeduaNama ?? null, pihakKeduaJabatan: r.pihakKeduaJabatan ?? null,
+    dpNominal: toNum(r.dpNominal), lamaPengerjaanHari: r.lamaPengerjaanHari === null || r.lamaPengerjaanHari === undefined ? null : Number(r.lamaPengerjaanHari),
+    dendaPerUnit: toNum(r.dendaPerUnit), catatanKesepakatan: r.catatanKesepakatan ?? null, linkDrivePdf: r.linkDrivePdf ?? null, catatan: r.catatan ?? null,
+    items: mappedItems, itemCount: mappedItems.length, totalQty,
+  };
 }
 
-export async function POST(
-  request: Request,
-  { params }: { params: Promise<{ entity: string }> }
-) {
+async function generateNoPo(db: any, entity: WarehouseEntity, tanggalPengajuan: string, jenisDokumen: string): Promise<string> {
+  const year = (tanggalPengajuan.match(/^(\d{4})-/)?.[1]) || String(new Date().getFullYear());
+  const start = `${year}-01-01`; const end = `${year}-12-31`;
+  const countRows = await db.select({ c: sql<number>`count(*)::int` }).from(pengajuanOrder).where(and(gte(pengajuanOrder.tanggalPengajuan, start), lte(pengajuanOrder.tanggalPengajuan, end), eq(pengajuanOrder.jenisDokumen, jenisDokumen)));
+  let seq = toNum((countRows as any)?.[0]?.c) + 1;
+  for (let i = 0; i < 30; i++) {
+    const candidate = formatDocumentNumber(entity, seq + i, tanggalPengajuan, jenisDokumen);
+    const exists = await db.select({ id: pengajuanOrder.id }).from(pengajuanOrder).where(eq(pengajuanOrder.noPoSupplier, candidate)).limit(1);
+    if (!exists[0]) return candidate;
+  }
+  return formatDocumentNumber(entity, seq + (Date.now() % 1000), tanggalPengajuan, jenisDokumen);
+}
+
+export async function GET(request: Request, { params }: { params: Promise<{ entity: string }> }) {
   try {
     const { entity: entityParam } = await params;
-    const ctx = await requireWarehouseContext(entityParam);
-    if (!ctx.ok) return ctx.response;
-    const { db, entity, session } = ctx;
+    const ctx = await requireWarehouseContext(entityParam); if (!ctx.ok) return ctx.response; const { db, entity } = ctx;
+    const url = new URL(request.url); const q = (url.searchParams.get('q') || '').trim(); const statusFilter = normalizeStatus(url.searchParams.get('status'));
+    const limit = Math.min(300, Math.max(1, Number(url.searchParams.get('limit') || 200)));
+    const conditions = [] as any[]; if (statusFilter) conditions.push(eq(pengajuanOrder.status, statusFilter));
+    if (q) { const like = `%${q}%`; conditions.push(or(ilike(pengajuanOrder.noPoSupplier, like), ilike(pengajuanOrder.supplier, like), ilike(pengajuanOrder.kodeBarang, like), ilike(pengajuanOrder.namaBarang, like), ilike(pengajuanOrder.perihal, like))); }
+    const whereClause = conditions.length === 0 ? undefined : and(...conditions);
+    const rows = await db.select(headerFields).from(pengajuanOrder).where(whereClause).orderBy(desc(pengajuanOrder.tanggalPengajuan), desc(pengajuanOrder.id)).limit(limit);
+    const ids = rows.map((r: any) => r.id);
+    let itemRows: any[] = []; if (ids.length > 0) itemRows = await db.select().from(pengajuanOrderItems).where(inArray(pengajuanOrderItems.pengajuanId, ids));
+    const itemsByPo = new Map<number, any[]>(); for (const it of itemRows) { const arr = itemsByPo.get(it.pengajuanId) || []; arr.push(it); itemsByPo.set(it.pengajuanId, arr); }
+    return NextResponse.json({ ok: true, entity, filters: { q, status: statusFilter }, rows: rows.map((r: any) => mapHeader(r, itemsByPo.get(r.id) || [])) });
+  } catch (error) { const message = error instanceof Error ? error.message : 'Unknown error'; console.error('[procurement] GET failed:', error); return NextResponse.json({ ok: false, error: 'Gagal memuat data pengajuan order.', detail: process.env.NODE_ENV === 'production' ? undefined : message }, { status: 500 }); }
+}
 
-    if (!canCreateProcurement(session.role)) {
-      return jsonError('Akses ditolak. VIEWER tidak dapat membuat pengajuan order.', 403);
-    }
+export async function POST(request: Request, { params }: { params: Promise<{ entity: string }> }) {
+  try {
+    const { entity: entityParam } = await params;
+    const ctx = await requireWarehouseContext(entityParam); if (!ctx.ok) return ctx.response; const { db, entity, session } = ctx;
+    if (!canCreateProcurement(session.role)) return jsonError('Akses ditolak. VIEWER tidak dapat membuat pengajuan order.', 403);
+    const body = await request.json().catch(() => null) as Record<string, unknown> | null; if (!body) return jsonError('Body JSON tidak valid.');
 
-    const body = await request.json().catch(() => null) as Record<string, unknown> | null;
-    if (!body) return jsonError('Body JSON tidak valid.');
-
-    const noPoSupplier = String(body.noPoSupplier ?? '').trim();
-    const supplier = String(body.supplier ?? '').trim();
-    const kodeBarang = String(body.kodeBarang ?? '').trim();
-    const perihal = String(body.perihal ?? '').trim() || null;
-    const qtyOrder = normalizeNumber(body.qtyOrder, NaN);
-    const hargaSatuanRaw = body.hargaSatuan === undefined || body.hargaSatuan === null || body.hargaSatuan === '' ? 0 : normalizeNumber(body.hargaSatuan, NaN);
+    const jenisDokumen = normalizeJenisDokumen(body.jenisDokumen);
     const tanggalPengajuan = normalizeDateToWitaIso(body.tanggalPengajuan) || getTodayWitaIso();
+    let noPoSupplier = String(body.noPoSupplier ?? '').trim();
+    const supplier = String(body.supplier ?? '').trim();
+    const perihal = String(body.perihal ?? '').trim() || null;
     const estimasiTiba = normalizeDateToWitaIso(body.estimasiTiba);
     const catatan = String(body.catatan ?? '').trim() || null;
-    const jenisDokumen = normalizeJenisDokumen(body.jenisDokumen);
     const pihakKeduaNama = String(body.pihakKeduaNama ?? '').trim() || null;
     const pihakKeduaJabatan = String(body.pihakKeduaJabatan ?? '').trim() || null;
-    const dpNominalRaw = body.dpNominal === undefined || body.dpNominal === null || body.dpNominal === '' ? 0 : normalizeNumber(body.dpNominal, NaN);
-    const lamaPengerjaanHari = body.lamaPengerjaanHari === undefined || body.lamaPengerjaanHari === null || body.lamaPengerjaanHari === ''
-      ? null
-      : toIntOrNull(body.lamaPengerjaanHari);
-    const dendaPerUnitRaw = body.dendaPerUnit === undefined || body.dendaPerUnit === null || body.dendaPerUnit === '' ? 0 : normalizeNumber(body.dendaPerUnit, NaN);
+    const dpNominal = round2(Math.max(0, normalizeNumber(body.dpNominal, 0)));
+    const lamaPengerjaanHari = body.lamaPengerjaanHari === undefined || body.lamaPengerjaanHari === null || body.lamaPengerjaanHari === '' ? null : toIntOrNull(body.lamaPengerjaanHari);
+    const dendaPerUnit = round2(Math.max(0, normalizeNumber(body.dendaPerUnit, 0)));
     const catatanKesepakatan = String(body.catatanKesepakatan ?? '').trim() || null;
     const linkDrivePdf = String(body.linkDrivePdf ?? '').trim() || null;
-
-    if (!noPoSupplier) return jsonError('noPoSupplier wajib diisi.');
-    if (!kodeBarang) return jsonError('kodeBarang wajib diisi.');
-    if (!Number.isFinite(qtyOrder) || qtyOrder <= 0) return jsonError('qtyOrder harus lebih dari 0.');
-    if (!Number.isFinite(hargaSatuanRaw) || hargaSatuanRaw < 0) return jsonError('hargaSatuan tidak valid (harus >= 0).');
-    if (!Number.isFinite(dpNominalRaw) || dpNominalRaw < 0) return jsonError('dpNominal tidak valid (harus >= 0).');
-    if (!Number.isFinite(dendaPerUnitRaw) || dendaPerUnitRaw < 0) return jsonError('dendaPerUnit tidak valid (harus >= 0).');
-    if (body.lamaPengerjaanHari !== undefined && body.lamaPengerjaanHari !== null && body.lamaPengerjaanHari !== '' && lamaPengerjaanHari === null) {
-      return jsonError('lamaPengerjaanHari tidak valid.');
-    }
     if (lamaPengerjaanHari !== null && lamaPengerjaanHari < 0) return jsonError('lamaPengerjaanHari tidak valid (harus >= 0).');
-    if (jenisDokumen === 'DENGAN_KESEPAKATAN' && !pihakKeduaNama) {
-      return jsonError('Nama pihak kedua wajib diisi untuk dokumen dengan kesepakatan.');
+    if (jenisDokumen === 'DENGAN_KESEPAKATAN' && !pihakKeduaNama) return jsonError('Nama pihak kedua wajib diisi untuk dokumen dengan kesepakatan.');
+
+    const rawItems = Array.isArray(body.items) ? body.items : null;
+    const normalizedItems: Array<{ kodeBarang: string; namaBarang?: string; qtyOrder: number; hargaSatuan: number }> = [];
+    if (rawItems && rawItems.length > 0) {
+      for (let i = 0; i < rawItems.length; i++) {
+        const it = (rawItems[i] ?? {}) as Record<string, unknown>;
+        const kodeBarang = String(it.kodeBarang ?? '').trim();
+        const qtyOrder = normalizeNumber(it.qtyOrder, NaN);
+        const hargaSatuan = round2(Math.max(0, normalizeNumber(it.hargaSatuan, 0)));
+        if (!kodeBarang) return jsonError(`Item #${i + 1}: kodeBarang wajib diisi.`);
+        if (!Number.isFinite(qtyOrder) || qtyOrder <= 0) return jsonError(`Item #${i + 1}: qtyOrder harus lebih dari 0.`);
+        normalizedItems.push({ kodeBarang, namaBarang: String(it.namaBarang ?? '').trim() || undefined, qtyOrder, hargaSatuan });
+      }
+    } else {
+      const kodeBarang = String(body.kodeBarang ?? '').trim(); const qtyOrder = normalizeNumber(body.qtyOrder, NaN); const hargaSatuan = round2(Math.max(0, normalizeNumber(body.hargaSatuan, 0)));
+      if (!kodeBarang) return jsonError('kodeBarang wajib diisi.'); if (!Number.isFinite(qtyOrder) || qtyOrder <= 0) return jsonError('qtyOrder harus lebih dari 0.');
+      normalizedItems.push({ kodeBarang, namaBarang: String(body.namaBarang ?? '').trim() || undefined, qtyOrder, hargaSatuan });
     }
+    if (normalizedItems.length === 0) return jsonError('Minimal 1 item pengajuan.');
+    if (normalizedItems.length > 200) return jsonError('Maksimal 200 item per dokumen.');
 
-    const hargaSatuan = Math.round((hargaSatuanRaw + Number.EPSILON) * 100) / 100;
-    const totalNilai = Math.round((qtyOrder * hargaSatuan + Number.EPSILON) * 100) / 100;
-    const dpNominal = Math.round((dpNominalRaw + Number.EPSILON) * 100) / 100;
-    const dendaPerUnit = Math.round((dendaPerUnitRaw + Number.EPSILON) * 100) / 100;
+    const codes = Array.from(new Set(normalizedItems.map((i) => i.kodeBarang)));
+    const skuRows = await db.select({ kodeBarang: masterBarang.kodeBarang, namaBarang: masterBarang.namaBarang }).from(masterBarang).where(inArray(masterBarang.kodeBarang, codes));
+    const skuMap = new Map(skuRows.map((r: any) => [r.kodeBarang, r.namaBarang]));
+    for (const c of codes) { if (!skuMap.has(c)) return jsonError(`SKU ${c} tidak ditemukan.`, 404); }
 
-    const skuRows = await db
-      .select({ kodeBarang: masterBarang.kodeBarang, namaBarang: masterBarang.namaBarang })
-      .from(masterBarang)
-      .where(eq(masterBarang.kodeBarang, kodeBarang))
-      .limit(1);
-    const sku = skuRows[0];
-    if (!sku) return jsonError(`SKU ${kodeBarang} tidak ditemukan.`, 404);
+    const prepared = normalizedItems.map((it) => ({ ...it, namaBarang: it.namaBarang || skuMap.get(it.kodeBarang) || it.kodeBarang, totalNilai: round2(it.qtyOrder * it.hargaSatuan) }));
+    const totalQty = round2(prepared.reduce((a, it) => a + it.qtyOrder, 0));
+    const totalNilai = round2(prepared.reduce((a, it) => a + it.totalNilai, 0));
+    if (!noPoSupplier) noPoSupplier = await generateNoPo(db, entity, tanggalPengajuan, jenisDokumen);
 
-    const namaBarang = String(body.namaBarang ?? '').trim() || sku.namaBarang;
+    const inserted = await db.insert(pengajuanOrder).values({
+      noPoSupplier, tanggalPengajuan, supplier: supplier || null,
+      kodeBarang: prepared[0].kodeBarang, namaBarang: prepared[0].namaBarang,
+      qtyOrder: String(totalQty), qtyTerealisasi: '0', estimasiTiba, perihal,
+      hargaSatuan: String(prepared[0].hargaSatuan), totalNilai: String(totalNilai),
+      status: 'PENDING_APPROVAL', jenisDokumen, pihakKeduaNama, pihakKeduaJabatan,
+      dpNominal: String(dpNominal), lamaPengerjaanHari, dendaPerUnit: String(dendaPerUnit), catatanKesepakatan, linkDrivePdf, catatan,
+    }).returning(headerFields);
+    const row = inserted[0]; if (!row) return jsonError('Gagal membuat pengajuan order.', 500);
 
-    const inserted = await db
-      .insert(pengajuanOrder)
-      .values({
-        noPoSupplier,
-        tanggalPengajuan,
-        supplier: supplier || null,
-        kodeBarang,
-        namaBarang,
-        qtyOrder: String(qtyOrder),
-        qtyTerealisasi: '0',
-        estimasiTiba,
-        perihal,
-        hargaSatuan: String(hargaSatuan),
-        totalNilai: String(totalNilai),
-        status: 'PENDING_APPROVAL',
-        jenisDokumen,
-        pihakKeduaNama,
-        pihakKeduaJabatan,
-        dpNominal: String(dpNominal),
-        lamaPengerjaanHari,
-        dendaPerUnit: String(dendaPerUnit),
-        catatanKesepakatan,
-        linkDrivePdf,
-        catatan,
-      })
-      .returning(selectFields);
-
-    const row = inserted[0];
-    return NextResponse.json({ ok: true, entity, row: row ? mapRow(row) : null }, { status: 201 });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'Unknown error';
-    console.error('[procurement] POST failed:', error);
-    return NextResponse.json(
-      { ok: false, error: 'Gagal menyimpan pengajuan order.', detail: process.env.NODE_ENV === 'production' ? undefined : message },
-      { status: 500 }
-    );
-  }
+    const insertedItems: any[] = [];
+    for (const it of prepared) {
+      const ins = await db.insert(pengajuanOrderItems).values({ pengajuanId: row.id, kodeBarang: it.kodeBarang, namaBarang: it.namaBarang, qtyOrder: String(it.qtyOrder), qtyTerealisasi: '0', hargaSatuan: String(it.hargaSatuan), totalNilai: String(it.totalNilai) }).returning();
+      if (ins[0]) insertedItems.push(ins[0]);
+    }
+    return NextResponse.json({ ok: true, entity, row: mapHeader(row, insertedItems) }, { status: 201 });
+  } catch (error) { const message = error instanceof Error ? error.message : 'Unknown error'; console.error('[procurement] POST failed:', error); return NextResponse.json({ ok: false, error: 'Gagal menyimpan pengajuan order.', detail: process.env.NODE_ENV === 'production' ? undefined : message }, { status: 500 }); }
 }
 
-export async function PATCH(
-  request: Request,
-  { params }: { params: Promise<{ entity: string }> }
-) {
+export async function PATCH(request: Request, { params }: { params: Promise<{ entity: string }> }) {
   try {
     const { entity: entityParam } = await params;
-    const ctx = await requireWarehouseContext(entityParam);
-    if (!ctx.ok) return ctx.response;
-    const { db, entity, session } = ctx;
-
-    if (isViewer(session.role)) {
-      return jsonError('Akses ditolak. VIEWER tidak dapat mengubah pengajuan order.', 403);
-    }
-
-    const body = await request.json().catch(() => null) as Record<string, unknown> | null;
-    if (!body) return jsonError('Body JSON tidak valid.');
-
-    const id = Number(body.id);
-    if (!Number.isFinite(id)) return jsonError('id wajib diisi.');
-
-    const existingRows = await db.select().from(pengajuanOrder).where(eq(pengajuanOrder.id, id)).limit(1);
-    const existing = existingRows[0];
+    const ctx = await requireWarehouseContext(entityParam); if (!ctx.ok) return ctx.response; const { db, entity, session } = ctx;
+    if (isViewer(session.role)) return jsonError('Akses ditolak. VIEWER tidak dapat mengubah pengajuan order.', 403);
+    const body = await request.json().catch(() => null) as Record<string, unknown> | null; if (!body) return jsonError('Body JSON tidak valid.');
+    const id = Number(body.id); if (!Number.isFinite(id)) return jsonError('id wajib diisi.');
+    const existingRows = await db.select().from(pengajuanOrder).where(eq(pengajuanOrder.id, id)).limit(1); const existing = existingRows[0];
     if (!existing) return jsonError('Pengajuan order tidak ditemukan.', 404);
 
-    const action = String(body.action ?? '').trim().toLowerCase();
-    const actor = session.namaLengkap || session.username;
-    const now = new Date();
-
-    // Approval actions (managerial only)
+    const action = String(body.action ?? '').trim().toLowerCase(); const actor = session.namaLengkap || session.username; const now = new Date();
     if (action === 'approve' || action === 'reject' || action === 'cancel') {
-      if (!canManageUsers(session.role)) {
-        return jsonError('Akses ditolak. Hanya SPV/SUPERVISOR/HOD yang dapat melakukan approval/pembatalan PO.', 403);
-      }
-
+      if (!canManageUsers(session.role)) return jsonError('Akses ditolak. Hanya SPV/SUPERVISOR/HOD yang dapat melakukan approval/pembatalan PO.', 403);
       if (action === 'approve') {
-        if (existing.status === 'CANCELLED' || existing.status === 'COMPLETED') {
-          return jsonError('PO dengan status ini tidak dapat disetujui.');
-        }
-        const updated = await db
-          .update(pengajuanOrder)
-          .set({ status: 'APPROVED', approvedBy: actor, approvedAt: now, alasanTolak: null })
-          .where(eq(pengajuanOrder.id, id))
-          .returning(selectFields);
-        return NextResponse.json({ ok: true, entity, row: updated[0] ? mapRow(updated[0]) : null });
+        if (existing.status === 'CANCELLED' || existing.status === 'COMPLETED') return jsonError('PO dengan status ini tidak dapat disetujui.');
+        const updated = await db.update(pengajuanOrder).set({ status: 'APPROVED', approvedBy: actor, approvedAt: now, alasanTolak: null }).where(eq(pengajuanOrder.id, id)).returning(headerFields);
+        const items = await db.select().from(pengajuanOrderItems).where(eq(pengajuanOrderItems.pengajuanId, id));
+        return NextResponse.json({ ok: true, entity, row: updated[0] ? mapHeader(updated[0], items) : null });
       }
-
       if (action === 'reject') {
-        const alasan = String(body.alasanTolak ?? '').trim();
-        if (!alasan) return jsonError('Alasan penolakan wajib diisi.');
-        if (existing.status === 'CANCELLED' || existing.status === 'COMPLETED') {
-          return jsonError('PO dengan status ini tidak dapat ditolak.');
-        }
-        const updated = await db
-          .update(pengajuanOrder)
-          .set({ status: 'REJECTED', approvedBy: actor, approvedAt: now, alasanTolak: alasan })
-          .where(eq(pengajuanOrder.id, id))
-          .returning(selectFields);
-        return NextResponse.json({ ok: true, entity, row: updated[0] ? mapRow(updated[0]) : null });
+        const alasan = String(body.alasanTolak ?? '').trim(); if (!alasan) return jsonError('Alasan penolakan wajib diisi.');
+        if (existing.status === 'CANCELLED' || existing.status === 'COMPLETED') return jsonError('PO dengan status ini tidak dapat ditolak.');
+        const updated = await db.update(pengajuanOrder).set({ status: 'REJECTED', approvedBy: actor, approvedAt: now, alasanTolak: alasan }).where(eq(pengajuanOrder.id, id)).returning(headerFields);
+        const items = await db.select().from(pengajuanOrderItems).where(eq(pengajuanOrderItems.pengajuanId, id));
+        return NextResponse.json({ ok: true, entity, row: updated[0] ? mapHeader(updated[0], items) : null });
       }
-
-      // cancel
-      const updated = await db
-        .update(pengajuanOrder)
-        .set({ status: 'CANCELLED' })
-        .where(eq(pengajuanOrder.id, id))
-        .returning(selectFields);
-      return NextResponse.json({ ok: true, entity, row: updated[0] ? mapRow(updated[0]) : null });
+      const updated = await db.update(pengajuanOrder).set({ status: 'CANCELLED' }).where(eq(pengajuanOrder.id, id)).returning(headerFields);
+      const items = await db.select().from(pengajuanOrderItems).where(eq(pengajuanOrderItems.pengajuanId, id));
+      return NextResponse.json({ ok: true, entity, row: updated[0] ? mapHeader(updated[0], items) : null });
     }
 
-    // Update realisasi / detail (non-viewer). Keep legacy status support.
-    const qtyOrder = toNum(existing.qtyOrder);
-    const nextQtyTerealisasi = body.qtyTerealisasi !== undefined ? normalizeNumber(body.qtyTerealisasi, NaN) : toNum(existing.qtyTerealisasi);
-    if (!Number.isFinite(nextQtyTerealisasi) || nextQtyTerealisasi < 0) return jsonError('qtyTerealisasi tidak valid.');
-
-    const nextHargaSatuanRaw = body.hargaSatuan !== undefined
-      ? (body.hargaSatuan === '' || body.hargaSatuan === null ? 0 : normalizeNumber(body.hargaSatuan, NaN))
-      : toNum(existing.hargaSatuan);
+    const existingItems = await db.select().from(pengajuanOrderItems).where(eq(pengajuanOrderItems.pengajuanId, id));
+    const itemUpdates = Array.isArray(body.items) ? (body.items as Array<Record<string, unknown>>) : null;
+    if (itemUpdates && itemUpdates.length > 0 && existingItems.length > 0) {
+      const byId = new Map(existingItems.map((it: any) => [Number(it.id), it]));
+      for (const u of itemUpdates) {
+        const itemId = Number(u.id); if (!byId.has(itemId)) continue;
+        const qtyTerealisasi = normalizeNumber(u.qtyTerealisasi, NaN); if (!Number.isFinite(qtyTerealisasi) || qtyTerealisasi < 0) return jsonError('qtyTerealisasi item tidak valid.');
+        await db.update(pengajuanOrderItems).set({ qtyTerealisasi: String(qtyTerealisasi) }).where(eq(pengajuanOrderItems.id, itemId));
+      }
+    }
+    const refreshedItems = await db.select().from(pengajuanOrderItems).where(eq(pengajuanOrderItems.pengajuanId, id));
+    const hasItems = refreshedItems.length > 0;
+    const totalQty = hasItems ? round2(refreshedItems.reduce((a: number, it: any) => a + toNum(it.qtyOrder), 0)) : toNum(existing.qtyOrder);
+    const totalTerealisasi = hasItems ? round2(refreshedItems.reduce((a: number, it: any) => a + toNum(it.qtyTerealisasi), 0)) : (body.qtyTerealisasi !== undefined ? normalizeNumber(body.qtyTerealisasi, toNum(existing.qtyTerealisasi)) : toNum(existing.qtyTerealisasi));
+    if (!Number.isFinite(totalTerealisasi) || totalTerealisasi < 0) return jsonError('qtyTerealisasi tidak valid.');
+    const nextHargaSatuanRaw = body.hargaSatuan !== undefined ? (body.hargaSatuan === '' || body.hargaSatuan === null ? 0 : normalizeNumber(body.hargaSatuan, NaN)) : toNum(existing.hargaSatuan);
     if (!Number.isFinite(nextHargaSatuanRaw) || nextHargaSatuanRaw < 0) return jsonError('hargaSatuan tidak valid (harus >= 0).');
-    const nextHargaSatuan = Math.round((nextHargaSatuanRaw + Number.EPSILON) * 100) / 100;
-    const nextTotalNilai = Math.round((qtyOrder * nextHargaSatuan + Number.EPSILON) * 100) / 100;
-
-    const nextDpRaw = body.dpNominal !== undefined
-      ? (body.dpNominal === '' || body.dpNominal === null ? 0 : normalizeNumber(body.dpNominal, NaN))
-      : toNum(existing.dpNominal);
+    const nextHargaSatuan = round2(nextHargaSatuanRaw);
+    const nextTotalNilai = hasItems ? round2(refreshedItems.reduce((a: number, it: any) => a + toNum(it.totalNilai), 0)) : round2((toNum(existing.qtyOrder) || totalQty) * nextHargaSatuan);
+    const nextDpRaw = body.dpNominal !== undefined ? (body.dpNominal === '' || body.dpNominal === null ? 0 : normalizeNumber(body.dpNominal, NaN)) : toNum(existing.dpNominal);
     if (!Number.isFinite(nextDpRaw) || nextDpRaw < 0) return jsonError('dpNominal tidak valid (harus >= 0).');
-    const nextDpNominal = Math.round((nextDpRaw + Number.EPSILON) * 100) / 100;
-
-    const nextDendaRaw = body.dendaPerUnit !== undefined
-      ? (body.dendaPerUnit === '' || body.dendaPerUnit === null ? 0 : normalizeNumber(body.dendaPerUnit, NaN))
-      : toNum(existing.dendaPerUnit);
+    const nextDendaRaw = body.dendaPerUnit !== undefined ? (body.dendaPerUnit === '' || body.dendaPerUnit === null ? 0 : normalizeNumber(body.dendaPerUnit, NaN)) : toNum(existing.dendaPerUnit);
     if (!Number.isFinite(nextDendaRaw) || nextDendaRaw < 0) return jsonError('dendaPerUnit tidak valid (harus >= 0).');
-    const nextDendaPerUnit = Math.round((nextDendaRaw + Number.EPSILON) * 100) / 100;
-
     let nextLamaPengerjaanHari = existing.lamaPengerjaanHari === null || existing.lamaPengerjaanHari === undefined ? null : Number(existing.lamaPengerjaanHari);
-    if (body.lamaPengerjaanHari !== undefined) {
-      if (body.lamaPengerjaanHari === '' || body.lamaPengerjaanHari === null) nextLamaPengerjaanHari = null;
-      else {
-        const n = toIntOrNull(body.lamaPengerjaanHari);
-        if (n === null || n < 0) return jsonError('lamaPengerjaanHari tidak valid (harus >= 0).');
-        nextLamaPengerjaanHari = n;
-      }
-    }
-
+    if (body.lamaPengerjaanHari !== undefined) { if (body.lamaPengerjaanHari === '' || body.lamaPengerjaanHari === null) nextLamaPengerjaanHari = null; else { const n = toIntOrNull(body.lamaPengerjaanHari); if (n === null || n < 0) return jsonError('lamaPengerjaanHari tidak valid (harus >= 0).'); nextLamaPengerjaanHari = n; } }
     const nextJenisDokumen = body.jenisDokumen !== undefined ? normalizeJenisDokumen(body.jenisDokumen) : normalizeJenisDokumen(existing.jenisDokumen);
     const nextPihakKeduaNama = body.pihakKeduaNama !== undefined ? (String(body.pihakKeduaNama ?? '').trim() || null) : (existing.pihakKeduaNama ?? null);
-    if (nextJenisDokumen === 'DENGAN_KESEPAKATAN' && !nextPihakKeduaNama) {
-      return jsonError('Nama pihak kedua wajib diisi untuk dokumen dengan kesepakatan.');
-    }
+    if (nextJenisDokumen === 'DENGAN_KESEPAKATAN' && !nextPihakKeduaNama) return jsonError('Nama pihak kedua wajib diisi untuk dokumen dengan kesepakatan.');
 
     let nextStatus = normalizeStatus(body.status);
-    if (!nextStatus) {
-      // preserve current status when it's an approval-state unless caller explicitly updates status;
-      // auto-derive only for legacy/progress flow.
-      const current = normalizeStatus(existing.status);
-      if (current === 'PENDING_APPROVAL' || current === 'APPROVED' || current === 'REJECTED') {
-        nextStatus = current;
-      } else {
-        if (nextQtyTerealisasi <= 0) nextStatus = 'ON_PROGRESS';
-        else if (nextQtyTerealisasi < qtyOrder) nextStatus = 'PARTIAL';
-        else nextStatus = 'COMPLETED';
-      }
-    }
+    if (!nextStatus) { const current = normalizeStatus(existing.status); if (current === 'PENDING_APPROVAL' || current === 'APPROVED' || current === 'REJECTED') nextStatus = current; else if (totalTerealisasi <= 0) nextStatus = 'ON_PROGRESS'; else if (totalTerealisasi < totalQty) nextStatus = 'PARTIAL'; else nextStatus = 'COMPLETED'; }
+    if (!canManageUsers(session.role) && (nextStatus === 'APPROVED' || nextStatus === 'REJECTED')) return jsonError('Akses ditolak. Hanya SPV/SUPERVISOR/HOD yang dapat menetapkan status approval.', 403);
 
-    // Non-managerial users cannot set approval statuses via generic update.
-    if (!canManageUsers(session.role) && (nextStatus === 'APPROVED' || nextStatus === 'REJECTED')) {
-      return jsonError('Akses ditolak. Hanya SPV/SUPERVISOR/HOD yang dapat menetapkan status approval.', 403);
-    }
-
-    const updated = await db
-      .update(pengajuanOrder)
-      .set({
-        qtyTerealisasi: String(nextQtyTerealisasi),
-        hargaSatuan: String(nextHargaSatuan),
-        totalNilai: String(nextTotalNilai),
-        status: nextStatus,
-        catatan: body.catatan !== undefined ? (String(body.catatan ?? '').trim() || null) : existing.catatan,
-        estimasiTiba: body.estimasiTiba !== undefined ? normalizeDateToWitaIso(body.estimasiTiba) : existing.estimasiTiba,
-        perihal: body.perihal !== undefined ? (String(body.perihal ?? '').trim() || null) : existing.perihal,
-        jenisDokumen: nextJenisDokumen,
-        pihakKeduaNama: nextPihakKeduaNama,
-        pihakKeduaJabatan: body.pihakKeduaJabatan !== undefined ? (String(body.pihakKeduaJabatan ?? '').trim() || null) : (existing.pihakKeduaJabatan ?? null),
-        dpNominal: String(nextDpNominal),
-        lamaPengerjaanHari: nextLamaPengerjaanHari,
-        dendaPerUnit: String(nextDendaPerUnit),
-        catatanKesepakatan: body.catatanKesepakatan !== undefined ? (String(body.catatanKesepakatan ?? '').trim() || null) : (existing.catatanKesepakatan ?? null),
-        linkDrivePdf: body.linkDrivePdf !== undefined ? (String(body.linkDrivePdf ?? '').trim() || null) : (existing.linkDrivePdf ?? null),
-      })
-      .where(eq(pengajuanOrder.id, id))
-      .returning(selectFields);
-
-    const row = updated[0];
-    return NextResponse.json({ ok: true, entity, row: row ? mapRow(row) : null });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'Unknown error';
-    console.error('[procurement] PATCH failed:', error);
-    return NextResponse.json(
-      { ok: false, error: 'Gagal memperbarui pengajuan order.', detail: process.env.NODE_ENV === 'production' ? undefined : message },
-      { status: 500 }
-    );
-  }
+    const updated = await db.update(pengajuanOrder).set({
+      qtyOrder: String(totalQty), qtyTerealisasi: String(totalTerealisasi), hargaSatuan: String(nextHargaSatuan), totalNilai: String(nextTotalNilai), status: nextStatus,
+      catatan: body.catatan !== undefined ? (String(body.catatan ?? '').trim() || null) : existing.catatan,
+      estimasiTiba: body.estimasiTiba !== undefined ? normalizeDateToWitaIso(body.estimasiTiba) : existing.estimasiTiba,
+      perihal: body.perihal !== undefined ? (String(body.perihal ?? '').trim() || null) : existing.perihal,
+      jenisDokumen: nextJenisDokumen, pihakKeduaNama: nextPihakKeduaNama,
+      pihakKeduaJabatan: body.pihakKeduaJabatan !== undefined ? (String(body.pihakKeduaJabatan ?? '').trim() || null) : (existing.pihakKeduaJabatan ?? null),
+      dpNominal: String(round2(nextDpRaw)), lamaPengerjaanHari: nextLamaPengerjaanHari, dendaPerUnit: String(round2(nextDendaRaw)),
+      catatanKesepakatan: body.catatanKesepakatan !== undefined ? (String(body.catatanKesepakatan ?? '').trim() || null) : (existing.catatanKesepakatan ?? null),
+      linkDrivePdf: body.linkDrivePdf !== undefined ? (String(body.linkDrivePdf ?? '').trim() || null) : (existing.linkDrivePdf ?? null),
+    }).where(eq(pengajuanOrder.id, id)).returning(headerFields);
+    const finalItems = await db.select().from(pengajuanOrderItems).where(eq(pengajuanOrderItems.pengajuanId, id));
+    return NextResponse.json({ ok: true, entity, row: updated[0] ? mapHeader(updated[0], finalItems) : null });
+  } catch (error) { const message = error instanceof Error ? error.message : 'Unknown error'; console.error('[procurement] PATCH failed:', error); return NextResponse.json({ ok: false, error: 'Gagal memperbarui pengajuan order.', detail: process.env.NODE_ENV === 'production' ? undefined : message }, { status: 500 }); }
 }

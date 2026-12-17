@@ -38,15 +38,18 @@ export function getCompanyProfile(entity: WarehouseEntity): CompanyProfile {
   return PROFILES[entity];
 }
 
-export function formatDocumentNumber(entity: WarehouseEntity, id: number, dateIso: string): string {
-  const d = new Date(`${dateIso}T00:00:00+08:00`);
-  const safeDate = Number.isNaN(d.getTime()) ? new Date() : d;
-  const month = safeDate.getUTCMonth() + 1; // dateIso is calendar date; month from ISO parts is fine
-  const parts = dateIso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+export function formatDocumentNumber(
+  entity: WarehouseEntity,
+  seq: number,
+  dateIso: string,
+  jenisDokumen?: string | null
+): string {
+  const month = 1;
+  const parts = String(dateIso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
   const mm = parts ? Number(parts[2]) : month;
-  const yyyy = parts ? parts[1] : String(safeDate.getUTCFullYear());
-  const roman = ['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII'][Math.max(0, Math.min(11, mm - 1))] || 'I';
-  const seq = String(Math.max(1, Math.trunc(id))).padStart(3, '0');
-  const code = entity === 'GEA' ? 'GEA-SK' : 'EPIC-SK';
-  return `${seq}/${code}/WRH/${roman}/${yyyy}`;
+  const yyyy = parts ? parts[1] : String(new Date().getFullYear());
+  const roman = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'][Math.max(0, Math.min(11, mm - 1))] || 'I';
+  const padded = String(Math.max(1, Math.trunc(Number(seq) || 1))).padStart(2, '0');
+  const docType = String(jenisDokumen || '').toUpperCase() === 'DENGAN_KESEPAKATAN' ? 'SK' : 'PR';
+  return `${padded}/${entity}-${docType}/WRH/${roman}/${yyyy}`;
 }

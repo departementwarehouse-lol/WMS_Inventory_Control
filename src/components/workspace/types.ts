@@ -82,6 +82,17 @@ export type OpnameItem = {
   pic: string | null;
 };
 
+export type ProcurementLineItem = {
+  id: number;
+  pengajuanId: number;
+  kodeBarang: string;
+  namaBarang: string | null;
+  qtyOrder: number;
+  qtyTerealisasi: number;
+  hargaSatuan: number;
+  totalNilai: number;
+};
+
 export type ProcurementItem = {
   id: number;
   noPoSupplier: string;
@@ -108,6 +119,9 @@ export type ProcurementItem = {
   catatanKesepakatan: string | null;
   linkDrivePdf: string | null;
   catatan: string | null;
+  items: ProcurementLineItem[];
+  itemCount: number;
+  totalQty: number;
 };
 
 export type ToastTone = 'success' | 'error' | 'info' | 'warning';

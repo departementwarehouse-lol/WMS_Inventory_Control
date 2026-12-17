@@ -115,6 +115,17 @@ export const pengajuanOrder = pgTable('pengajuan_order', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
+export const pengajuanOrderItems = pgTable('pengajuan_order_items', {
+  id: serial('id').primaryKey(),
+  pengajuanId: integer('pengajuan_id').notNull().references(() => pengajuanOrder.id, { onDelete: 'cascade' }),
+  kodeBarang: varchar('kode_barang', { length: 100 }).notNull(),
+  namaBarang: varchar('nama_barang', { length: 255 }),
+  qtyOrder: numeric('qty_order', { precision: 18, scale: 3 }).notNull(),
+  qtyTerealisasi: numeric('qty_teralisasi', { precision: 18, scale: 3 }).notNull().default('0'),
+  hargaSatuan: numeric('harga_satuan', { precision: 18, scale: 2 }).notNull().default('0'),
+  totalNilai: numeric('total_nilai', { precision: 18, scale: 2 }).notNull().default('0'),
+});
+
 export type MasterBarang = typeof masterBarang.$inferSelect;
 export type NewMasterBarang = typeof masterBarang.$inferInsert;
 export type InboundLog = typeof inboundLog.$inferSelect;
@@ -125,3 +136,5 @@ export type StockOpname = typeof stockOpname.$inferSelect;
 export type NewStockOpname = typeof stockOpname.$inferInsert;
 export type PengajuanOrder = typeof pengajuanOrder.$inferSelect;
 export type NewPengajuanOrder = typeof pengajuanOrder.$inferInsert;
+export type PengajuanOrderItem = typeof pengajuanOrderItems.$inferSelect;
+export type NewPengajuanOrderItem = typeof pengajuanOrderItems.$inferInsert;
