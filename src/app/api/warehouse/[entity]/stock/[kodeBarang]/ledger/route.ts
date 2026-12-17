@@ -2,6 +2,7 @@
 import { NextResponse } from 'next/server';
 
 import { inboundLog, masterBarang, outboundLog } from '@/db/schema/warehouse';
+import { computeFifoLayers } from '@/lib/fifo';
 import { WITA_TIME_ZONE } from '@/lib/normalize';
 import { getStockStatus, monthRange, normalizeDateRange } from '@/lib/warehouse';
 import { requireWarehouseContext } from '@/lib/warehouse-api';
@@ -36,7 +37,7 @@ export async function GET(
     if (!range) return NextResponse.json({ ok: false, error: 'Parameter tanggal tidak valid.' }, { status: 400 });
     const { month, from, to } = range;
 
-    const [skuRows, inBeforeRows, outBeforeRows, inboundRows, outboundRows] = await Promise.all([
+    const [skuRows, inBeforeRows, outBeforeRows, inboundRows, outboundRows, fifoInboundRows, fifoOutboundRows] = await Promise.all([
       db.select({
         kodeBarang: masterBarang.kodeBarang,
         namaBarang: masterBarang.namaBarang,
@@ -44,6 +45,7 @@ export async function GET(
         satuan: masterBarang.satuan,
         stokAwal: masterBarang.stokAwal,
         minStok: masterBarang.minStok,
+        hppSatuan: masterBarang.hppSatuan,
         aktif: masterBarang.aktif,
       }).from(masterBarang).where(eq(masterBarang.kodeBarang, kodeBarang)).limit(1),
       db.select({ total: sql<string>`coalesce(sum(${inboundLog.qtyLolosQc}), 0)` }).from(inboundLog)
@@ -75,6 +77,23 @@ export async function GET(
       }).from(outboundLog)
         .where(and(eq(outboundLog.kodeBarang, kodeBarang), OUTBOUND_DEDUCTED_SQL, gte(outboundLog.tanggalOrder, from), lte(outboundLog.tanggalOrder, to)))
         .orderBy(asc(outboundLog.tanggalOrder), asc(outboundLog.id)),
+      // Seluruh histori lot masuk s.d. akhir periode (untuk replay FIFO).
+      db.select({
+        id: inboundLog.id,
+        tanggal: inboundLog.tanggal,
+        noDokumen: inboundLog.noDokumen,
+        qtyLolosQc: inboundLog.qtyLolosQc,
+        hargaSatuan: inboundLog.hargaSatuan,
+      }).from(inboundLog)
+        .where(and(eq(inboundLog.kodeBarang, kodeBarang), INBOUND_ACCEPTED_SQL, lte(inboundLog.tanggal, to)))
+        .orderBy(asc(inboundLog.tanggal), asc(inboundLog.id)),
+      db.select({
+        id: outboundLog.id,
+        tanggal: outboundLog.tanggalOrder,
+        qty: outboundLog.qty,
+      }).from(outboundLog)
+        .where(and(eq(outboundLog.kodeBarang, kodeBarang), OUTBOUND_DEDUCTED_SQL, lte(outboundLog.tanggalOrder, to)))
+        .orderBy(asc(outboundLog.tanggalOrder), asc(outboundLog.id)),
     ]);
 
     const sku = skuRows[0];
@@ -84,6 +103,24 @@ export async function GET(
     const inBefore = toNum(inBeforeRows[0]?.total);
     const outBefore = toNum(outBeforeRows[0]?.total);
     const openingBalance = masterStokAwal + inBefore - outBefore;
+
+    // Replay FIFO seluruh histori s.d. akhir periode.
+    const fifo = computeFifoLayers({
+      stokAwal: masterStokAwal,
+      fallbackHpp: toNum(sku.hppSatuan),
+      inboundLots: fifoInboundRows.map((r) => ({
+        id: r.id,
+        tanggal: r.tanggal,
+        noDokumen: r.noDokumen,
+        qtyLolosQc: toNum(r.qtyLolosQc),
+        hargaSatuan: toNum(r.hargaSatuan),
+      })),
+      outboundEvents: fifoOutboundRows.map((r) => ({
+        id: r.id,
+        tanggal: r.tanggal,
+        qty: toNum(r.qty),
+      })),
+    });
 
     type LedgerRow = {
       id: string;
@@ -96,6 +133,7 @@ export async function GET(
       saldoBerjalan: number;
       status: string;
       pic: string | null;
+      nilaiFifo?: number;
     };
 
     const events: Array<Omit<LedgerRow, 'saldoBerjalan'> & { sortKey: string }> = [];
@@ -125,6 +163,7 @@ export async function GET(
         qtyKeluar: toNum(r.qty),
         status: String(r.status || ''),
         pic: r.pic ?? null,
+        nilaiFifo: fifo.outboundValues[String(r.id)]?.nilaiFifo,
         sortKey: `${r.tanggal}|2|${String(r.id).padStart(10, '0')}`,
       });
     }
@@ -160,6 +199,12 @@ export async function GET(
       totalKeluar,
       sisa,
       status: getStockStatus(sisa, toNum(sku.minStok)),
+      fifo: {
+        remainingLayers: fifo.remainingLayers,
+        totalNilaiSisaFifo: fifo.totalNilaiSisaFifo,
+        avgCostFifo: fifo.avgCostFifo,
+        fallbackHppUsed: fifo.fallbackHppUsed,
+      },
       rows,
     });
   } catch (error) {

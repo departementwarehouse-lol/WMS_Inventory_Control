@@ -22,6 +22,8 @@ export type StockItem = {
   saldo: number; // alias sisa (kompatibilitas)
   minStok: number;
   hppSatuan?: number;
+  nilaiSisaFifo?: number;
+  avgCostFifo?: number;
   status: 'AMAN' | 'MENIPIS' | 'HABIS' | 'MINUS';
   aktif: boolean;
 };
@@ -35,6 +37,7 @@ export type WorkspaceSummary = {
   totalInboundBulanBerjalan: number;
   totalSisaStok: number;
   totalNilaiSisaStok: number;
+  totalNilaiSisaStokFifo?: number;
   totalStokMasuk: number;
   totalNilaiStokMasuk: number;
 };
@@ -131,3 +134,47 @@ export type ProcurementItem = {
 };
 
 export type ToastTone = 'success' | 'error' | 'info' | 'warning';
+
+export type FifoRemainingLayerView = {
+  tanggal: string;
+  noDokumen: string | null;
+  qtySisa: number;
+  hargaSatuan: number;
+  nilai: number;
+  isFallbackHpp: boolean;
+};
+
+export type LedgerFifoSummary = {
+  remainingLayers: FifoRemainingLayerView[];
+  totalNilaiSisaFifo: number;
+  avgCostFifo: number;
+  fallbackHppUsed: boolean;
+};
+
+export type LedgerRow = {
+  id: string;
+  tanggal: string;
+  noDokumen: string;
+  jenis: 'INBOUND' | 'OUTBOUND';
+  keterangan: string;
+  qtyMasuk: number;
+  qtyKeluar: number;
+  saldoBerjalan: number;
+  status: string;
+  pic: string | null;
+  nilaiFifo?: number;
+};
+
+export type LedgerPayload = {
+  ok: boolean;
+  error?: string;
+  sku?: { kodeBarang: string; namaBarang: string; kategori: string | null; satuan: string; minStok: number; aktif: boolean };
+  openingBalance?: number;
+  totalMasuk?: number;
+  totalKeluar?: number;
+  sisa?: number;
+  status?: string;
+  fifo?: LedgerFifoSummary;
+  rows?: LedgerRow[];
+  period?: { from: string; to: string };
+};

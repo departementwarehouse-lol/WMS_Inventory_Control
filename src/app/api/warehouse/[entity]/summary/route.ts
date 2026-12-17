@@ -1,7 +1,8 @@
-﻿import { and, eq, gte, lt, lte, ne, sql } from 'drizzle-orm';
+﻿import { and, asc, eq, gte, lt, lte, ne, sql } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 
 import { inboundLog, masterBarang, outboundLog } from '@/db/schema/warehouse';
+import { computeFifoLayers } from '@/lib/fifo';
 import { WITA_TIME_ZONE } from '@/lib/normalize';
 import { getStockStatus, monthRange, normalizeDateRange } from '@/lib/warehouse';
 import { requireWarehouseContext } from '@/lib/warehouse-api';
@@ -56,7 +57,7 @@ export async function GET(
     const { month, from, to } = range;
     const { start: monthStart, end: monthEnd } = monthRange(month);
 
-    const [barangRows, inboundBefore, inboundInRange, outboundBefore, outboundInRange, inboundMonthRows, outboundMonthRows] = await Promise.all([
+    const [barangRows, inboundBefore, inboundInRange, outboundBefore, outboundInRange, inboundMonthRows, outboundMonthRows, fifoInboundRows, fifoOutboundRows] = await Promise.all([
       db
         .select({
           kodeBarang: masterBarang.kodeBarang,
@@ -110,12 +111,48 @@ export async function GET(
         .select({ noDo: outboundLog.noDo })
         .from(outboundLog)
         .where(and(OUTBOUND_DEDUCTED_SQL, gte(outboundLog.tanggalOrder, monthStart), lte(outboundLog.tanggalOrder, monthEnd))),
+      // Seluruh histori lot masuk s.d. akhir periode (replay FIFO per SKU).
+      db
+        .select({
+          kodeBarang: inboundLog.kodeBarang,
+          id: inboundLog.id,
+          tanggal: inboundLog.tanggal,
+          noDokumen: inboundLog.noDokumen,
+          qtyLolosQc: inboundLog.qtyLolosQc,
+          hargaSatuan: inboundLog.hargaSatuan,
+        })
+        .from(inboundLog)
+        .where(and(INBOUND_ACCEPTED_SQL, lte(inboundLog.tanggal, to)))
+        .orderBy(asc(inboundLog.tanggal), asc(inboundLog.id)),
+      db
+        .select({
+          kodeBarang: outboundLog.kodeBarang,
+          id: outboundLog.id,
+          tanggal: outboundLog.tanggalOrder,
+          qty: outboundLog.qty,
+        })
+        .from(outboundLog)
+        .where(and(OUTBOUND_DEDUCTED_SQL, lte(outboundLog.tanggalOrder, to)))
+        .orderBy(asc(outboundLog.tanggalOrder), asc(outboundLog.id)),
     ]);
 
     const inBeforeMap = new Map(inboundBefore.map((r) => [r.kodeBarang, toNum(r.total)]));
     const inRangeMap = new Map(inboundInRange.map((r) => [r.kodeBarang, toNum(r.total)]));
     const outBeforeMap = new Map(outboundBefore.map((r) => [r.kodeBarang, toNum(r.total)]));
     const outRangeMap = new Map(outboundInRange.map((r) => [r.kodeBarang, toNum(r.total)]));
+
+    const fifoInboundBySku = new Map<string, Array<{ id: number; tanggal: string; noDokumen: string; qtyLolosQc: number; hargaSatuan: number }>>();
+    for (const r of fifoInboundRows) {
+      const arr = fifoInboundBySku.get(r.kodeBarang) ?? [];
+      arr.push({ id: r.id, tanggal: r.tanggal, noDokumen: r.noDokumen, qtyLolosQc: toNum(r.qtyLolosQc), hargaSatuan: toNum(r.hargaSatuan) });
+      fifoInboundBySku.set(r.kodeBarang, arr);
+    }
+    const fifoOutboundBySku = new Map<string, Array<{ id: number; tanggal: string; qty: number }>>();
+    for (const r of fifoOutboundRows) {
+      const arr = fifoOutboundBySku.get(r.kodeBarang) ?? [];
+      arr.push({ id: r.id, tanggal: r.tanggal, qty: toNum(r.qty) });
+      fifoOutboundBySku.set(r.kodeBarang, arr);
+    }
 
     const stock = barangRows.map((row) => {
       const masterStokAwal = toNum(row.stokAwal);
@@ -129,6 +166,12 @@ export async function GET(
       const stokAwal = masterStokAwal + inBefore - outBefore;
       const sisa = stokAwal + stokMasuk - stokKeluar;
       const status = getStockStatus(sisa, minStok);
+      const fifo = computeFifoLayers({
+        stokAwal: masterStokAwal,
+        fallbackHpp: hppSatuan,
+        inboundLots: fifoInboundBySku.get(row.kodeBarang) || [],
+        outboundEvents: fifoOutboundBySku.get(row.kodeBarang) || [],
+      });
       return {
         kodeBarang: row.kodeBarang,
         namaBarang: row.namaBarang,
@@ -143,6 +186,8 @@ export async function GET(
         hppSatuan,
         status,
         aktif: row.aktif,
+        nilaiSisaFifo: fifo.totalNilaiSisaFifo,
+        avgCostFifo: fifo.avgCostFifo,
       };
     });
 
@@ -156,6 +201,7 @@ export async function GET(
       totalInboundBulanBerjalan: inboundMonthRows.length,
       totalSisaStok: activeStock.reduce((acc, s) => acc + s.sisa, 0),
       totalNilaiSisaStok: activeStock.reduce((acc, s) => acc + s.sisa * s.hppSatuan, 0),
+      totalNilaiSisaStokFifo: activeStock.reduce((acc, s) => acc + s.nilaiSisaFifo, 0),
       totalStokMasuk: activeStock.reduce((acc, s) => acc + s.stokMasuk, 0),
       totalNilaiStokMasuk: activeStock.reduce((acc, s) => acc + s.stokMasuk * s.hppSatuan, 0),
     };

@@ -3,37 +3,11 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import DialogModal from '@/components/ui/DialogModal';
 import TablePagination, { paginate } from '@/components/ui/TablePagination';
-import type { StockItem, WorkspaceSummary, WorkspaceUser, WarehouseEntity } from './types';
+import type { LedgerPayload, LedgerRow, StockItem, WorkspaceSummary, WorkspaceUser, WarehouseEntity } from './types';
 import { StatusPill, buttonGhost, inputStyle, kpiGrid, panel, tableStyle, td, th } from './shared';
 
 type ToastTone = 'success' | 'error' | 'info' | 'warning';
 type Summary = WorkspaceSummary;
-
-type LedgerRow = {
-  id: string;
-  tanggal: string;
-  noDokumen: string;
-  jenis: 'INBOUND' | 'OUTBOUND';
-  keterangan: string;
-  qtyMasuk: number;
-  qtyKeluar: number;
-  saldoBerjalan: number;
-  status: string;
-  pic: string | null;
-};
-
-type LedgerPayload = {
-  ok: boolean;
-  error?: string;
-  sku?: { kodeBarang: string; namaBarang: string; kategori: string | null; satuan: string; minStok: number; aktif: boolean };
-  openingBalance?: number;
-  totalMasuk?: number;
-  totalKeluar?: number;
-  sisa?: number;
-  status?: string;
-  rows?: LedgerRow[];
-  period?: { from: string; to: string };
-};
 
 function canManage(role: string) {
   return ['SPV', 'SUPERVISOR', 'HOD'].includes(String(role || '').toUpperCase());
@@ -195,7 +169,7 @@ export default function StockTab({
   const metrics = [
     { label: 'Total SKU Aktif', value: fmtInt(summary?.totalSkuAktif ?? 0), accent: color },
     { label: 'Total Sisa Stok', value: fmtInt(summary?.totalSisaStok ?? 0), accent: '#0f172a' },
-    { label: 'Total Nilai Sisa Stok', value: fmtRupiah(summary?.totalNilaiSisaStok ?? 0), accent: '#047857' },
+    { label: 'Total Nilai Sisa Stok', value: fmtRupiah(summary?.totalNilaiSisaStok ?? 0), accent: '#047857', hint: summary?.totalNilaiSisaStokFifo !== undefined ? `FIFO: ${fmtRupiah(summary.totalNilaiSisaStokFifo)}` : undefined },
     { label: 'Total Stok Masuk', value: fmtInt(summary?.totalStokMasuk ?? 0), accent: '#0f172a' },
     { label: 'Total Nilai Stok Masuk', value: fmtRupiah(summary?.totalNilaiStokMasuk ?? 0), accent: '#047857' },
   ];
@@ -403,6 +377,7 @@ export default function StockTab({
           <div key={m.label} style={{ ...panel, padding: '14px 16px', minWidth: 0 }}>
             <div style={{ fontSize: 12, color: '#64748b', fontWeight: 600 }}>{m.label}</div>
             <div style={{ marginTop: 6, fontSize: 22, fontWeight: 800, color: m.accent, lineHeight: 1.15, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>{m.value}</div>
+            {m.hint ? <div style={{ marginTop: 4, fontSize: 11, color: '#64748b', fontWeight: 600 }}>{m.hint}</div> : null}
           </div>
         ))}
       </div>
@@ -555,6 +530,7 @@ export default function StockTab({
                   <td style={{ ...td, whiteSpace: 'normal', minWidth: 180 }}>{r.keterangan}</td>
                   <td style={{ ...numTd, color: r.jenis === 'INBOUND' ? '#047857' : '#b45309', fontWeight: 700 }}>
                     {r.jenis === 'INBOUND' ? `+${fmtNum(r.qtyMasuk)}` : `-${fmtNum(r.qtyKeluar)}`}
+                    {r.nilaiFifo !== undefined ? <div style={{ fontSize: 10, fontWeight: 600, color: '#94a3b8' }}>FIFO: {fmtRupiah(r.nilaiFifo)}</div> : null}
                   </td>
                   <td style={{ ...numTd, fontWeight: 700, color: r.saldoBerjalan < 0 ? '#DC2626' : '#0f172a' }}>{fmtNum(r.saldoBerjalan)}</td>
                 </tr>
@@ -563,6 +539,55 @@ export default function StockTab({
           </table>
         </div>
         <TablePagination total={ledgerRows.length} page={ledgerPage} pageSize={10} onPageChange={setLedgerPage} />
+
+        {ledger?.fifo && (
+          <div style={{ marginTop: 16 }}>
+            <div style={{ fontSize: 13, fontWeight: 800, color: '#0f172a', marginBottom: 8 }}>Valuasi &amp; Layer FIFO Tersisa</div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10, marginBottom: 10 }}>
+              <Info label="Total Nilai Sisa (FIFO)" value={fmtRupiah(Number(ledger.fifo.totalNilaiSisaFifo ?? 0))} />
+              <Info label="Rata-rata Harga FIFO / unit" value={fmtRupiah(Number(ledger.fifo.avgCostFifo ?? 0))} />
+            </div>
+            {ledger.fifo.fallbackHppUsed ? (
+              <div style={{ marginBottom: 8, fontSize: 11, color: '#92400e', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 8, padding: '6px 10px' }}>
+                Sebagian layer memakai fallback HPP (lot inbound berharga 0 atau stok awal tanpa lot).
+              </div>
+            ) : null}
+            <div style={{ overflowX: 'auto', border: '1px solid #e5e7eb', borderRadius: 10 }}>
+              <table style={{ ...tableStyle, minWidth: 680 }}>
+                <thead>
+                  <tr>
+                    <th style={th}>Tanggal Lot</th>
+                    <th style={th}>No Dokumen</th>
+                    <th style={{ ...th, textAlign: 'right' }}>Qty Sisa</th>
+                    <th style={{ ...th, textAlign: 'right' }}>Harga / Unit</th>
+                    <th style={{ ...th, textAlign: 'right' }}>Subtotal</th>
+                    <th style={th}>Sumber Harga</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {ledger.fifo.remainingLayers.length === 0 ? (
+                    <tr><td style={td} colSpan={6}><span style={{ color: '#6b7280' }}>Tidak ada layer tersisa.</span></td></tr>
+                  ) : ledger.fifo.remainingLayers.map((l, idx) => (
+                    <tr key={`${l.tanggal}-${l.noDokumen || '-'}-${idx}`}>
+                      <td style={td}>{l.tanggal || '-'}</td>
+                      <td style={td}>{l.noDokumen || '-'}</td>
+                      <td style={numTd}>{fmtNum(l.qtySisa)}</td>
+                      <td style={numTd}>{fmtRupiah(l.hargaSatuan)}</td>
+                      <td style={numTd}>{fmtRupiah(l.nilai)}</td>
+                      <td style={td}>
+                        {l.isFallbackHpp ? (
+                          <span style={{ display: 'inline-block', padding: '3px 8px', borderRadius: 999, fontSize: 10, fontWeight: 700, color: '#92400e', background: '#fef3c7', border: '1px solid #fde68a' }}>Fallback HPP</span>
+                        ) : (
+                          <span style={{ display: 'inline-block', padding: '3px 8px', borderRadius: 999, fontSize: 10, fontWeight: 700, color: '#047857', background: '#edf7f1', border: '1px solid #c9e8d5' }}>Lot PO/Inbound</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
       </DialogModal>
 
       {/* Edit Min Stok & HPP */}
