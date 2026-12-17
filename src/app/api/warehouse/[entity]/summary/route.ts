@@ -57,7 +57,7 @@ export async function GET(
     const { month, from, to } = range;
     const { start: monthStart, end: monthEnd } = monthRange(month);
 
-    const [barangRows, inboundBefore, inboundInRange, outboundBefore, outboundInRange, inboundMonthRows, outboundMonthRows, fifoInboundRows, fifoOutboundRows] = await Promise.all([
+    const [barangRows, inboundBefore, inboundInRange, outboundBefore, outboundInRange, inboundMonthRows, outboundMonthRows, fifoInboundRows, fifoOutboundRows, pendingQcRows] = await Promise.all([
       db
         .select({
           kodeBarang: masterBarang.kodeBarang,
@@ -134,6 +134,11 @@ export async function GET(
         .from(outboundLog)
         .where(and(OUTBOUND_DEDUCTED_SQL, lte(outboundLog.tanggalOrder, to)))
         .orderBy(asc(outboundLog.tanggalOrder), asc(outboundLog.id)),
+      // Notifikasi sidebar: seluruh PENDING_QC entity, tanpa filter bulan/status.
+      db
+        .select({ total: sql<number>`count(*)::int` })
+        .from(inboundLog)
+        .where(eq(inboundLog.statusQc, 'PENDING_QC')),
     ]);
 
     const inBeforeMap = new Map(inboundBefore.map((r) => [r.kodeBarang, toNum(r.total)]));
@@ -199,6 +204,7 @@ export async function GET(
       jumlahHabis: activeStock.filter((s) => s.status === 'HABIS').length,
       totalDoBulanBerjalan: new Set(outboundMonthRows.map((r) => r.noDo)).size,
       totalInboundBulanBerjalan: inboundMonthRows.length,
+      pendingQcCount: toNum(pendingQcRows[0]?.total),
       totalSisaStok: activeStock.reduce((acc, s) => acc + s.sisa, 0),
       totalNilaiSisaStok: activeStock.reduce((acc, s) => acc + s.sisa * s.hppSatuan, 0),
       totalNilaiSisaStokFifo: activeStock.reduce((acc, s) => acc + s.nilaiSisaFifo, 0),

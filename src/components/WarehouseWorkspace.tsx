@@ -191,8 +191,9 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
   const counts = useMemo(() => {
     const activeDo = outboundRows.filter((r) => ['DRAFT', 'PICKED', 'DISPATCHED'].includes(String(r.status || '').toUpperCase())).length;
     const openOpname = opnameRows.filter((r) => String(r.statusRekonsiliasi || '').toUpperCase() === 'OPEN').length;
-    return { activeDo, openOpname };
-  }, [outboundRows, opnameRows]);
+    const pendingQc = summary?.pendingQcCount ?? 0;
+    return { activeDo, openOpname, pendingQc };
+  }, [outboundRows, opnameRows, summary]);
 
   const activeTabLabel: Record<WorkspaceTabKey, string> = { stok: 'Kontrol Stok', inbound: 'Inbound & QC', outbound: 'Outbound DO', opname: 'Stock Opname', procurement: 'Pengajuan Order' };
 
@@ -249,7 +250,7 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
         <OpnameTab entity={entity} color={color} busy={busy} rows={opnameRows} periode={opnamePeriode} onPeriodeChange={setOpnamePeriode} onSearch={() => void loadOpname()} postJson={postJson} pushToast={pushToast} setBusy={setBusy} onReload={async () => { await loadOpname({ silent: true }); await loadSummary({ silent: true }); }} user={user} stockOptions={stock} />
       )}
       {tab === 'procurement' && (
-        <ProcurementTab entity={entity} color={color} busy={busy} rows={procRows} query={procQ} statusFilter={procStatus} onQueryChange={setProcQ} onStatusChange={setProcStatus} onSearch={() => void loadProc()} postJson={postJson} pushToast={pushToast} setBusy={setBusy} onReload={async () => { await loadProc({ silent: true }); }} stockOptions={stock} user={user} />
+        <ProcurementTab entity={entity} color={color} busy={busy} rows={procRows} query={procQ} statusFilter={procStatus} onQueryChange={setProcQ} onStatusChange={setProcStatus} onSearch={() => void loadProc()} postJson={postJson} pushToast={pushToast} setBusy={setBusy} onReload={async () => { await loadProc({ silent: true }); await loadSummary({ silent: true }); }} stockOptions={stock} user={user} />
       )}
     </AppShell>
   );

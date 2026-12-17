@@ -63,7 +63,7 @@ export default function AppShell({
   workspaceNav?: {
     activeTab: WorkspaceTabKey;
     onTabChange: (tab: WorkspaceTabKey) => void;
-    counts?: { activeDo?: number; openOpname?: number };
+    counts?: { activeDo?: number; openOpname?: number; pendingQc?: number };
   };
   children: ReactNode;
 }) {
@@ -104,7 +104,7 @@ export default function AppShell({
 
   const workspaceTabs: { key: WorkspaceTabKey; label: string; icon: IconName; badge?: number; badgeTone?: 'warn' | 'danger' }[] = [
     { key: 'stok', label: 'Kontrol Stok', icon: 'layers' },
-    { key: 'inbound', label: 'Inbound & QC', icon: 'inbox' },
+    { key: 'inbound', label: 'Inbound & QC', icon: 'inbox', badge: workspaceNav?.counts?.pendingQc && workspaceNav.counts.pendingQc > 0 ? workspaceNav.counts.pendingQc : undefined, badgeTone: 'warn' },
     { key: 'outbound', label: 'Outbound DO', icon: 'truck', badge: workspaceNav?.counts?.activeDo || undefined, badgeTone: 'warn' },
     { key: 'opname', label: 'Stock Opname', icon: 'clipboard-check', badge: workspaceNav?.counts?.openOpname || undefined, badgeTone: 'danger' },
     { key: 'procurement', label: 'Pengajuan Order', icon: 'file-text' },

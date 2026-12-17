@@ -40,6 +40,7 @@ export type WorkspaceSummary = {
   totalNilaiSisaStokFifo?: number;
   totalStokMasuk: number;
   totalNilaiStokMasuk: number;
+  pendingQcCount?: number;
 };
 
 export type InboundItem = {
