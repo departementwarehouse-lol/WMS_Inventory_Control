@@ -14,9 +14,13 @@ type TrialRow = { accountId: number; code: string; name: string; normalBalance: 
 type LedgerData = { filters: { month: string; from: string; to: string; accountId: number | null }; account: { id: number; code: string; name: string; normalBalance: string } | null; openingBalance: number; rows: LedgerRow[]; trialBalance: TrialRow[]; totals: { debit: number; credit: number; saldo: number } };
 type AccountModalState = { id?: number; code: string; name: string; category: string; parentCode: string; normalBalance: string; isActive: boolean };
 type JournalLineDraft = { key: string; accountId: string; debit: string; credit: string; memo: string };
-type FatIconName = 'accounts' | 'journal' | 'ledger';
+type FatInvoiceItem = { id?: number; kodeBarang: string | null; namaBarang: string | null; qty: number; unitPrice: number; subtotal: number };
+type FatInvoice = { id: number; type: string; invoiceNo: string; date: string; dueDate: string | null; partnerName: string | null; refDoOrPo: string | null; subtotal: number; taxRate: number; taxAmount: number; totalAmount: number; paidAmount: number; status: string; notes: string | null; createdBy: string | null; items: FatInvoiceItem[] };
+type InvoiceItemDraft = { key: string; kodeBarang: string; namaBarang: string; qty: string; unitPrice: string };
+type SourceRow = { ref: string; partnerName: string; date: string; totalQty: number; skuCount?: number; totalNilai?: number };
+type FatIconName = 'accounts' | 'journal' | 'ledger' | 'receivable' | 'payable';
 type LedgerFilters = { accountId: string; month: string; from: string; to: string };
-type FatView = 'menu' | 'accounts' | 'journals' | 'ledger';
+type FatView = 'menu' | 'accounts' | 'journals' | 'ledger' | 'ar' | 'ap';
 
 const CATEGORIES = ['ASSET', 'LIABILITY', 'EQUITY', 'REVENUE', 'COGS', 'EXPENSE'];
 const NORMAL_BALANCES = ['DEBIT', 'CREDIT'];
@@ -25,6 +29,8 @@ const FAT_MENU: Array<{ key: FatView; label: string; desc: string; icon: FatIcon
   { key: 'accounts', label: 'Daftar Akun (CoA)', desc: 'Kelola master akun 1-xxxx s.d. 6-xxxx.', icon: 'accounts' },
   { key: 'journals', label: 'Jurnal Umum', desc: 'Input jurnal double-entry, posting & void.', icon: 'journal' },
   { key: 'ledger', label: 'Buku Besar & Neraca Saldo', desc: 'Mutasi per akun & saldo kumulatif.', icon: 'ledger' },
+  { key: 'ar', label: 'Faktur Penjualan (AR)', desc: 'Tarik dari No. DO Outbound, status bayar, cetak PDF, pelunasan.', icon: 'receivable' },
+  { key: 'ap', label: 'Faktur Pembelian (AP)', desc: 'Tarik dari PO Procurement, status bayar, cetak PDF, pelunasan.', icon: 'payable' },
 ];
 
 function FatIcon({ name, size = 20 }: { name: FatIconName; size?: number }) {
@@ -36,6 +42,10 @@ function FatIcon({ name, size = 20 }: { name: FatIconName; size?: number }) {
       return <svg {...common}><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z" /><path d="M14 3v5h5" /><path d="M9 13h6M9 17h6" /></svg>;
     case 'ledger':
       return <svg {...common}><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" /><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z" /><path d="M9 7h7M9 11h7" /></svg>;
+    case 'receivable':
+      return <svg {...common}><circle cx="12" cy="12" r="9" /><path d="M12 7v10" /><path d="m8 13 4 4 4-4" /></svg>;
+    case 'payable':
+      return <svg {...common}><circle cx="12" cy="12" r="9" /><path d="M12 17V7" /><path d="m8 11 4-4 4 4" /></svg>;
   }
 }
 
@@ -95,6 +105,23 @@ export default function FatTab({
   const [ledgerModalOpen, setLedgerModalOpen] = useState(false);
   const [ledger, setLedger] = useState<LedgerData | null>(null);
   const [ledgerLoading, setLedgerLoading] = useState(false);
+
+  const [invoiceType, setInvoiceType] = useState<'AR' | 'AP'>('AR');
+  const [invoices, setInvoices] = useState<FatInvoice[]>([]);
+  const [invoicesLoading, setInvoicesLoading] = useState(false);
+  const [invoiceFilters, setInvoiceFilters] = useState({ status: '', month: thisMonthIso(), from: '', to: '', q: '' });
+  const [invoiceFilterDraft, setInvoiceFilterDraft] = useState(invoiceFilters);
+  const [invoiceFilterOpen, setInvoiceFilterOpen] = useState(false);
+  const [invoiceModalOpen, setInvoiceModalOpen] = useState(false);
+  const [invoiceHeader, setInvoiceHeader] = useState({ invoiceNo: '', date: todayWitaIso(), dueDate: '', partnerName: '', refDoOrPo: '', taxRate: '0', notes: '' });
+  const [invoiceItems, setInvoiceItems] = useState<InvoiceItemDraft[]>([]);
+  const [invoiceSaving, setInvoiceSaving] = useState(false);
+  const [sources, setSources] = useState<SourceRow[]>([]);
+  const [sourceRef, setSourceRef] = useState('');
+  const [paymentModal, setPaymentModal] = useState<{ invoice: FatInvoice; date: string; method: string; cashAccountId: string; amount: string; notes: string } | null>(null);
+  const [paymentSaving, setPaymentSaving] = useState(false);
+  const [voidModal, setVoidModal] = useState<FatInvoice | null>(null);
+  const [voidBusy, setVoidBusy] = useState(false);
 
   const loadAccounts = useCallback(async () => {
     setAccountsLoading(true);
@@ -274,7 +301,162 @@ export default function FatTab({
     void loadLedger(ledgerDraft);
   }
 
-  const viewLabel = view === 'accounts' ? 'Daftar Akun (CoA)' : view === 'journals' ? 'Jurnal Umum' : view === 'ledger' ? 'Buku Besar & Neraca Saldo' : '';
+  async function loadInvoices(type: 'AR' | 'AP' = invoiceType, filters = invoiceFilters) {
+    setInvoicesLoading(true);
+    try {
+      const qs = new URLSearchParams({ type });
+      if (filters.status) qs.set('status', filters.status);
+      if (filters.from) qs.set('from', filters.from);
+      if (filters.to) qs.set('to', filters.to);
+      if (!filters.from && !filters.to && filters.month) qs.set('month', filters.month);
+      if (filters.q) qs.set('q', filters.q);
+      const res = await fetch(`${apiBase}/invoices?${qs.toString()}`, { cache: 'no-store' });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.ok) throw new Error(json?.error || `Gagal memuat faktur (${res.status}).`);
+      setInvoices(json.rows ?? []);
+    } catch (e) {
+      pushToast('error', e instanceof Error ? e.message : 'Gagal memuat faktur.');
+      setInvoices([]);
+    } finally {
+      setInvoicesLoading(false);
+    }
+  }
+
+  async function loadSources(type: 'AR' | 'AP') {
+    try {
+      const res = await fetch(`${apiBase}/sources?type=${type}`, { cache: 'no-store' });
+      const json = await res.json().catch(() => null);
+      setSources(res.ok && json?.ok ? (json.rows ?? []) : []);
+    } catch {
+      setSources([]);
+    }
+  }
+
+  function openCreateInvoice(type: 'AR' | 'AP') {
+    setInvoiceType(type);
+    setInvoiceHeader({ invoiceNo: '', date: todayWitaIso(), dueDate: '', partnerName: '', refDoOrPo: '', taxRate: '0', notes: '' });
+    setInvoiceItems([]);
+    setSourceRef('');
+    setInvoiceModalOpen(true);
+    void loadSources(type);
+  }
+
+  async function pullSource(ref: string) {
+    setSourceRef(ref);
+    if (!ref) return;
+    const src = sources.find((s) => s.ref === ref);
+    setInvoiceHeader((prev) => ({ ...prev, refDoOrPo: ref, partnerName: src?.partnerName || prev.partnerName }));
+    try {
+      const res = await fetch(`${apiBase}/sources?type=${invoiceType}&ref=${encodeURIComponent(ref)}`, { cache: 'no-store' });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.ok) {
+        setInvoiceItems((json.items ?? []).map((it: any) => ({
+          key: makeKey(),
+          kodeBarang: String(it.kodeBarang ?? ''),
+          namaBarang: String(it.namaBarang ?? ''),
+          qty: String(it.qty ?? ''),
+          unitPrice: String(it.unitPrice ?? ''),
+        })));
+        if (json.partnerName && !src?.partnerName) setInvoiceHeader((prev) => ({ ...prev, partnerName: String(json.partnerName) }));
+      }
+    } catch {
+      // non-blocking
+    }
+  }
+
+  const invoiceTotals = useMemo(() => {
+    const subtotal = invoiceItems.reduce((a, it) => a + Math.max(0, toNum(it.qty)) * Math.max(0, toNum(it.unitPrice)), 0);
+    const taxRate = Math.max(0, toNum(invoiceHeader.taxRate));
+    const taxAmount = Math.round(((subtotal * taxRate) / 100 + Number.EPSILON) * 100) / 100;
+    return { subtotal, taxRate, taxAmount, total: subtotal + taxAmount };
+  }, [invoiceItems, invoiceHeader.taxRate]);
+
+  function updateInvoiceItem(key: string, patch: Partial<InvoiceItemDraft>) {
+    setInvoiceItems((prev) => prev.map((it) => (it.key === key ? { ...it, ...patch } : it)));
+  }
+  function addInvoiceItem() {
+    setInvoiceItems((prev) => [...prev, { key: makeKey(), kodeBarang: '', namaBarang: '', qty: '', unitPrice: '' }]);
+  }
+  function removeInvoiceItem(key: string) {
+    setInvoiceItems((prev) => prev.filter((it) => it.key !== key));
+  }
+
+  async function saveInvoice() {
+    if (invoiceSaving) return;
+    const items = invoiceItems.filter((it) => toNum(it.qty) > 0);
+    if (items.length === 0) { pushToast('error', 'Minimal 1 item dengan qty > 0.'); return; }
+    setInvoiceSaving(true);
+    try {
+      await postJson(`${apiBase}/invoices`, 'POST', {
+        type: invoiceType,
+        invoiceNo: invoiceHeader.invoiceNo.trim() || undefined,
+        date: invoiceHeader.date,
+        dueDate: invoiceHeader.dueDate || undefined,
+        partnerName: invoiceHeader.partnerName.trim() || undefined,
+        refDoOrPo: invoiceHeader.refDoOrPo.trim() || undefined,
+        taxRate: invoiceTotals.taxRate,
+        notes: invoiceHeader.notes.trim() || undefined,
+        items: items.map((it) => ({ kodeBarang: it.kodeBarang || undefined, namaBarang: it.namaBarang || undefined, qty: toNum(it.qty), unitPrice: toNum(it.unitPrice) })),
+      });
+      pushToast('success', 'Faktur berhasil dibuat.');
+      setInvoiceModalOpen(false);
+      await loadInvoices();
+    } catch (e) {
+      pushToast('error', e instanceof Error ? e.message : 'Gagal menyimpan faktur.');
+    } finally {
+      setInvoiceSaving(false);
+    }
+  }
+
+  async function savePayment() {
+    if (!paymentModal || paymentSaving) return;
+    const amount = toNum(paymentModal.amount);
+    if (amount <= 0) { pushToast('error', 'Nominal pelunasan harus lebih dari 0.'); return; }
+    setPaymentSaving(true);
+    try {
+      await postJson(`${apiBase}/payments`, 'POST', {
+        invoiceId: paymentModal.invoice.id,
+        date: paymentModal.date,
+        method: paymentModal.method,
+        cashAccountId: paymentModal.cashAccountId ? Number(paymentModal.cashAccountId) : undefined,
+        amount,
+        notes: paymentModal.notes.trim() || undefined,
+      });
+      pushToast('success', 'Pelunasan berhasil dicatat.');
+      setPaymentModal(null);
+      await loadInvoices();
+    } catch (e) {
+      pushToast('error', e instanceof Error ? e.message : 'Gagal menyimpan pelunasan.');
+    } finally {
+      setPaymentSaving(false);
+    }
+  }
+
+  async function voidInvoice() {
+    if (!voidModal || voidBusy) return;
+    setVoidBusy(true);
+    try {
+      await postJson(`${apiBase}/invoices/${voidModal.id}`, 'PATCH', { action: 'VOID' });
+      pushToast('success', 'Faktur di-VOID.');
+      setVoidModal(null);
+      await loadInvoices();
+    } catch (e) {
+      pushToast('error', e instanceof Error ? e.message : 'Gagal membatalkan faktur.');
+    } finally {
+      setVoidBusy(false);
+    }
+  }
+
+  const cashAccountOptions = useMemo<SearchableOption[]>(
+    () => accounts.filter((a) => a.isActive && a.category === 'ASSET').map((a) => ({ value: String(a.id), label: `${a.code} — ${a.name}`, keywords: `${a.code} ${a.name}` })),
+    [accounts]
+  );
+  const invoiceSourceOptions = useMemo<SearchableOption[]>(
+    () => sources.map((s) => ({ value: s.ref, label: s.ref, subLabel: `${s.partnerName || '-'} · ${s.date || '-'}`, keywords: `${s.ref} ${s.partnerName || ''}` })),
+    [sources]
+  );
+
+  const viewLabel = view === 'accounts' ? 'Daftar Akun (CoA)' : view === 'journals' ? 'Jurnal Umum' : view === 'ledger' ? 'Buku Besar & Neraca Saldo' : view === 'ar' ? 'Faktur Penjualan (AR)' : view === 'ap' ? 'Faktur Pembelian (AP)' : '';
 
   return (
     <section style={{ marginTop: 14 }}>
@@ -295,14 +477,22 @@ export default function FatTab({
             <button
               key={m.key}
               type="button"
-              onClick={() => { if (m.key === 'ledger') openLedgerFilter(); else setView(m.key); }}
+              onClick={() => {
+                if (m.key === 'ledger') openLedgerFilter();
+                else if (m.key === 'ar' || m.key === 'ap') {
+                  const type = m.key === 'ar' ? 'AR' : 'AP';
+                  setInvoiceType(type);
+                  setView(m.key);
+                  void loadInvoices(type, invoiceFilters);
+                } else setView(m.key);
+              }}
               style={{ ...panel, textAlign: 'left', cursor: 'pointer', display: 'grid', gap: 8, border: '1px solid rgba(226,232,240,0.9)' }}
             >
               <span style={iconBox(color)}><FatIcon name={m.icon} size={20} /></span>
               <div style={{ fontSize: 13, fontWeight: 800, color: '#0f172a' }}>{m.label}</div>
               <div style={{ fontSize: 11, color: '#64748b' }}>{m.desc}</div>
               <div style={{ fontSize: 10, fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                {m.key === 'accounts' ? `${accounts.length} akun` : m.key === 'journals' ? `${journals.length} jurnal` : 'Per akun'}
+                {m.key === 'accounts' ? `${accounts.length} akun` : m.key === 'journals' ? `${journals.length} jurnal` : m.key === 'ar' || m.key === 'ap' ? 'Faktur & pelunasan' : 'Per akun'}
               </div>
             </button>
           ))}
@@ -448,6 +638,61 @@ export default function FatTab({
         </div>
       )}
 
+      {(view === 'ar' || view === 'ap') && (
+        <div style={panel}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+            <div style={{ fontSize: 13, fontWeight: 800, color: '#0f172a' }}>{view === 'ar' ? 'Faktur Penjualan (AR)' : 'Faktur Pembelian (AP)'}</div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button type="button" style={buttonGhost} onClick={() => { setInvoiceFilterDraft(invoiceFilters); setInvoiceFilterOpen(true); }}>Filter</button>
+              <button type="button" style={buttonPrimary(color)} onClick={() => openCreateInvoice(view === 'ar' ? 'AR' : 'AP')}>+ Buat Faktur</button>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
+            {[
+              `Tipe: ${invoiceType}`,
+              invoiceFilters.status ? `Status: ${invoiceFilters.status}` : 'Status: Semua',
+              invoiceFilters.from || invoiceFilters.to ? `${invoiceFilters.from || '(awal)'} s/d ${invoiceFilters.to || '(akhir)'}` : invoiceFilters.month || 'Semua Periode',
+              invoiceFilters.q ? `Cari: ${invoiceFilters.q}` : null,
+            ].filter((c): c is string => Boolean(c)).map((c, idx) => (
+              <span key={`${c}-${idx}`} style={chipStyle}>{c}</span>
+            ))}
+          </div>
+
+          <div style={{ overflowX: 'auto' }}>
+            <table style={tableStyle}>
+              <thead><tr><th style={th}>No Faktur</th><th style={th}>Tanggal</th><th style={th}>Partner</th><th style={th}>Ref DO/PO</th><th style={{ ...th, textAlign: 'right' }}>Total</th><th style={{ ...th, textAlign: 'right' }}>Dibayar</th><th style={th}>Status</th><th style={th}>Aksi</th></tr></thead>
+              <tbody>
+                {invoicesLoading ? <tr><td style={td} colSpan={8}>Memuat faktur...</td></tr> : invoices.length === 0 ? <tr><td style={td} colSpan={8}>Belum ada faktur.</td></tr> : invoices.map((inv) => (
+                  <tr key={inv.id}>
+                    <td style={{ ...td, fontWeight: 700 }}>{inv.invoiceNo}</td>
+                    <td style={td}>{inv.date}</td>
+                    <td style={{ ...td, whiteSpace: 'normal' }}>{inv.partnerName || '-'}</td>
+                    <td style={td}>{inv.refDoOrPo || '-'}</td>
+                    <td style={numTd}>{fmtRupiah(inv.totalAmount)}</td>
+                    <td style={numTd}>{fmtRupiah(inv.paidAmount)}</td>
+                    <td style={td}><StatusPill status={inv.status} /></td>
+                    <td style={td}>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        {inv.status !== 'PAID' && inv.status !== 'VOID' && (
+                          <button type="button" style={smallBtn(color)} onClick={() => setPaymentModal({ invoice: inv, date: todayWitaIso(), method: 'TRANSFER', cashAccountId: '', amount: String(Math.max(0, inv.totalAmount - inv.paidAmount)), notes: '' })}>Pelunasan</button>
+                        )}
+                        {inv.status !== 'VOID' && inv.paidAmount <= 0 && (
+                          <button type="button" style={{ ...smallBtn('#B91C1C'), color: '#B91C1C' }} onClick={() => setVoidModal(inv)}>Void</button>
+                        )}
+                        {inv.status !== 'VOID' && (
+                          <a href={`/fat/print/${entity.toLowerCase()}/${inv.id}`} target="_blank" rel="noreferrer" style={{ ...buttonGhost, minHeight: 32, padding: '4px 10px', fontSize: 12, textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}>Cetak</a>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       <DialogModal
         open={!!accountModal}
         title={accountModal?.id !== undefined ? 'Edit Akun CoA' : 'Tambah Akun CoA'}
@@ -572,6 +817,129 @@ export default function FatTab({
             <button type="button" style={{ ...buttonGhost, ...(ledgerDraft.from || ledgerDraft.to ? { borderColor: color, color, background: '#fff7ed' } : {}) }} onClick={() => setLedgerDraft({ ...ledgerDraft, from: '', to: '' })}>Semua Periode</button>
           </div>
         </div>
+      </DialogModal>
+
+      <DialogModal
+        open={invoiceFilterOpen}
+        title="Filter Faktur"
+        cancelLabel="Batal"
+        confirmLabel="Terapkan"
+        onClose={() => setInvoiceFilterOpen(false)}
+        onConfirm={() => { setInvoiceFilters(invoiceFilterDraft); setInvoiceFilterOpen(false); void loadInvoices(invoiceType, invoiceFilterDraft); }}
+        maxWidth={720}
+      >
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+          <label style={filterLabel}>
+            Status
+            <select style={{ ...inputStyle, width: 170 }} value={invoiceFilterDraft.status} onChange={(e) => setInvoiceFilterDraft({ ...invoiceFilterDraft, status: e.target.value })}>
+              <option value="">Semua Status</option>
+              {['UNPAID', 'PARTIAL', 'PAID', 'VOID'].map((s) => <option key={s} value={s}>{s}</option>)}
+            </select>
+          </label>
+          <label style={filterLabel}>Bulan<input style={{ ...inputStyle, width: 145 }} type="month" value={invoiceFilterDraft.month} onChange={(e) => setInvoiceFilterDraft({ ...invoiceFilterDraft, month: e.target.value })} /></label>
+          <label style={filterLabel}>Dari<input style={{ ...inputStyle, width: 140 }} type="date" value={invoiceFilterDraft.from} onChange={(e) => setInvoiceFilterDraft({ ...invoiceFilterDraft, from: e.target.value })} /></label>
+          <label style={filterLabel}>Sampai<input style={{ ...inputStyle, width: 140 }} type="date" value={invoiceFilterDraft.to} onChange={(e) => setInvoiceFilterDraft({ ...invoiceFilterDraft, to: e.target.value })} /></label>
+          <label style={{ ...filterLabel, flex: 1, minWidth: 200 }}>
+            Pencarian
+            <input style={inputStyle} value={invoiceFilterDraft.q} onChange={(e) => setInvoiceFilterDraft({ ...invoiceFilterDraft, q: e.target.value })} placeholder="No faktur / partner / ref..." />
+          </label>
+        </div>
+      </DialogModal>
+
+      <DialogModal
+        open={invoiceModalOpen}
+        title={`Buat Faktur ${invoiceType === 'AR' ? 'Penjualan (AR)' : 'Pembelian (AP)'}`}
+        description="Tarik dari sumber DO/PO atau isi manual."
+        confirmLabel={invoiceSaving ? 'Menyimpan...' : 'Simpan Faktur'}
+        cancelLabel="Batal"
+        onClose={() => !invoiceSaving && setInvoiceModalOpen(false)}
+        onConfirm={() => void saveInvoice()}
+        busy={invoiceSaving}
+        maxWidth={980}
+      >
+        <div style={{ display: 'grid', gap: 12 }}>
+          <div style={formGrid}>
+            <Field label="Tarik dari Sumber">
+              <SearchableSelect value={sourceRef} onChange={(v) => void pullSource(v)} options={invoiceSourceOptions} placeholder={invoiceType === 'AR' ? 'Pilih No DO...' : 'Pilih No PO...'} allowManual={false} emptyText="Sumber tidak ditemukan" />
+            </Field>
+            <Field label="No Faktur (opsional)"><input style={inputStyle} value={invoiceHeader.invoiceNo} onChange={(e) => setInvoiceHeader({ ...invoiceHeader, invoiceNo: e.target.value })} placeholder="Otomatis jika kosong" /></Field>
+            <Field label="Tanggal"><input style={inputStyle} type="date" value={invoiceHeader.date} onChange={(e) => setInvoiceHeader({ ...invoiceHeader, date: e.target.value })} /></Field>
+            <Field label="Jatuh Tempo"><input style={inputStyle} type="date" value={invoiceHeader.dueDate} onChange={(e) => setInvoiceHeader({ ...invoiceHeader, dueDate: e.target.value })} /></Field>
+            <Field label="Partner / Nama"><input style={inputStyle} value={invoiceHeader.partnerName} onChange={(e) => setInvoiceHeader({ ...invoiceHeader, partnerName: e.target.value })} /></Field>
+            <Field label="Ref DO/PO"><input style={inputStyle} value={invoiceHeader.refDoOrPo} onChange={(e) => setInvoiceHeader({ ...invoiceHeader, refDoOrPo: e.target.value })} /></Field>
+            <Field label="Pajak (%)"><input style={inputStyle} type="number" min={0} max={100} step="any" value={invoiceHeader.taxRate} onChange={(e) => setInvoiceHeader({ ...invoiceHeader, taxRate: e.target.value })} /></Field>
+            <Field label="Catatan"><input style={inputStyle} value={invoiceHeader.notes} onChange={(e) => setInvoiceHeader({ ...invoiceHeader, notes: e.target.value })} /></Field>
+          </div>
+
+          <div style={{ overflowX: 'auto', border: '1px solid #e5e7eb', borderRadius: 10 }}>
+            <table style={tableStyle}>
+              <thead><tr><th style={th}>SKU</th><th style={th}>Nama Barang</th><th style={{ ...th, textAlign: 'right' }}>Qty</th><th style={{ ...th, textAlign: 'right' }}>Harga</th><th style={{ ...th, textAlign: 'right' }}>Subtotal</th><th style={th}>Aksi</th></tr></thead>
+              <tbody>
+                {invoiceItems.length === 0 ? <tr><td style={td} colSpan={6}>Belum ada item. Tarik dari sumber atau tambah manual.</td></tr> : invoiceItems.map((it) => (
+                  <tr key={it.key}>
+                    <td style={td}><input style={inputStyle} value={it.kodeBarang} onChange={(e) => updateInvoiceItem(it.key, { kodeBarang: e.target.value })} /></td>
+                    <td style={td}><input style={inputStyle} value={it.namaBarang} onChange={(e) => updateInvoiceItem(it.key, { namaBarang: e.target.value })} /></td>
+                    <td style={td}><input style={{ ...inputStyle, width: 100 }} type="number" min={0} step="any" value={it.qty} onChange={(e) => updateInvoiceItem(it.key, { qty: e.target.value })} /></td>
+                    <td style={td}><input style={{ ...inputStyle, width: 120 }} type="number" min={0} step="any" value={it.unitPrice} onChange={(e) => updateInvoiceItem(it.key, { unitPrice: e.target.value })} /></td>
+                    <td style={numTd}>{fmtRupiah(toNum(it.qty) * toNum(it.unitPrice))}</td>
+                    <td style={td}><button type="button" style={{ ...buttonGhost, minHeight: 32, padding: '4px 10px' }} onClick={() => removeInvoiceItem(it.key)}>×</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+            <button type="button" style={buttonGhost} onClick={addInvoiceItem}>+ Tambah Item</button>
+            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', fontSize: 12, fontWeight: 700 }}>
+              <span>Subtotal: {fmtRupiah(invoiceTotals.subtotal)}</span>
+              <span>Pajak: {fmtRupiah(invoiceTotals.taxAmount)}</span>
+              <span style={{ color }}>Total: {fmtRupiah(invoiceTotals.total)}</span>
+            </div>
+          </div>
+        </div>
+      </DialogModal>
+
+      <DialogModal
+        open={!!paymentModal}
+        title="Catat Pelunasan"
+        description={paymentModal ? `${paymentModal.invoice.invoiceNo} · sisa ${fmtRupiah(Math.max(0, paymentModal.invoice.totalAmount - paymentModal.invoice.paidAmount))}` : undefined}
+        confirmLabel={paymentSaving ? 'Menyimpan...' : 'Simpan Pelunasan'}
+        cancelLabel="Batal"
+        onClose={() => !paymentSaving && setPaymentModal(null)}
+        onConfirm={() => void savePayment()}
+        busy={paymentSaving}
+        maxWidth={720}
+      >
+        {paymentModal && (
+          <div style={formGrid}>
+            <Field label="Tanggal"><input style={inputStyle} type="date" value={paymentModal.date} onChange={(e) => setPaymentModal({ ...paymentModal, date: e.target.value })} /></Field>
+            <Field label="Metode">
+              <select style={inputStyle} value={paymentModal.method} onChange={(e) => setPaymentModal({ ...paymentModal, method: e.target.value })}>
+                {['CASH', 'TRANSFER', 'GIRO'].map((m) => <option key={m} value={m}>{m}</option>)}
+              </select>
+            </Field>
+            <Field label="Akun Kas/Bank">
+              <SearchableSelect value={paymentModal.cashAccountId} onChange={(v) => setPaymentModal({ ...paymentModal, cashAccountId: v })} options={cashAccountOptions} placeholder="Pilih akun kas/bank..." allowManual={false} emptyText="Akun tidak ditemukan" />
+            </Field>
+            <Field label="Nominal"><input style={inputStyle} type="number" min={0} step="any" value={paymentModal.amount} onChange={(e) => setPaymentModal({ ...paymentModal, amount: e.target.value })} /></Field>
+            <Field label="Catatan"><input style={inputStyle} value={paymentModal.notes} onChange={(e) => setPaymentModal({ ...paymentModal, notes: e.target.value })} /></Field>
+          </div>
+        )}
+      </DialogModal>
+
+      <DialogModal
+        open={!!voidModal}
+        title="Void Faktur"
+        description={voidModal ? `Void faktur ${voidModal.invoiceNo}? Faktur tidak dapat di-void jika sudah ada pembayaran.` : undefined}
+        confirmLabel={voidBusy ? 'Memproses...' : 'Void Faktur'}
+        cancelLabel="Batal"
+        onClose={() => !voidBusy && setVoidModal(null)}
+        onConfirm={() => void voidInvoice()}
+        busy={voidBusy}
+        danger
+        maxWidth={520}
+      >
+        <div style={{ fontSize: 13, color: '#475569' }}>Status faktur akan menjadi VOID dan tidak dihitung pada laporan aktif.</div>
       </DialogModal>
     </section>
   );

@@ -164,6 +164,50 @@ export const fatJournalLines = pgTable('fat_journal_lines', {
   memo: varchar('memo', { length: 255 }),
 });
 
+export const fatPayments = pgTable('fat_payments', {
+  id: serial('id').primaryKey(),
+  invoiceId: integer('invoice_id').notNull().references(() => fatInvoices.id, { onDelete: 'cascade' }),
+  paymentNo: varchar('payment_no', { length: 60 }).notNull().unique(),
+  date: varchar('date', { length: 10 }).notNull(),
+  method: varchar('method', { length: 20 }).notNull().default('CASH'), // CASH | TRANSFER | GIRO
+  cashAccountId: integer('cash_account_id').references(() => fatAccounts.id),
+  amount: numeric('amount', { precision: 18, scale: 2 }).notNull().default('0'),
+  notes: text('notes'),
+  journalId: integer('journal_id').references(() => fatJournalEntries.id),
+  createdBy: varchar('created_by', { length: 150 }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const fatInvoices = pgTable('fat_invoices', {
+  id: serial('id').primaryKey(),
+  type: varchar('type', { length: 10 }).notNull(), // AR | AP
+  invoiceNo: varchar('invoice_no', { length: 60 }).notNull().unique(),
+  date: varchar('date', { length: 10 }).notNull(),
+  dueDate: varchar('due_date', { length: 10 }),
+  partnerName: varchar('partner_name', { length: 255 }),
+  refDoOrPo: varchar('ref_do_or_po', { length: 150 }),
+  subtotal: numeric('subtotal', { precision: 18, scale: 2 }).notNull().default('0'),
+  taxRate: numeric('tax_rate', { precision: 6, scale: 2 }).notNull().default('0'),
+  taxAmount: numeric('tax_amount', { precision: 18, scale: 2 }).notNull().default('0'),
+  totalAmount: numeric('total_amount', { precision: 18, scale: 2 }).notNull().default('0'),
+  paidAmount: numeric('paid_amount', { precision: 18, scale: 2 }).notNull().default('0'),
+  status: varchar('status', { length: 20 }).notNull().default('UNPAID'), // UNPAID | PARTIAL | PAID | VOID
+  journalId: integer('journal_id').references(() => fatJournalEntries.id),
+  notes: text('notes'),
+  createdBy: varchar('created_by', { length: 150 }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const fatInvoiceItems = pgTable('fat_invoice_items', {
+  id: serial('id').primaryKey(),
+  invoiceId: integer('invoice_id').notNull().references(() => fatInvoices.id, { onDelete: 'cascade' }),
+  kodeBarang: varchar('kode_barang', { length: 100 }),
+  namaBarang: varchar('nama_barang', { length: 255 }),
+  qty: numeric('qty', { precision: 18, scale: 3 }).notNull().default('0'),
+  unitPrice: numeric('unit_price', { precision: 18, scale: 2 }).notNull().default('0'),
+  subtotal: numeric('subtotal', { precision: 18, scale: 2 }).notNull().default('0'),
+});
+
 export type MasterBarang = typeof masterBarang.$inferSelect;
 export type NewMasterBarang = typeof masterBarang.$inferInsert;
 export type InboundLog = typeof inboundLog.$inferSelect;
@@ -182,3 +226,9 @@ export type FatJournalEntry = typeof fatJournalEntries.$inferSelect;
 export type NewFatJournalEntry = typeof fatJournalEntries.$inferInsert;
 export type FatJournalLine = typeof fatJournalLines.$inferSelect;
 export type NewFatJournalLine = typeof fatJournalLines.$inferInsert;
+export type FatInvoice = typeof fatInvoices.$inferSelect;
+export type NewFatInvoice = typeof fatInvoices.$inferInsert;
+export type FatInvoiceItem = typeof fatInvoiceItems.$inferSelect;
+export type NewFatInvoiceItem = typeof fatInvoiceItems.$inferInsert;
+export type FatPayment = typeof fatPayments.$inferSelect;
+export type NewFatPayment = typeof fatPayments.$inferInsert;
