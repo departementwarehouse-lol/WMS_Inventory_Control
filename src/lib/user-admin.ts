@@ -1,9 +1,17 @@
 import { normalizeWarehouseScope, type WarehouseScope } from './auth';
 
-export const USER_ROLES = ['SPV', 'SUPERVISOR', 'STAFF', 'HOD', 'FINANCE', 'VIEWER'] as const;
+export const USER_ROLES = ['SPV', 'SUPERVISOR', 'STAFF', 'HOD', 'FINANCE', 'ACCOUNTING', 'TAX', 'SUPER_ADMIN', 'VIEWER'] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 
-export const USER_MANAGEMENT_ROLES = ['SPV', 'SUPERVISOR', 'HOD'] as const;
+export const USER_MANAGEMENT_ROLES = ['SPV', 'SUPERVISOR', 'HOD', 'SUPER_ADMIN'] as const;
+
+// Akses modul FAT (Finance, Accounting & Tax). Scope gudang tetap diatur warehouse_scope.
+export const FAT_ACCESS_ROLES = ['FINANCE', 'ACCOUNTING', 'TAX', 'SPV', 'SUPERVISOR', 'HOD', 'SUPER_ADMIN'] as const;
+
+export function canAccessFat(role: unknown): boolean {
+  const normalized = String(role ?? '').trim().toUpperCase();
+  return (FAT_ACCESS_ROLES as readonly string[]).includes(normalized);
+}
 
 export function normalizeUserRole(value: unknown): UserRole | null {
   const raw = String(value ?? '').trim().toUpperCase();
@@ -58,7 +66,7 @@ export function validateCreateUserInput(input: {
 
   const role = normalizeUserRole(input.role);
   if (!role) {
-    return { ok: false, error: 'Role tidak valid. Gunakan SPV, SUPERVISOR, STAFF, HOD, FINANCE, atau VIEWER.' };
+    return { ok: false, error: 'Role tidak valid. Gunakan SPV, SUPERVISOR, STAFF, HOD, FINANCE, ACCOUNTING, TAX, SUPER_ADMIN, atau VIEWER.' };
   }
 
   const warehouseScope = normalizeWarehouseScope(input.warehouseScope);
@@ -104,7 +112,7 @@ export function validateUpdateUserInput(input: {
   if (input.role !== undefined) {
     const role = normalizeUserRole(input.role);
     if (!role) {
-      return { ok: false, error: 'Role tidak valid. Gunakan SPV, SUPERVISOR, STAFF, HOD, FINANCE, atau VIEWER.' };
+      return { ok: false, error: 'Role tidak valid. Gunakan SPV, SUPERVISOR, STAFF, HOD, FINANCE, ACCOUNTING, TAX, SUPER_ADMIN, atau VIEWER.' };
     }
     patch.role = role;
   }

@@ -8,7 +8,7 @@ export type WorkspaceUser = {
   warehouseScope?: string;
 };
 
-export type WorkspaceTabKey = 'stok' | 'inbound' | 'outbound' | 'opname' | 'procurement' | 'reports';
+export type WorkspaceTabKey = 'stok' | 'inbound' | 'outbound' | 'opname' | 'procurement' | 'reports' | 'fat';
 
 export type StockItem = {
   kodeBarang: string;

@@ -80,7 +80,7 @@ export default function AppShell({
   const canEpic = !isLoggedIn || scope === 'ALL' || scope === 'EPIC';
   const canGea = !isLoggedIn || scope === 'ALL' || scope === 'GEA';
   const canOverview = !isLoggedIn || scope === 'ALL';
-  const canManageUsers = isLoggedIn && ['SPV', 'SUPERVISOR', 'HOD'].includes(role);
+  const canManageUsers = isLoggedIn && ['SPV', 'SUPERVISOR', 'HOD', 'SUPER_ADMIN'].includes(role);
 
   useEffect(() => {
     function onDocDown(e: MouseEvent) {
@@ -102,13 +102,14 @@ export default function AppShell({
     }
   }
 
-  const workspaceTabs: { key: WorkspaceTabKey; label: string; icon: IconName; badge?: number; badgeTone?: 'warn' | 'danger' }[] = [
+  const workspaceTabs: { key: WorkspaceTabKey; label: string; icon: IconName; badge?: number; badgeTone?: 'warn' | 'danger'; roles?: string[] }[] = [
     { key: 'stok', label: 'Kontrol Stok', icon: 'layers' },
     { key: 'inbound', label: 'Inbound & QC', icon: 'inbox', badge: workspaceNav?.counts?.pendingQc && workspaceNav.counts.pendingQc > 0 ? workspaceNav.counts.pendingQc : undefined, badgeTone: 'warn' },
     { key: 'outbound', label: 'Outbound DO', icon: 'truck', badge: workspaceNav?.counts?.activeDo || undefined, badgeTone: 'warn' },
     { key: 'opname', label: 'Stock Opname', icon: 'clipboard-check', badge: workspaceNav?.counts?.openOpname || undefined, badgeTone: 'danger' },
     { key: 'procurement', label: 'Pengajuan Order', icon: 'file-text' },
     { key: 'reports', label: 'Laporan', icon: 'report' },
+    { key: 'fat', label: 'FAT / Akuntansi', icon: 'database', roles: ['FINANCE', 'ACCOUNTING', 'TAX', 'SPV', 'SUPERVISOR', 'HOD', 'SUPER_ADMIN'] },
   ];
 
   // Menu placeholder "Segera Hadir" disembunyikan sementara sampai modul siap.
@@ -180,7 +181,7 @@ export default function AppShell({
             <div className="wms-side-group">
               {!collapsed && <div className="wms-side-group-label">Operasional</div>}
               <div style={{ display: 'grid', gap: 4 }}>
-                {workspaceTabs.map((t) => {
+                {workspaceTabs.filter((t) => !t.roles || t.roles.includes(role)).map((t) => {
                   const active = workspaceNav.activeTab === t.key;
                   return (
                     <button

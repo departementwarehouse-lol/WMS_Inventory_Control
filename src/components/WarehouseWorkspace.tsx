@@ -10,6 +10,7 @@ import OutboundTab from '@/components/workspace/OutboundTab';
 import OpnameTab from '@/components/workspace/OpnameTab';
 import ProcurementTab from '@/components/workspace/ProcurementTab';
 import ReportsTab from '@/components/workspace/ReportsTab';
+import FatTab from '@/components/workspace/FatTab';
 import { entityColor, entityLabel, monthRange, thisMonthWita } from '@/components/workspace/shared';
 import type {
   InboundCounts,
@@ -281,7 +282,7 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
     return { activeDo, openOpname, pendingQc };
   }, [summary]);
 
-  const activeTabLabel: Record<WorkspaceTabKey, string> = { stok: 'Kontrol Stok', inbound: 'Inbound & QC', outbound: 'Outbound DO', opname: 'Stock Opname', procurement: 'Pengajuan Order', reports: 'Laporan' };
+  const activeTabLabel: Record<WorkspaceTabKey, string> = { stok: 'Kontrol Stok', inbound: 'Inbound & QC', outbound: 'Outbound DO', opname: 'Stock Opname', procurement: 'Pengajuan Order', reports: 'Laporan', fat: 'FAT / Akuntansi' };
 
   return (
     <AppShell
@@ -382,6 +383,9 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
           pushToast={pushToast}
           stockOptions={stock}
         />
+      )}
+      {tab === 'fat' && (
+        <FatTab entity={entity} color={color} busy={busy} postJson={postJson} pushToast={pushToast} user={user} />
       )}
     </AppShell>
   );

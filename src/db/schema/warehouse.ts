@@ -131,6 +131,39 @@ export const pengajuanOrderItems = pgTable('pengajuan_order_items', {
   totalNilai: numeric('total_nilai', { precision: 18, scale: 2 }).notNull().default('0'),
 });
 
+export const fatAccounts = pgTable('fat_accounts', {
+  id: serial('id').primaryKey(),
+  code: varchar('code', { length: 50 }).notNull().unique(),
+  name: varchar('name', { length: 255 }).notNull(),
+  category: varchar('category', { length: 30 }).notNull(), // ASSET | LIABILITY | EQUITY | REVENUE | COGS | EXPENSE
+  parentCode: varchar('parent_code', { length: 50 }),
+  normalBalance: varchar('normal_balance', { length: 10 }).notNull(), // DEBIT | CREDIT
+  isActive: boolean('is_active').notNull().default(true),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const fatJournalEntries = pgTable('fat_journal_entries', {
+  id: serial('id').primaryKey(),
+  journalNo: varchar('journal_no', { length: 50 }).notNull().unique(),
+  date: varchar('date', { length: 10 }).notNull(), // YYYY-MM-DD
+  period: varchar('period', { length: 7 }).notNull(), // YYYY-MM
+  description: text('description'),
+  sourceType: varchar('source_type', { length: 50 }),
+  sourceId: varchar('source_id', { length: 100 }),
+  status: varchar('status', { length: 20 }).notNull().default('DRAFT'), // DRAFT | POSTED | VOID
+  createdBy: varchar('created_by', { length: 150 }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const fatJournalLines = pgTable('fat_journal_lines', {
+  id: serial('id').primaryKey(),
+  journalId: integer('journal_id').notNull().references(() => fatJournalEntries.id, { onDelete: 'cascade' }),
+  accountId: integer('account_id').notNull().references(() => fatAccounts.id),
+  debit: numeric('debit', { precision: 18, scale: 2 }).notNull().default('0'),
+  credit: numeric('credit', { precision: 18, scale: 2 }).notNull().default('0'),
+  memo: varchar('memo', { length: 255 }),
+});
+
 export type MasterBarang = typeof masterBarang.$inferSelect;
 export type NewMasterBarang = typeof masterBarang.$inferInsert;
 export type InboundLog = typeof inboundLog.$inferSelect;
@@ -143,3 +176,9 @@ export type PengajuanOrder = typeof pengajuanOrder.$inferSelect;
 export type NewPengajuanOrder = typeof pengajuanOrder.$inferInsert;
 export type PengajuanOrderItem = typeof pengajuanOrderItems.$inferSelect;
 export type NewPengajuanOrderItem = typeof pengajuanOrderItems.$inferInsert;
+export type FatAccount = typeof fatAccounts.$inferSelect;
+export type NewFatAccount = typeof fatAccounts.$inferInsert;
+export type FatJournalEntry = typeof fatJournalEntries.$inferSelect;
+export type NewFatJournalEntry = typeof fatJournalEntries.$inferInsert;
+export type FatJournalLine = typeof fatJournalLines.$inferSelect;
+export type NewFatJournalLine = typeof fatJournalLines.$inferInsert;
