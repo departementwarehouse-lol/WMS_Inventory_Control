@@ -42,6 +42,7 @@ export type WorkspaceSummary = {
   totalNilaiStokMasuk: number;
   pendingQcCount?: number;
   activeDoCount?: number;
+  openOpnameCount?: number;
 };
 
 export type InboundItem = {
@@ -135,6 +136,27 @@ export type OpnameItem = {
   statusRekonsiliasi: string;
   alasanSelisih: string | null;
   pic: string | null;
+};
+
+export type OpnameCounts = {
+  OPEN: number;
+  APPROVED: number;
+  CANCELLED: number;
+  ALL: number;
+};
+
+export type OpnameKpi = {
+  totalOpname: number;
+  openCount: number;
+  approvedCount: number;
+  totalSelisihApproved: number;
+};
+
+export type OpnamePagination = {
+  page: number;
+  pageSize: number;
+  totalRows: number;
+  totalPages: number;
 };
 
 export type ProcurementLineItem = {

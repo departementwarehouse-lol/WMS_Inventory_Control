@@ -1,7 +1,7 @@
 ﻿import { and, asc, eq, gte, lt, lte, ne, sql } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 
-import { inboundLog, masterBarang, outboundLog } from '@/db/schema/warehouse';
+import { inboundLog, masterBarang, outboundLog, stockOpname } from '@/db/schema/warehouse';
 import { computeFifoLayers } from '@/lib/fifo';
 import { WITA_TIME_ZONE } from '@/lib/normalize';
 import { getStockStatus, monthRange, normalizeDateRange } from '@/lib/warehouse';
@@ -57,7 +57,7 @@ export async function GET(
     const { month, from, to } = range;
     const { start: monthStart, end: monthEnd } = monthRange(month);
 
-    const [barangRows, inboundBefore, inboundInRange, outboundBefore, outboundInRange, inboundMonthRows, outboundMonthRows, fifoInboundRows, fifoOutboundRows, pendingQcRows, activeDoRows] = await Promise.all([
+    const [barangRows, inboundBefore, inboundInRange, outboundBefore, outboundInRange, inboundMonthRows, outboundMonthRows, fifoInboundRows, fifoOutboundRows, pendingQcRows, activeDoRows, openOpnameRows] = await Promise.all([
       db
         .select({
           kodeBarang: masterBarang.kodeBarang,
@@ -144,6 +144,11 @@ export async function GET(
         .select({ total: sql<number>`count(distinct ${outboundLog.noDo})::int` })
         .from(outboundLog)
         .where(sql`${outboundLog.status} in ('DRAFT', 'PICKED', 'DISPATCHED')`),
+      // Badge sidebar Stock Opname: seluruh opname OPEN, tanpa filter periode.
+      db
+        .select({ total: sql<number>`count(*)::int` })
+        .from(stockOpname)
+        .where(eq(stockOpname.statusRekonsiliasi, 'OPEN')),
     ]);
 
     const inBeforeMap = new Map(inboundBefore.map((r) => [r.kodeBarang, toNum(r.total)]));
@@ -211,6 +216,7 @@ export async function GET(
       totalInboundBulanBerjalan: inboundMonthRows.length,
       pendingQcCount: toNum(pendingQcRows[0]?.total),
       activeDoCount: toNum(activeDoRows[0]?.total),
+      openOpnameCount: toNum(openOpnameRows[0]?.total),
       totalSisaStok: activeStock.reduce((acc, s) => acc + s.sisa, 0),
       totalNilaiSisaStok: activeStock.reduce((acc, s) => acc + s.sisa * s.hppSatuan, 0),
       totalNilaiSisaStokFifo: activeStock.reduce((acc, s) => acc + s.nilaiSisaFifo, 0),

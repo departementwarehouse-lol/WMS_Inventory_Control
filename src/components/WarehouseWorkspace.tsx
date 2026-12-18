@@ -14,7 +14,10 @@ import type {
   InboundCounts,
   InboundItem,
   InboundKpi,
+  OpnameCounts,
   OpnameItem,
+  OpnameKpi,
+  OpnamePagination,
   OutboundCounts,
   OutboundItem,
   OutboundKpi,
@@ -64,6 +67,13 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
   const [outboundPagination, setOutboundPagination] = useState<OutboundPagination | null>(null);
   const [opnameRows, setOpnameRows] = useState<OpnameItem[]>([]);
   const [opnamePeriode, setOpnamePeriode] = useState(thisMonthWita());
+  const [opnameStatus, setOpnameStatus] = useState('');
+  const [opnameQ, setOpnameQ] = useState('');
+  const [opnameAllDates, setOpnameAllDates] = useState(false);
+  const [opnamePage, setOpnamePage] = useState(1);
+  const [opnameKpi, setOpnameKpi] = useState<OpnameKpi>({ totalOpname: 0, openCount: 0, approvedCount: 0, totalSelisihApproved: 0 });
+  const [opnameCounts, setOpnameCounts] = useState<OpnameCounts>({ OPEN: 0, APPROVED: 0, CANCELLED: 0, ALL: 0 });
+  const [opnamePagination, setOpnamePagination] = useState<OpnamePagination | null>(null);
   const [procRows, setProcRows] = useState<ProcurementItem[]>([]);
   const [procQ, setProcQ] = useState('');
   const [procStatus, setProcStatus] = useState('');
@@ -142,14 +152,21 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
   const loadOpname = useCallback(async (opts?: { silent?: boolean }) => {
     if (!opts?.silent) setBusy(true);
     try {
-      const res = await api(`/api/warehouse/${entity.toLowerCase()}/opname?periode=${encodeURIComponent(opnamePeriode)}`);
+      const qs = new URLSearchParams({ periode: opnamePeriode, page: String(opnamePage), pageSize: '10' });
+      if (opnameStatus) qs.set('status', opnameStatus);
+      if (opnameQ) qs.set('q', opnameQ);
+      if (opnameAllDates) qs.set('allDates', 'true');
+      const res = await api(`/api/warehouse/${entity.toLowerCase()}/opname?${qs.toString()}`);
       const json = await res.json();
       if (res.status === 401) return router.replace('/login');
       if (!json.ok) throw new Error(json.error || 'Gagal memuat opname.');
       setOpnameRows(json.rows ?? []);
+      setOpnameKpi(json.kpi ?? { totalOpname: 0, openCount: 0, approvedCount: 0, totalSelisihApproved: 0 });
+      setOpnameCounts(json.counts ?? { OPEN: 0, APPROVED: 0, CANCELLED: 0, ALL: 0 });
+      setOpnamePagination(json.pagination ?? null);
     } catch (e: any) { if (!opts?.silent) pushToast('error', e.message || 'Gagal memuat opname.'); }
     finally { if (!opts?.silent) setBusy(false); }
-  }, [api, entity, opnamePeriode, router, pushToast]);
+  }, [api, entity, opnamePeriode, opnameStatus, opnameQ, opnameAllDates, opnamePage, router, pushToast]);
 
   const loadProc = useCallback(async (opts?: { silent?: boolean }) => {
     if (!opts?.silent) setBusy(true);
@@ -208,10 +225,10 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
 
   const counts = useMemo(() => {
     const activeDo = summary?.activeDoCount ?? 0;
-    const openOpname = opnameRows.filter((r) => String(r.statusRekonsiliasi || '').toUpperCase() === 'OPEN').length;
+    const openOpname = summary?.openOpnameCount ?? 0;
     const pendingQc = summary?.pendingQcCount ?? 0;
     return { activeDo, openOpname, pendingQc };
-  }, [opnameRows, summary]);
+  }, [summary]);
 
   const activeTabLabel: Record<WorkspaceTabKey, string> = { stok: 'Kontrol Stok', inbound: 'Inbound & QC', outbound: 'Outbound DO', opname: 'Stock Opname', procurement: 'Pengajuan Order' };
 
@@ -266,7 +283,8 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
           kpi={outboundKpi} counts={outboundCounts} fromDate={outboundFrom} toDate={outboundTo} onFromDateChange={(v) => { setOutboundFrom(v); setOutboundAllDates(false); setOutboundPage(1); }} onToDateChange={(v) => { setOutboundTo(v); setOutboundAllDates(false); setOutboundPage(1); }} onResetDate={() => { setOutboundFrom(''); setOutboundTo(''); setOutboundAllDates(true); setOutboundPage(1); }} otdFilter={outboundOtd} onOtdChange={(v) => { setOutboundOtd(v); setOutboundPage(1); }} onRefreshOutlets={loadOutletOptions} pagination={outboundPagination} onPageChange={setOutboundPage} />
       )}
       {tab === 'opname' && (
-        <OpnameTab entity={entity} color={color} busy={busy} rows={opnameRows} periode={opnamePeriode} onPeriodeChange={setOpnamePeriode} onSearch={() => void loadOpname()} postJson={postJson} pushToast={pushToast} setBusy={setBusy} onReload={async () => { await loadOpname({ silent: true }); await loadSummary({ silent: true }); }} user={user} stockOptions={stock} />
+        <OpnameTab entity={entity} color={color} busy={busy} rows={opnameRows} periode={opnamePeriode} onPeriodeChange={(v) => { setOpnamePeriode(v); setOpnameAllDates(false); setOpnamePage(1); }} onSearch={() => void loadOpname()} postJson={postJson} pushToast={pushToast} setBusy={setBusy} onReload={async () => { await loadOpname({ silent: true }); await loadSummary({ silent: true }); }} user={user} stockOptions={stock}
+          kpi={opnameKpi} counts={opnameCounts} statusFilter={opnameStatus} onStatusChange={(v) => { setOpnameStatus(v); setOpnamePage(1); }} allDates={opnameAllDates} onAllDates={() => { setOpnameAllDates(true); setOpnamePage(1); }} query={opnameQ} onQueryChange={(v) => { setOpnameQ(v); setOpnamePage(1); }} pagination={opnamePagination} onPageChange={setOpnamePage} />
       )}
       {tab === 'procurement' && (
         <ProcurementTab entity={entity} color={color} busy={busy} rows={procRows} query={procQ} statusFilter={procStatus} onQueryChange={setProcQ} onStatusChange={setProcStatus} onSearch={() => void loadProc()} postJson={postJson} pushToast={pushToast} setBusy={setBusy} onReload={async () => { await loadProc({ silent: true }); await loadSummary({ silent: true }); }} stockOptions={stock} user={user} />

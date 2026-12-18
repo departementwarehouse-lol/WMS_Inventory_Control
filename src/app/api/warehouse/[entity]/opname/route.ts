@@ -1,14 +1,19 @@
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, ilike, or, sql } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 
 import { masterBarang, stockOpname } from '@/db/schema/warehouse';
 import { normalizeNumber } from '@/lib/normalize';
 import { getTodayWitaIso } from '@/lib/warehouse';
+import { canManageUsers } from '@/lib/user-admin';
 import { jsonError, requireWarehouseContext } from '@/lib/warehouse-api';
 
 function toNum(v: unknown): number {
   const n = typeof v === 'number' ? v : Number(v);
   return Number.isFinite(n) ? n : 0;
+}
+
+function isViewer(role: unknown): boolean {
+  return String(role ?? '').trim().toUpperCase() === 'VIEWER';
 }
 
 export async function GET(
@@ -23,33 +28,92 @@ export async function GET(
 
     const url = new URL(request.url);
     const periode = (url.searchParams.get('periode') || '').trim(); // YYYY-MM
-    const limit = Math.min(300, Math.max(1, Number(url.searchParams.get('limit') || 200)));
+    const allDates = String(url.searchParams.get('allDates') || '').toLowerCase() === 'true';
+    const q = (url.searchParams.get('q') || '').trim();
+    const rawStatus = (url.searchParams.get('status') || '').trim().toUpperCase();
+    let statusFilter: string | null = null;
+    if (rawStatus && rawStatus !== 'ALL') {
+      if (!['OPEN', 'APPROVED', 'CANCELLED'].includes(rawStatus)) {
+        return jsonError('Parameter status tidak valid. Gunakan ALL, OPEN, APPROVED, atau CANCELLED.');
+      }
+      statusFilter = rawStatus;
+    }
+    const pageRaw = Math.trunc(Number(url.searchParams.get('page') || 1));
+    const page = Number.isFinite(pageRaw) && pageRaw > 0 ? pageRaw : 1;
+    const sizeRaw = Math.trunc(Number(url.searchParams.get('pageSize') || 10));
+    const pageSize = Number.isFinite(sizeRaw) && sizeRaw > 0 ? Math.min(50, sizeRaw) : 10;
 
-    const whereClause = /^\d{4}-\d{2}$/.test(periode) ? eq(stockOpname.periode, periode) : undefined;
+    // Filter periode dipakai untuk rows DAN agregat (kecuali allDates=true).
+    const dateConditions = [] as any[];
+    if (!allDates && /^\d{4}-\d{2}$/.test(periode)) dateConditions.push(eq(stockOpname.periode, periode));
+    const dateWhere = dateConditions.length > 0 ? and(...dateConditions) : undefined;
 
-    const rows = await db
-      .select({
-        id: stockOpname.id,
-        periode: stockOpname.periode,
-        tanggalSo: stockOpname.tanggalSo,
-        kodeBarang: stockOpname.kodeBarang,
-        namaBarang: stockOpname.namaBarang,
-        stokSistem: stockOpname.stokSistem,
-        stokFisik: stockOpname.stokFisik,
-        selisih: stockOpname.selisih,
-        statusRekonsiliasi: stockOpname.statusRekonsiliasi,
-        alasanSelisih: stockOpname.alasanSelisih,
-        pic: stockOpname.pic,
-      })
-      .from(stockOpname)
-      .where(whereClause)
-      .orderBy(desc(stockOpname.tanggalSo), desc(stockOpname.id))
-      .limit(limit);
+    const conditions = [...dateConditions];
+    if (statusFilter) conditions.push(eq(stockOpname.statusRekonsiliasi, statusFilter));
+    if (q) {
+      const like = `%${q}%`;
+      conditions.push(or(ilike(stockOpname.kodeBarang, like), ilike(stockOpname.namaBarang, like), ilike(stockOpname.pic, like)));
+    }
+    const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+
+    const [rows, statusGroups, kpiRows, totalRows] = await Promise.all([
+      db
+        .select({
+          id: stockOpname.id,
+          periode: stockOpname.periode,
+          tanggalSo: stockOpname.tanggalSo,
+          kodeBarang: stockOpname.kodeBarang,
+          namaBarang: stockOpname.namaBarang,
+          stokSistem: stockOpname.stokSistem,
+          stokFisik: stockOpname.stokFisik,
+          selisih: stockOpname.selisih,
+          statusRekonsiliasi: stockOpname.statusRekonsiliasi,
+          alasanSelisih: stockOpname.alasanSelisih,
+          pic: stockOpname.pic,
+        })
+        .from(stockOpname)
+        .where(whereClause)
+        .orderBy(desc(stockOpname.tanggalSo), desc(stockOpname.id))
+        .limit(pageSize)
+        .offset((page - 1) * pageSize),
+      // Counts per status (tanpa status/q) agar badge semua tab akurat.
+      db
+        .select({ status: stockOpname.statusRekonsiliasi, total: sql<number>`count(*)::int` })
+        .from(stockOpname)
+        .where(dateWhere)
+        .groupBy(stockOpname.statusRekonsiliasi),
+      db
+        .select({
+          totalSelisihApproved: sql<string>`coalesce(sum(${stockOpname.selisih}) filter (where upper(trim(${stockOpname.statusRekonsiliasi})) = 'APPROVED'), 0)`,
+        })
+        .from(stockOpname)
+        .where(dateWhere),
+      db.select({ total: sql<number>`count(*)::int` }).from(stockOpname).where(whereClause),
+    ]);
+
+    const counts = { OPEN: 0, APPROVED: 0, CANCELLED: 0, ALL: 0 };
+    for (const g of statusGroups) {
+      const key = String(g.status || '').toUpperCase();
+      const total = toNum(g.total);
+      counts.ALL += total;
+      if (key === 'OPEN' || key === 'APPROVED' || key === 'CANCELLED') counts[key] += total;
+    }
+    const kpi = {
+      totalOpname: counts.ALL,
+      openCount: counts.OPEN,
+      approvedCount: counts.APPROVED,
+      totalSelisihApproved: toNum(kpiRows[0]?.totalSelisihApproved),
+    };
+    const totalRowsCount = toNum(totalRows[0]?.total);
+    const totalPages = Math.max(1, Math.ceil(totalRowsCount / pageSize));
 
     return NextResponse.json({
       ok: true,
       entity,
-      filters: { periode: periode || null },
+      filters: { periode: periode || null, allDates, status: statusFilter, q },
+      kpi,
+      counts,
+      pagination: { page, pageSize, totalRows: totalRowsCount, totalPages },
       rows: rows.map((r) => ({
         ...r,
         stokSistem: toNum(r.stokSistem),
@@ -75,6 +139,7 @@ export async function POST(
     const ctx = await requireWarehouseContext(entityParam);
     if (!ctx.ok) return ctx.response;
     const { db, entity, session } = ctx;
+    if (isViewer(session.role)) return jsonError('Akses ditolak. VIEWER tidak dapat membuat stock opname.', 403);
 
     const body = await request.json().catch(() => null) as Record<string, unknown> | null;
     if (!body) return jsonError('Body JSON tidak valid.');
@@ -152,8 +217,8 @@ export async function PATCH(
     if (!ctx.ok) return ctx.response;
     const { db, entity, session } = ctx;
 
-    if (session.role !== 'SPV') {
-      return jsonError('Hanya SPV yang dapat menyetujui rekonsiliasi opname.', 403);
+    if (!canManageUsers(session.role)) {
+      return jsonError('Akses ditolak. Hanya SPV/SUPERVISOR/HOD yang dapat menyetujui/membatalkan opname.', 403);
     }
 
     const body = await request.json().catch(() => null) as Record<string, unknown> | null;
@@ -164,8 +229,8 @@ export async function PATCH(
     const alasanSelisih = String(body.alasanSelisih ?? '').trim();
 
     if (!Number.isFinite(id)) return jsonError('id opname wajib diisi.');
-    if (nextStatus !== 'APPROVED') return jsonError('Status rekonsiliasi tujuan harus APPROVED.');
-    if (!alasanSelisih) return jsonError('alasanSelisih wajib diisi saat approval.');
+    if (nextStatus !== 'APPROVED' && nextStatus !== 'CANCELLED') return jsonError('Status rekonsiliasi tujuan harus APPROVED atau CANCELLED.');
+    if (nextStatus === 'APPROVED' && !alasanSelisih) return jsonError('alasanSelisih wajib diisi saat approval.');
 
     const existing = await db.select().from(stockOpname).where(eq(stockOpname.id, id)).limit(1);
     const row = existing[0];
@@ -177,8 +242,8 @@ export async function PATCH(
     const updated = await db
       .update(stockOpname)
       .set({
-        statusRekonsiliasi: 'APPROVED',
-        alasanSelisih,
+        statusRekonsiliasi: nextStatus,
+        alasanSelisih: alasanSelisih || row.alasanSelisih || null,
         pic: session.namaLengkap || session.username,
       })
       .where(eq(stockOpname.id, id))
