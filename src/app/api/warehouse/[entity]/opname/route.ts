@@ -33,7 +33,7 @@ export async function GET(
     const rawStatus = (url.searchParams.get('status') || '').trim().toUpperCase();
     let statusFilter: string | null = null;
     if (rawStatus && rawStatus !== 'ALL') {
-      if (!['OPEN', 'APPROVED', 'CANCELLED'].includes(rawStatus)) {
+      if (!['OPEN', 'PENDING', 'APPROVED', 'CANCELLED'].includes(rawStatus)) {
         return jsonError('Parameter status tidak valid. Gunakan ALL, OPEN, APPROVED, atau CANCELLED.');
       }
       statusFilter = rawStatus;
@@ -96,7 +96,8 @@ export async function GET(
       const key = String(g.status || '').toUpperCase();
       const total = toNum(g.total);
       counts.ALL += total;
-      if (key === 'OPEN' || key === 'APPROVED' || key === 'CANCELLED') counts[key] += total;
+      if (key === 'OPEN' || key === 'PENDING') counts.OPEN += total;
+      else if (key === 'APPROVED' || key === 'CANCELLED') counts[key] += total;
     }
     const kpi = {
       totalOpname: counts.ALL,
@@ -235,7 +236,7 @@ export async function PATCH(
     const existing = await db.select().from(stockOpname).where(eq(stockOpname.id, id)).limit(1);
     const row = existing[0];
     if (!row) return jsonError('Data opname tidak ditemukan.', 404);
-    if (String(row.statusRekonsiliasi).toUpperCase() !== 'OPEN') {
+    if (!['OPEN', 'PENDING'].includes(String(row.statusRekonsiliasi).toUpperCase())) {
       return jsonError(`Opname sudah berstatus ${row.statusRekonsiliasi}, tidak bisa diubah.`, 409);
     }
 

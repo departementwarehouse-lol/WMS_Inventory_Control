@@ -5,6 +5,8 @@ import TablePagination, { paginate } from '@/components/ui/TablePagination';
 import DialogModal from '@/components/ui/DialogModal';
 import SearchableSelect, { type SearchableOption } from '@/components/ui/SearchableSelect';
 import type { ProcurementItem, StockItem, WarehouseEntity, WorkspaceUser } from './types';
+import type { TabularRow } from '@/lib/import-export';
+import ImportModal from './ImportModal';
 import { Field, StatusPill, buttonGhost, buttonPrimary, formGrid, inputStyle, kpiGrid, panel, tableStyle, td, th, todayWitaIso } from './shared';
 
 type LineForm = { key: string; kodeBarang: string; namaBarang: string; qtyOrder: string; hargaSatuan: string };
@@ -107,6 +109,7 @@ export default function ProcurementTab({
   const manager = canManage(user.role);
   const viewer = isViewer(user.role);
   const [openCreate, setOpenCreate] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [page, setPage] = useState(1);
   useEffect(() => { setPage(1); }, [query, statusFilter, rows]);
   const [form, setForm] = useState<ProcForm>(makeEmptyForm());
@@ -354,7 +357,12 @@ export default function ProcurementTab({
             </label>
             <button style={buttonGhost} onClick={onSearch} disabled={busy} type="button">Cari</button>
           </div>
-          {!viewer && <button style={buttonPrimary(color)} onClick={() => { setForm(makeEmptyForm()); setOpenCreate(true); }} disabled={busy} type="button">+ Ajukan PO</button>}
+          {!viewer && (
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button style={buttonGhost} onClick={() => setImportOpen(true)} disabled={busy} type="button">Import PO</button>
+              <button style={buttonPrimary(color)} onClick={() => { setForm(makeEmptyForm()); setOpenCreate(true); }} disabled={busy} type="button">+ Ajukan PO</button>
+            </div>
+          )}
         </div>
 
         <div style={{ overflowX: 'auto' }}>
@@ -652,6 +660,27 @@ export default function ProcurementTab({
           </div>
         )}
       </DialogModal>
+
+      <ImportModal
+        open={importOpen}
+        title="Import Pengajuan Order (PO)"
+        description="Satu group_key = satu dokumen PO (header + multi-item). Status hasil import: PENDING_APPROVAL."
+        templateName="template_import_po"
+        templateHeaders={['group_key', 'tanggal', 'supplier', 'kode_barang', 'qty', 'harga_satuan', 'catatan']}
+        templateRows={[['PO-001', todayWitaIso(), 'Supplier A', 'SKU-001', 10, 5000, 'Contoh']]}
+        onClose={() => setImportOpen(false)}
+        onImport={async (rows) => {
+          const json = await postJson(`/api/warehouse/${entity.toLowerCase()}/procurement/import`, 'POST', { rows });
+          const s = json.summary ?? {};
+          pushToast(s.failedGroups > 0 ? 'warning' : 'success', `Import PO: ${s.docs || 0} dokumen, ${s.items || 0} item, ${s.failedGroups || 0} grup gagal.`);
+          await onReload();
+          return {
+            success: Number(s.docs) || 0,
+            failed: Number(s.failedGroups) || 0,
+            errors: Array.isArray(json.errors) ? json.errors.map((e: any) => `${e.group || `Baris ${e.row}`}: ${e.error}`) : [],
+          };
+        }}
+      />
     </section>
   );
 }

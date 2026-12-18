@@ -224,7 +224,7 @@ const REPORT_COLUMNS: Record<string, Col[]> = {
 const STATUS_OPTIONS: Record<string, string[]> = {
   inbound_list: ['PENDING_QC', 'PASSED', 'PARTIAL', 'REJECTED'],
   outbound_do: ['DRAFT', 'PICKED', 'DISPATCHED', 'DELIVERED', 'CANCELLED'],
-  opname_list: ['OPEN', 'APPROVED', 'CANCELLED'],
+  opname_list: ['OPEN', 'PENDING', 'APPROVED', 'CANCELLED'],
   procurement_list: ['PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'ON_PROGRESS', 'PARTIAL', 'COMPLETED', 'CANCELLED'],
 };
 

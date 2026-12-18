@@ -101,6 +101,8 @@ export default function FatTab({
   const [journalsLoading, setJournalsLoading] = useState(false);
   const [journalModalOpen, setJournalModalOpen] = useState(false);
   const [journalImportOpen, setJournalImportOpen] = useState(false);
+  const [coaImportOpen, setCoaImportOpen] = useState(false);
+  const [invoiceImportOpen, setInvoiceImportOpen] = useState(false);
   const [journalHeader, setJournalHeader] = useState({ date: todayWitaIso(), description: '', sourceType: '', sourceId: '' });
   const [journalLines, setJournalLines] = useState<JournalLineDraft[]>([emptyJournalLine(), emptyJournalLine()]);
   const [journalSaving, setJournalSaving] = useState(false);
@@ -590,6 +592,7 @@ export default function FatTab({
               Pencarian akun
               <input style={inputStyle} value={accountQ} onChange={(e) => setAccountQ(e.target.value)} placeholder="Cari kode / nama / kategori..." />
             </label>
+            <button type="button" style={buttonGhost} onClick={() => setCoaImportOpen(true)}>Import CoA</button>
             <button type="button" style={buttonPrimary(color)} onClick={openCreateAccount}>+ Tambah Akun</button>
           </div>
           <div style={{ overflowX: 'auto' }}>
@@ -731,6 +734,7 @@ export default function FatTab({
             <div style={{ fontSize: 13, fontWeight: 800, color: '#0f172a' }}>{view === 'ar' ? 'Faktur Penjualan (AR)' : 'Faktur Pembelian (AP)'}</div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <button type="button" style={buttonGhost} onClick={() => { setInvoiceFilterDraft(invoiceFilters); setInvoiceFilterOpen(true); }}>Filter</button>
+              <button type="button" style={buttonGhost} onClick={() => setInvoiceImportOpen(true)}>Import Faktur</button>
               <button type="button" style={buttonPrimary(color)} onClick={() => openCreateInvoice(view === 'ar' ? 'AR' : 'AP')}>+ Buat Faktur</button>
             </div>
           </div>
@@ -1156,6 +1160,48 @@ export default function FatTab({
           await loadJournals();
           return {
             success: Number(s.journals) || 0,
+            failed: Number(s.failedGroups) || 0,
+            errors: Array.isArray(json.errors) ? json.errors.map((e: any) => `${e.group || `Baris ${e.row}`}: ${e.error}`) : [],
+          };
+        }}
+      />
+
+      <ImportModal
+        open={coaImportOpen}
+        title="Import Daftar Akun (CoA)"
+        description="Upsert akun berdasarkan kode. Validasi kategori dan saldo normal."
+        templateName="template_import_coa"
+        templateHeaders={['code', 'name', 'category', 'parent_code', 'normal_balance', 'is_active']}
+        templateRows={[['1-1000', 'Kas', 'ASSET', '', 'DEBIT', 1]]}
+        onClose={() => setCoaImportOpen(false)}
+        onImport={async (rows) => {
+          const json = await postJson(`${apiBase}/accounts/import`, 'POST', { rows });
+          const s = json.summary ?? {};
+          pushToast(s.failed > 0 ? 'warning' : 'success', `Import CoA: ${s.success || 0} berhasil, ${s.failed || 0} gagal.`);
+          await loadAccounts();
+          return {
+            success: Number(s.success) || 0,
+            failed: Number(s.failed) || 0,
+            errors: Array.isArray(json.errors) ? json.errors.map((e: any) => `Baris ${e.row} (${e.code || '-'}): ${e.error}`) : [],
+          };
+        }}
+      />
+
+      <ImportModal
+        open={invoiceImportOpen}
+        title={`Import Faktur ${invoiceType === 'AR' ? 'Penjualan (AR)' : 'Pembelian (AP)'}`}
+        description="Satu group_key = satu faktur. Jurnal double-entry dibuat otomatis setelah faktur tersimpan."
+        templateName={`template_import_faktur_${invoiceType.toLowerCase()}`}
+        templateHeaders={['group_key', 'type', 'date', 'due_date', 'partner_name', 'ref_do_or_po', 'tax_rate', 'notes', 'kode_barang', 'nama_barang', 'qty', 'unit_price']}
+        templateRows={[['INV-001', invoiceType, todayWitaIso(), '', 'Partner', `REF-${invoiceType}-001`, 11, '', 'SKU-001', 'Contoh Barang', 1, 10000]]}
+        onClose={() => setInvoiceImportOpen(false)}
+        onImport={async (rows) => {
+          const json = await postJson(`${apiBase}/invoices/import`, 'POST', { rows, type: invoiceType });
+          const s = json.summary ?? {};
+          pushToast(s.failedGroups > 0 ? 'warning' : 'success', `Import faktur: ${s.invoices || 0} faktur, ${s.items || 0} item, ${s.failedGroups || 0} grup gagal.`);
+          await loadInvoices();
+          return {
+            success: Number(s.invoices) || 0,
             failed: Number(s.failedGroups) || 0,
             errors: Array.isArray(json.errors) ? json.errors.map((e: any) => `${e.group || `Baris ${e.row}`}: ${e.error}`) : [],
           };

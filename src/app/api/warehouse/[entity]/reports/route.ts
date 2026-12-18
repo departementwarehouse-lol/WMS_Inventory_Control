@@ -465,7 +465,7 @@ export async function GET(
             db.select({ periode: stockOpname.periode, tanggalSo: stockOpname.tanggalSo, kodeBarang: stockOpname.kodeBarang, namaBarang: stockOpname.namaBarang, stokSistem: stockOpname.stokSistem, stokFisik: stockOpname.stokFisik, selisih: stockOpname.selisih, statusRekonsiliasi: stockOpname.statusRekonsiliasi, alasanSelisih: stockOpname.alasanSelisih, pic: stockOpname.pic }).from(stockOpname).where(conds.length ? and(...conds) : undefined).orderBy(desc(stockOpname.tanggalSo), desc(stockOpname.id)).limit(limit),
             db.select({
               total: sql<number>`count(*)::int`,
-              open: sql<number>`(count(*) filter (where upper(trim(${stockOpname.statusRekonsiliasi})) = 'OPEN'))::int`,
+              open: sql<number>`(count(*) filter (where upper(trim(${stockOpname.statusRekonsiliasi})) in ('OPEN', 'PENDING')))::int`,
               approved: sql<number>`(count(*) filter (where upper(trim(${stockOpname.statusRekonsiliasi})) = 'APPROVED'))::int`,
               cancelled: sql<number>`(count(*) filter (where upper(trim(${stockOpname.statusRekonsiliasi})) = 'CANCELLED'))::int`,
               totalSelisihApproved: sql<string>`coalesce(sum(${stockOpname.selisih}) filter (where upper(trim(${stockOpname.statusRekonsiliasi})) = 'APPROVED'), 0)`,

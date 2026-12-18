@@ -5,6 +5,8 @@ import TablePagination from '@/components/ui/TablePagination';
 import DialogModal from '@/components/ui/DialogModal';
 import SearchableSelect, { type SearchableOption } from '@/components/ui/SearchableSelect';
 import type { OpnameCounts, OpnameItem, OpnameKpi, OpnamePagination, StockItem, WarehouseEntity, WorkspaceUser } from './types';
+import type { TabularRow } from '@/lib/import-export';
+import ImportModal from './ImportModal';
 import { Field, StatusPill, buttonGhost, buttonPrimary, formGrid, inputStyle, kpiGrid, panel, smallBtn, tableStyle, td, th, thisMonthWita, todayWitaIso } from './shared';
 
 type OpnameForm = { periode: string; tanggalSo: string; kodeBarang: string; stokSistem: string; stokFisik: string; alasanSelisih: string };
@@ -18,7 +20,7 @@ function fmtNum(n: number) {
 
 export default function OpnameTab({
   entity, color, busy, rows, periode, onPeriodeChange, onSearch, postJson, pushToast, setBusy, onReload, user, stockOptions,
-  kpi, counts, statusFilter, onStatusChange, allDates, onAllDates, query, onQueryChange, pagination, onPageChange,
+  kpi, counts, statusFilter, onStatusChange, allDates, onAllDates, query, onQueryChange, pagination, onPageChange, onImport,
 }: {
   entity: WarehouseEntity;
   color: string;
@@ -43,10 +45,12 @@ export default function OpnameTab({
   onQueryChange: (v: string) => void;
   pagination: OpnamePagination | null;
   onPageChange: (page: number) => void;
+  onImport: (rows: TabularRow[]) => Promise<{ success: number; failed: number; errors?: string[] }>;
 }) {
   const viewer = String(user?.role || '').toUpperCase() === 'VIEWER';
   const manager = ['SPV', 'SUPERVISOR', 'HOD'].includes(String(user?.role || '').toUpperCase());
   const [openCreate, setOpenCreate] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [form, setForm] = useState<OpnameForm>({ periode: periode || thisMonthWita(), tanggalSo: todayWitaIso(), kodeBarang: '', stokSistem: '', stokFisik: '', alasanSelisih: '' });
   const [approveModal, setApproveModal] = useState<ApproveModalState | null>(null);
   const [cancelModal, setCancelModal] = useState<CancelModalState | null>(null);
@@ -140,9 +144,12 @@ export default function OpnameTab({
             </button>
           </div>
           {!viewer && (
-            <button style={buttonPrimary(color)} onClick={() => { setForm((prev) => ({ ...prev, periode: periode || prev.periode })); setOpenCreate(true); }} disabled={busy} type="button">
-              + Mulai Opname
-            </button>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button style={buttonGhost} onClick={() => setImportOpen(true)} disabled={busy} type="button">Import Opname</button>
+              <button style={buttonPrimary(color)} onClick={() => { setForm((prev) => ({ ...prev, periode: periode || prev.periode })); setOpenCreate(true); }} disabled={busy} type="button">
+                + Mulai Opname
+              </button>
+            </div>
           )}
         </div>
 
@@ -178,7 +185,7 @@ export default function OpnameTab({
                       <td style={{ ...td, fontWeight: 700, color: r.selisih < 0 ? '#B91C1C' : r.selisih > 0 ? '#047857' : '#111827' }}>{fmtNum(r.selisih)}</td>
                       <td style={td}><StatusPill status={r.statusRekonsiliasi} /></td>
                       <td style={td}>
-                        {statusUpper === 'OPEN' && manager ? (
+                        {(statusUpper === 'OPEN' || statusUpper === 'PENDING') && manager ? (
                           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                             <button style={smallBtn(color)} onClick={() => setApproveModal({ row: r, alasanSelisih: r.alasanSelisih || '' })} disabled={busy} type="button">Approve</button>
                             <button style={{ ...smallBtn('#B91C1C'), color: '#B91C1C' }} onClick={() => setCancelModal({ row: r, reason: '' })} disabled={busy} type="button">Batal</button>
@@ -238,6 +245,17 @@ export default function OpnameTab({
           </label>
         )}
       </DialogModal>
+
+      <ImportModal
+        open={importOpen}
+        title="Import Stock Opname"
+        description="Upload CSV/XLSX hasil hitung fisik. Baris dibuat dengan status PENDING untuk direview."
+        templateName="template_import_opname"
+        templateHeaders={['periode', 'tanggal_so', 'kode_barang', 'stok_fisik', 'catatan']}
+        templateRows={[[thisMonthWita(), todayWitaIso(), 'SKU-001', 10, 'Contoh']]}
+        onClose={() => setImportOpen(false)}
+        onImport={onImport}
+      />
     </section>
   );
 }

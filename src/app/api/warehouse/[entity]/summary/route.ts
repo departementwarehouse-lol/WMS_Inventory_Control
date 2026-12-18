@@ -148,7 +148,7 @@ export async function GET(
       db
         .select({ total: sql<number>`count(*)::int` })
         .from(stockOpname)
-        .where(eq(stockOpname.statusRekonsiliasi, 'OPEN')),
+        .where(sql`upper(trim(${stockOpname.statusRekonsiliasi})) in ('OPEN', 'PENDING')`),
       // Penyesuaian opname APPROVED s.d. akhir periode (formula sama dengan getCurrentSaldo outbound).
       db
         .select({ kodeBarang: stockOpname.kodeBarang, total: sql<string>`coalesce(sum(${stockOpname.selisih}), 0)` })
