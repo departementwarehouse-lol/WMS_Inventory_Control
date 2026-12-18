@@ -52,6 +52,10 @@ const FAT_REPORT_GROUP: ReportGroup = {
   items: [
     { key: 'fat_buku_besar', label: 'Buku Besar', desc: 'Mutasi kronologis per akun FAT beserta saldo berjalan.' },
     { key: 'fat_neraca_saldo', label: 'Neraca Saldo', desc: 'Rekap saldo seluruh akun aktif (debit, kredit, saldo akhir).' },
+    { key: 'fat_laba_rugi', label: 'Laba Rugi (Profit & Loss)', desc: 'Pendapatan, HPP, beban, dan laba bersih periode.' },
+    { key: 'fat_neraca', label: 'Neraca (Balance Sheet)', desc: 'Posisi aset, liabilitas, dan ekuitas kumulatif.' },
+    { key: 'fat_aging_ar', label: 'Aging Piutang (AR)', desc: 'Umur piutang usaha berdasarkan jatuh tempo.' },
+    { key: 'fat_aging_ap', label: 'Aging Hutang (AP)', desc: 'Umur hutang usaha berdasarkan jatuh tempo.' },
   ],
 };
 
@@ -69,6 +73,7 @@ const REPORT_ICONS: Record<string, ReportIconName> = {
   summary: 'chart', valuasi_fifo: 'layers', mutasi_stok: 'arrows', kartu_stok: 'file', rincian_stok: 'clipboard',
   inbound_list: 'tray', outbound_do: 'truck', outbound_otd: 'clock', opname_list: 'clipboard', procurement_list: 'cart',
   fat_buku_besar: 'book', fat_neraca_saldo: 'scale',
+  fat_laba_rugi: 'chart', fat_neraca: 'scale', fat_aging_ar: 'clock', fat_aging_ap: 'clock',
 };
 
 const REPORT_COLUMNS: Record<string, Col[]> = {
@@ -173,6 +178,46 @@ const REPORT_COLUMNS: Record<string, Col[]> = {
     { key: 'credit', label: 'Kredit', align: 'right', format: 'rupiah' },
     { key: 'saldo', label: 'Saldo', align: 'right', format: 'rupiah' },
   ],
+  fat_laba_rugi: [
+    { key: 'kodeAkun', label: 'Kode' },
+    { key: 'namaAkun', label: 'Akun' },
+    { key: 'kategori', label: 'Kategori' },
+    { key: 'normalBalance', label: 'Normal' },
+    { key: 'debit', label: 'Debit', align: 'right', format: 'rupiah' },
+    { key: 'credit', label: 'Kredit', align: 'right', format: 'rupiah' },
+    { key: 'amount', label: 'Nilai', align: 'right', format: 'rupiah' },
+  ],
+  fat_neraca: [
+    { key: 'kodeAkun', label: 'Kode' },
+    { key: 'namaAkun', label: 'Akun' },
+    { key: 'kategori', label: 'Kategori' },
+    { key: 'normalBalance', label: 'Normal' },
+    { key: 'debit', label: 'Debit', align: 'right', format: 'rupiah' },
+    { key: 'credit', label: 'Kredit', align: 'right', format: 'rupiah' },
+    { key: 'amount', label: 'Saldo', align: 'right', format: 'rupiah' },
+  ],
+  fat_aging_ar: [
+    { key: 'invoiceNo', label: 'No Faktur' },
+    { key: 'date', label: 'Tanggal' },
+    { key: 'dueDate', label: 'Jatuh Tempo' },
+    { key: 'partnerName', label: 'Customer' },
+    { key: 'totalAmount', label: 'Total', align: 'right', format: 'rupiah' },
+    { key: 'paidAmount', label: 'Dibayar', align: 'right', format: 'rupiah' },
+    { key: 'sisaTagihan', label: 'Sisa', align: 'right', format: 'rupiah' },
+    { key: 'hariLewatJatuhTempo', label: 'Hari Lewat', align: 'right', format: 'num' },
+    { key: 'bucket', label: 'Bucket' },
+  ],
+  fat_aging_ap: [
+    { key: 'invoiceNo', label: 'No Faktur' },
+    { key: 'date', label: 'Tanggal' },
+    { key: 'dueDate', label: 'Jatuh Tempo' },
+    { key: 'partnerName', label: 'Supplier' },
+    { key: 'totalAmount', label: 'Total', align: 'right', format: 'rupiah' },
+    { key: 'paidAmount', label: 'Dibayar', align: 'right', format: 'rupiah' },
+    { key: 'sisaTagihan', label: 'Sisa', align: 'right', format: 'rupiah' },
+    { key: 'hariLewatJatuhTempo', label: 'Hari Lewat', align: 'right', format: 'num' },
+    { key: 'bucket', label: 'Bucket' },
+  ],
 };
 
 const STATUS_OPTIONS: Record<string, string[]> = {
@@ -233,7 +278,7 @@ function humanizeKey(key: string) {
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
 function formatSummaryValue(key: string, value: number) {
-  if (/nilai|selisih|biaya/i.test(key)) return fmtRupiah(Number(value) || 0);
+  if (/nilai|selisih|biaya|tagihan|asset|liability|equity|revenue|cogs|expense|profit|income/i.test(key)) return fmtRupiah(Number(value) || 0);
   if (/percent|persen/i.test(key)) return `${fmtNum(Number(value) || 0)}%`;
   return fmtNum(Number(value) || 0);
 }
@@ -735,6 +780,18 @@ export default function ReportsTab({
                     <span>Saldo Akhir: <b style={{ color: '#0f172a' }}>{fmtNum(Number(detailData.summary?.saldoAkhir ?? 0))}</b></span>
                   </div>
                 )}
+                {activeReport.startsWith('fat_') && detailData.summary && Object.keys(detailData.summary).length > 0 && (
+                  <div style={{ ...kpiGrid, gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
+                    {Object.entries(detailData.summary).map(([key, value]) => (
+                      <KpiCard
+                        key={key}
+                        label={humanizeKey(key).toUpperCase()}
+                        value={key === 'isBalanced' ? (Number(value) > 0 ? 'BALANCED' : 'TIDAK BALANCE') : formatSummaryValue(key, Number(value))}
+                        accent={key === 'isBalanced' ? (Number(value) > 0 ? '#047857' : '#B91C1C') : /netIncome|profit/i.test(key) ? '#047857' : '#1D4ED8'}
+                      />
+                    ))}
+                  </div>
+                )}
                 <div style={{ overflowX: 'auto', border: '1px solid #e5e7eb', borderRadius: 10 }}>
                   <table style={tableStyle}>
                     <thead>
@@ -754,7 +811,7 @@ export default function ReportsTab({
                   </table>
                 </div>
                 <div style={{ fontSize: 11, color: '#94a3b8' }}>{detailRows.length} baris ditampilkan (maks 500).</div>
-                {detailData.summary && Object.keys(detailData.summary).length > 0 && (
+                {!activeReport.startsWith('fat_') && detailData.summary && Object.keys(detailData.summary).length > 0 && (
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                     {Object.entries(detailData.summary).map(([key, value]) => (
                       <div key={key} style={{ padding: '8px 12px', border: '1px solid #eef2f7', borderRadius: 10, background: '#fcfcfd', minWidth: 140 }}>
