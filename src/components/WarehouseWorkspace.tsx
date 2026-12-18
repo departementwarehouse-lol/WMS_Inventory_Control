@@ -331,7 +331,7 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
           summaryData={reportData}
           detailData={reportDetail}
           activeReport={reportName}
-          onReportChange={(key) => { setReportName(key); setReportStatus(''); setReportQ(''); }}
+          onReportChange={(key) => { setReportName(key); setReportStatus(''); setReportQ(''); setReportKodeBarang(''); }}
           month={reportMonth}
           fromDate={reportFrom}
           toDate={reportTo}

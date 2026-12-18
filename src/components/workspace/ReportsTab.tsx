@@ -44,6 +44,20 @@ const REPORT_MENU: ReportGroup[] = [
   },
 ];
 
+const CATEGORY_META: Record<string, { icon: string; description: string }> = {
+  'Ringkasan Eksekutif': { icon: '📊', description: 'Ringkasan KPI operasional lintas modul.' },
+  'Persediaan': { icon: '📦', description: 'Valuasi FIFO, mutasi, kartu stok, dan rincian persediaan.' },
+  'Penerimaan (Inbound & QC)': { icon: '📥', description: 'Daftar penerimaan barang dan status QC.' },
+  'Pengiriman (Outbound DO)': { icon: '🚚', description: 'Pengiriman per No DO dan analisis OTD outlet.' },
+  'Stock Opname': { icon: '🧾', description: 'Selisih dan rekonsiliasi stock opname.' },
+  'Pembelian (Procurement)': { icon: '🛒', description: 'Pengajuan order dan status approval.' },
+};
+
+const REPORT_ICONS: Record<string, string> = {
+  summary: '📊', valuasi_fifo: '💎', mutasi_stok: '🔁', kartu_stok: '🗂️', rincian_stok: '📋',
+  inbound_list: '📥', outbound_do: '🚚', outbound_otd: '⏱️', opname_list: '🧾', procurement_list: '🛒',
+};
+
 const REPORT_COLUMNS: Record<string, Col[]> = {
   valuasi_fifo: [
     { key: 'kodeBarang', label: 'Kode Barang' },
@@ -164,6 +178,12 @@ function formatSummaryValue(key: string, value: number) {
   if (/percent|persen/i.test(key)) return `${fmtNum(Number(value) || 0)}%`;
   return fmtNum(Number(value) || 0);
 }
+function findCategoryForReport(key: string): string | null {
+  for (const group of REPORT_MENU) {
+    if (group.items.some((it) => it.key === key)) return group.category;
+  }
+  return null;
+}
 function downloadCsv(filename: string, headers: string[], rows: Array<Array<string | number>>) {
   const esc = (v: string | number) => {
     const s = String(v ?? '');
@@ -210,6 +230,8 @@ export default function ReportsTab({
   stockOptions?: StockItem[];
 }) {
   const [menuQ, setMenuQ] = useState('');
+  const [view, setView] = useState<'categories' | 'submenus' | 'detail'>('categories');
+  const [activeCategory, setActiveCategory] = useState<string | null>(null);
 
   const skuOptions = useMemo<SearchableOption[]>(
     () => (stockOptions ?? []).map((s) => ({
@@ -229,12 +251,20 @@ export default function ReportsTab({
     return REPORT_MENU[0].items[0];
   }, [activeReport]);
 
-  const filteredMenu = useMemo(() => {
+  const effectiveCategory = activeCategory ?? findCategoryForReport(activeReport);
+  const categoryData = useMemo(
+    () => REPORT_MENU.find((g) => g.category === activeCategory) ?? null,
+    [activeCategory]
+  );
+
+  const searchResults = useMemo(() => {
     const q = menuQ.trim().toLowerCase();
-    if (!q) return REPORT_MENU;
-    return REPORT_MENU
-      .map((g) => ({ ...g, items: g.items.filter((it) => `${it.label} ${g.category}`.toLowerCase().includes(q)) }))
-      .filter((g) => g.items.length > 0);
+    if (!q) return [];
+    return REPORT_MENU.flatMap((g) =>
+      g.items
+        .filter((it) => `${it.label} ${it.desc} ${g.category}`.toLowerCase().includes(q))
+        .map((it) => ({ ...it, category: g.category }))
+    );
   }, [menuQ]);
 
   const summary = summaryData;
@@ -282,6 +312,12 @@ export default function ReportsTab({
   const detailRows = detailData?.rows ?? [];
   const columns: Col[] = REPORT_COLUMNS[activeReport] ?? (detailRows[0] ? Object.keys(detailRows[0]).map((k) => ({ key: k, label: humanizeKey(k) })) : []);
   const statusOptions = STATUS_OPTIONS[activeReport] ?? [];
+
+  function selectReport(key: string, category: string) {
+    setActiveCategory(category);
+    onReportChange(key);
+    setView('detail');
+  }
 
   function exportSummaryCsv() {
     downloadCsv(
@@ -354,7 +390,7 @@ export default function ReportsTab({
     <section style={{ marginTop: 14 }}>
       <style>{`
         @media print {
-          .no-print, .reports-menu, .reports-params, .reports-actions { display: none !important; }
+          .no-print, .reports-breadcrumb, .reports-params, .reports-actions { display: none !important; }
           .wms-shell-sidebar, .wms-shell-topbar { display: none !important; }
           .wms-shell-main { margin-left: 0 !important; }
           .wms-shell-content { padding: 0 !important; }
@@ -363,37 +399,86 @@ export default function ReportsTab({
         }
       `}</style>
 
-      <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start', flexWrap: 'wrap' }}>
-        <aside className="reports-menu" style={{ ...panel, flex: '0 1 290px', minWidth: 240, display: 'grid', gap: 8, alignContent: 'start' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
-            <div style={{ fontWeight: 800, color: '#0f172a', fontSize: 14 }}>Daftar Laporan</div>
-            <span style={{ fontSize: 10, fontWeight: 800, color: color, background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 999, padding: '2px 8px' }}>{entityLabel(entity)}</span>
-          </div>
-          <input style={inputStyle} value={menuQ} onChange={(e) => setMenuQ(e.target.value)} placeholder="Cari laporan..." />
-          <div style={{ display: 'grid', gap: 2 }}>
-            {filteredMenu.map((group) => (
-              <div key={group.category}>
-                <div style={{ margin: '10px 0 4px', fontSize: 10, fontWeight: 800, letterSpacing: '0.06em', textTransform: 'uppercase', color: '#94a3b8' }}>{group.category}</div>
-                {group.items.map((item) => {
-                  const active = activeReport === item.key;
-                  return (
-                    <button
-                      key={item.key}
-                      type="button"
-                      onClick={() => onReportChange(item.key)}
-                      style={{ display: 'block', width: '100%', textAlign: 'left', padding: '7px 9px', borderRadius: 8, border: 'none', background: active ? '#fff7ed' : 'transparent', color: active ? color : '#334155', fontWeight: active ? 800 : 600, fontSize: 12, cursor: 'pointer' }}
-                    >
-                      {item.label}
-                    </button>
-                  );
-                })}
-              </div>
-            ))}
-            {filteredMenu.length === 0 ? <div style={{ fontSize: 12, color: '#94a3b8', padding: '8px 4px' }}>Laporan tidak ditemukan.</div> : null}
-          </div>
-        </aside>
+      <div className="reports-breadcrumb no-print" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
+        {view !== 'categories' && (
+          <button type="button" style={buttonGhost} onClick={() => setView(view === 'detail' ? 'submenus' : 'categories')}>← Kembali</button>
+        )}
+        <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a' }}>
+          Pusat Laporan
+          {view !== 'categories' && effectiveCategory ? ` / ${effectiveCategory}` : ''}
+          {view === 'detail' ? ` / ${activeItem.label}` : ''}
+        </div>
+        <span style={{ fontSize: 10, fontWeight: 800, color, background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 999, padding: '2px 8px' }}>{entityLabel(entity)}</span>
+      </div>
 
-        <div style={{ flex: '1 1 560px', minWidth: 0, display: 'grid', gap: 12 }}>
+      {view === 'categories' && (
+        <div style={{ display: 'grid', gap: 12 }}>
+          <div style={panel}>
+            <input style={inputStyle} value={menuQ} onChange={(e) => setMenuQ(e.target.value)} placeholder="Cari laporan..." />
+          </div>
+
+          {menuQ.trim() ? (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: 12 }}>
+              {searchResults.map((r) => (
+                <button
+                  key={r.key}
+                  type="button"
+                  onClick={() => selectReport(r.key, r.category)}
+                  style={{ ...panel, textAlign: 'left', cursor: 'pointer', display: 'grid', gap: 6, border: '1px solid rgba(226,232,240,0.9)' }}
+                >
+                  <div style={{ fontSize: 22 }}>{REPORT_ICONS[r.key] || '📄'}</div>
+                  <div style={{ fontSize: 13, fontWeight: 800, color: '#0f172a' }}>{r.label}</div>
+                  <div style={{ fontSize: 11, color: '#64748b' }}>{r.desc}</div>
+                  <div style={{ fontSize: 10, fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{r.category}</div>
+                </button>
+              ))}
+              {searchResults.length === 0 && <div style={{ ...panel, color: '#94a3b8', fontSize: 13 }}>Laporan tidak ditemukan.</div>}
+            </div>
+          ) : (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 12 }}>
+              {REPORT_MENU.map((group) => {
+                const meta = CATEGORY_META[group.category] ?? { icon: '📄', description: '' };
+                return (
+                  <button
+                    key={group.category}
+                    type="button"
+                    onClick={() => { setActiveCategory(group.category); setMenuQ(''); setView('submenus'); }}
+                    style={{ ...panel, textAlign: 'left', cursor: 'pointer', display: 'grid', gap: 8, border: '1px solid rgba(226,232,240,0.9)' }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'flex-start' }}>
+                      <div style={{ fontSize: 24 }}>{meta.icon}</div>
+                      <span style={{ fontSize: 10, fontWeight: 800, color: '#475569', background: '#F1F5F9', border: '1px solid #E2E8F0', borderRadius: 999, padding: '2px 8px' }}>{group.items.length} laporan</span>
+                    </div>
+                    <div style={{ fontSize: 13, fontWeight: 800, color: '#0f172a' }}>{group.category}</div>
+                    <div style={{ fontSize: 11, color: '#64748b' }}>{meta.description}</div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {view === 'submenus' && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 12 }}>
+          {categoryData?.items.map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => { onReportChange(item.key); setView('detail'); }}
+              style={{ ...panel, textAlign: 'left', cursor: 'pointer', display: 'grid', gap: 6, border: '1px solid rgba(226,232,240,0.9)' }}
+            >
+              <div style={{ fontSize: 22 }}>{REPORT_ICONS[item.key] || '📄'}</div>
+              <div style={{ fontSize: 13, fontWeight: 800, color: '#0f172a' }}>{item.label}</div>
+              <div style={{ fontSize: 11, color: '#64748b' }}>{item.desc}</div>
+            </button>
+          ))}
+          {!categoryData && <div style={{ ...panel, color: '#94a3b8', fontSize: 13 }}>Pilih kategori terlebih dahulu.</div>}
+        </div>
+      )}
+
+      {view === 'detail' && (
+        <div style={{ display: 'grid', gap: 12 }}>
           <div style={panel}>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', alignItems: 'flex-start' }}>
               <div>
@@ -403,33 +488,33 @@ export default function ReportsTab({
               <div style={{ fontSize: 11, color: '#64748b', fontWeight: 600 }}>{entityLabel(entity)} · {periodLabel}</div>
             </div>
 
-            <div className="reports-params" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end', marginTop: 12 }}>
+            <div className="reports-params" style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end', marginTop: 14 }}>
               <label style={filterLabel}>
                 Bulan
-                <input style={{ ...inputStyle, width: 145 }} type="month" value={month} onChange={(e) => onMonthChange(e.target.value)} />
+                <input style={{ ...inputStyle, width: 150 }} type="month" value={month} onChange={(e) => onMonthChange(e.target.value)} />
               </label>
               <label style={filterLabel}>
                 Dari
-                <input style={{ ...inputStyle, width: 140 }} type="date" value={fromDate} onChange={(e) => onFromDateChange(e.target.value)} />
+                <input style={{ ...inputStyle, width: 145 }} type="date" value={fromDate} onChange={(e) => onFromDateChange(e.target.value)} />
               </label>
               <label style={filterLabel}>
                 Sampai
-                <input style={{ ...inputStyle, width: 140 }} type="date" value={toDate} onChange={(e) => onToDateChange(e.target.value)} />
+                <input style={{ ...inputStyle, width: 145 }} type="date" value={toDate} onChange={(e) => onToDateChange(e.target.value)} />
               </label>
               <button type="button" style={{ ...buttonGhost, ...(allDates ? { borderColor: color, color, background: '#fff7ed' } : {}) }} onClick={onAllDates} disabled={busy}>Semua Periode</button>
-              {statusOptions.length > 0 && (
-                <label style={filterLabel}>
-                  Status
-                  <select style={{ ...inputStyle, width: 165 }} value={statusFilter} onChange={(e) => onStatusChange(e.target.value)}>
-                    <option value="">Semua Status</option>
-                    {statusOptions.map((s) => <option key={s} value={s}>{s}</option>)}
-                  </select>
-                </label>
-              )}
               {activeReport === 'kartu_stok' && (
                 <label style={{ ...filterLabel, flex: 1, minWidth: 220 }}>
                   Kode Barang
                   <SearchableSelect value={kodeBarang} onChange={onKodeBarangChange} options={skuOptions} placeholder="Cari kode / nama barang..." allowManual />
+                </label>
+              )}
+              {statusOptions.length > 0 && (
+                <label style={filterLabel}>
+                  Status
+                  <select style={{ ...inputStyle, width: 170 }} value={statusFilter} onChange={(e) => onStatusChange(e.target.value)}>
+                    <option value="">Semua Status</option>
+                    {statusOptions.map((s) => <option key={s} value={s}>{s}</option>)}
+                  </select>
                 </label>
               )}
               {activeReport !== 'summary' && activeReport !== 'kartu_stok' && (
@@ -441,7 +526,7 @@ export default function ReportsTab({
               <button type="button" style={buttonPrimary(color)} onClick={onShow} disabled={busy}>{busy ? 'Memuat...' : 'Tampilkan'}</button>
             </div>
 
-            <div className="reports-actions" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
+            <div className="reports-actions" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
               <button type="button" style={buttonGhost} onClick={activeReport === 'summary' ? exportSummaryCsv : exportDetailCsv} disabled={busy || (activeReport === 'summary' ? !summaryData : !detailData)}>Export CSV</button>
               <button type="button" style={buttonGhost} onClick={() => window.print()} disabled={busy}>Cetak / PDF</button>
               {activeReport === 'summary' && (
@@ -502,7 +587,7 @@ export default function ReportsTab({
             ) : <Empty text={busy ? 'Memuat laporan...' : 'Pilih parameter lalu tekan Tampilkan.'} />}
           </div>
         </div>
-      </div>
+      )}
     </section>
   );
 }
