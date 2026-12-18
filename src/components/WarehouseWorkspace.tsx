@@ -9,6 +9,7 @@ import InboundTab from '@/components/workspace/InboundTab';
 import OutboundTab from '@/components/workspace/OutboundTab';
 import OpnameTab from '@/components/workspace/OpnameTab';
 import ProcurementTab from '@/components/workspace/ProcurementTab';
+import ReportsTab from '@/components/workspace/ReportsTab';
 import { entityColor, entityLabel, monthRange, thisMonthWita } from '@/components/workspace/shared';
 import type {
   InboundCounts,
@@ -23,6 +24,7 @@ import type {
   OutboundKpi,
   OutboundPagination,
   ProcurementItem,
+  ReportsPayload,
   StockItem,
   WarehouseEntity,
   WorkspaceSummary,
@@ -74,6 +76,11 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
   const [opnameKpi, setOpnameKpi] = useState<OpnameKpi>({ totalOpname: 0, openCount: 0, approvedCount: 0, totalSelisihApproved: 0 });
   const [opnameCounts, setOpnameCounts] = useState<OpnameCounts>({ OPEN: 0, APPROVED: 0, CANCELLED: 0, ALL: 0 });
   const [opnamePagination, setOpnamePagination] = useState<OpnamePagination | null>(null);
+  const [reportMonth, setReportMonth] = useState(thisMonthWita());
+  const [reportFrom, setReportFrom] = useState('');
+  const [reportTo, setReportTo] = useState('');
+  const [reportAllDates, setReportAllDates] = useState(false);
+  const [reportData, setReportData] = useState<ReportsPayload | null>(null);
   const [procRows, setProcRows] = useState<ProcurementItem[]>([]);
   const [procQ, setProcQ] = useState('');
   const [procStatus, setProcStatus] = useState('');
@@ -168,6 +175,22 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
     finally { if (!opts?.silent) setBusy(false); }
   }, [api, entity, opnamePeriode, opnameStatus, opnameQ, opnameAllDates, opnamePage, router, pushToast]);
 
+  const loadReports = useCallback(async (opts?: { silent?: boolean }) => {
+    if (!opts?.silent) setBusy(true);
+    try {
+      const qs = new URLSearchParams({ month: reportMonth });
+      if (reportFrom) qs.set('from', reportFrom);
+      if (reportTo) qs.set('to', reportTo);
+      if (reportAllDates) qs.set('allDates', 'true');
+      const res = await api(`/api/warehouse/${entity.toLowerCase()}/reports?${qs.toString()}`);
+      const json = await res.json();
+      if (res.status === 401) return router.replace('/login');
+      if (!json.ok) throw new Error(json.error || 'Gagal memuat laporan.');
+      setReportData(json as ReportsPayload);
+    } catch (e: any) { if (!opts?.silent) pushToast('error', e.message || 'Gagal memuat laporan.'); }
+    finally { if (!opts?.silent) setBusy(false); }
+  }, [api, entity, reportMonth, reportFrom, reportTo, reportAllDates, router, pushToast]);
+
   const loadProc = useCallback(async (opts?: { silent?: boolean }) => {
     if (!opts?.silent) setBusy(true);
     try {
@@ -198,7 +221,8 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
     if (tab === 'outbound') void loadOutbound();
     if (tab === 'opname') void loadOpname();
     if (tab === 'procurement') void loadProc();
-  }, [tab, loadSummary, loadInbound, loadOutbound, loadOpname, loadProc]);
+    if (tab === 'reports') void loadReports();
+  }, [tab, loadSummary, loadInbound, loadOutbound, loadOpname, loadProc, loadReports]);
 
   useEffect(() => {
     if (tab !== 'outbound') void loadOutbound({ silent: true });
@@ -230,7 +254,7 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
     return { activeDo, openOpname, pendingQc };
   }, [summary]);
 
-  const activeTabLabel: Record<WorkspaceTabKey, string> = { stok: 'Kontrol Stok', inbound: 'Inbound & QC', outbound: 'Outbound DO', opname: 'Stock Opname', procurement: 'Pengajuan Order' };
+  const activeTabLabel: Record<WorkspaceTabKey, string> = { stok: 'Kontrol Stok', inbound: 'Inbound & QC', outbound: 'Outbound DO', opname: 'Stock Opname', procurement: 'Pengajuan Order', reports: 'Laporan' };
 
   return (
     <AppShell
@@ -288,6 +312,24 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
       )}
       {tab === 'procurement' && (
         <ProcurementTab entity={entity} color={color} busy={busy} rows={procRows} query={procQ} statusFilter={procStatus} onQueryChange={setProcQ} onStatusChange={setProcStatus} onSearch={() => void loadProc()} postJson={postJson} pushToast={pushToast} setBusy={setBusy} onReload={async () => { await loadProc({ silent: true }); await loadSummary({ silent: true }); }} stockOptions={stock} user={user} />
+      )}
+      {tab === 'reports' && (
+        <ReportsTab
+          entity={entity}
+          color={color}
+          busy={busy}
+          data={reportData}
+          month={reportMonth}
+          fromDate={reportFrom}
+          toDate={reportTo}
+          allDates={reportAllDates}
+          onMonthChange={(v) => { setReportMonth(v); setReportAllDates(false); }}
+          onFromDateChange={(v) => { setReportFrom(v); setReportAllDates(false); }}
+          onToDateChange={(v) => { setReportTo(v); setReportAllDates(false); }}
+          onAllDates={() => setReportAllDates(true)}
+          onReload={() => void loadReports()}
+          pushToast={pushToast}
+        />
       )}
     </AppShell>
   );

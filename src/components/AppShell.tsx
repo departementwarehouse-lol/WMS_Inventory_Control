@@ -108,6 +108,7 @@ export default function AppShell({
     { key: 'outbound', label: 'Outbound DO', icon: 'truck', badge: workspaceNav?.counts?.activeDo || undefined, badgeTone: 'warn' },
     { key: 'opname', label: 'Stock Opname', icon: 'clipboard-check', badge: workspaceNav?.counts?.openOpname || undefined, badgeTone: 'danger' },
     { key: 'procurement', label: 'Pengajuan Order', icon: 'file-text' },
+    { key: 'reports', label: 'Laporan', icon: 'report' },
   ];
 
   // Menu placeholder "Segera Hadir" disembunyikan sementara sampai modul siap.

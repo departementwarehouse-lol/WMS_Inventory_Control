@@ -8,7 +8,7 @@ export type WorkspaceUser = {
   warehouseScope?: string;
 };
 
-export type WorkspaceTabKey = 'stok' | 'inbound' | 'outbound' | 'opname' | 'procurement';
+export type WorkspaceTabKey = 'stok' | 'inbound' | 'outbound' | 'opname' | 'procurement' | 'reports';
 
 export type StockItem = {
   kodeBarang: string;
@@ -157,6 +157,17 @@ export type OpnamePagination = {
   pageSize: number;
   totalRows: number;
   totalPages: number;
+};
+
+export type ReportsPayload = {
+  ok: boolean;
+  entity: WarehouseEntity;
+  period: { month: string | null; from: string | null; to: string | null; allDates: boolean };
+  inbound: { total: number; pendingQc: number; passed: number; rejected: number; totalQty: number };
+  outbound: { totalDo: number; dalamProses: number; delivered: number; otdOnTime: number; otdDelay: number; otdPercent: number };
+  opname: { total: number; open: number; approved: number; cancelled: number; totalSelisihApproved: number };
+  procurement: { total: number; pending: number; approved: number; ordered: number; received: number; rejected: number };
+  stok: { totalSku: number; totalQty: number; totalNilaiFifo: number };
 };
 
 export type ProcurementLineItem = {
