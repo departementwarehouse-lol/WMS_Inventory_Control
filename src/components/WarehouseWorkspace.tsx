@@ -24,6 +24,7 @@ import type {
   OutboundKpi,
   OutboundPagination,
   ProcurementItem,
+  ReportsDetailPayload,
   ReportsPayload,
   StockItem,
   WarehouseEntity,
@@ -81,6 +82,10 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
   const [reportTo, setReportTo] = useState('');
   const [reportAllDates, setReportAllDates] = useState(false);
   const [reportData, setReportData] = useState<ReportsPayload | null>(null);
+  const [reportName, setReportName] = useState('summary');
+  const [reportStatus, setReportStatus] = useState('');
+  const [reportQ, setReportQ] = useState('');
+  const [reportDetail, setReportDetail] = useState<ReportsDetailPayload | null>(null);
   const [procRows, setProcRows] = useState<ProcurementItem[]>([]);
   const [procQ, setProcQ] = useState('');
   const [procStatus, setProcStatus] = useState('');
@@ -178,18 +183,21 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
   const loadReports = useCallback(async (opts?: { silent?: boolean }) => {
     if (!opts?.silent) setBusy(true);
     try {
-      const qs = new URLSearchParams({ month: reportMonth });
+      const qs = new URLSearchParams({ month: reportMonth, report: reportName });
       if (reportFrom) qs.set('from', reportFrom);
       if (reportTo) qs.set('to', reportTo);
       if (reportAllDates) qs.set('allDates', 'true');
+      if (reportStatus) qs.set('status', reportStatus);
+      if (reportQ) qs.set('q', reportQ);
       const res = await api(`/api/warehouse/${entity.toLowerCase()}/reports?${qs.toString()}`);
       const json = await res.json();
       if (res.status === 401) return router.replace('/login');
       if (!json.ok) throw new Error(json.error || 'Gagal memuat laporan.');
-      setReportData(json as ReportsPayload);
+      if (reportName === 'summary') setReportData(json as ReportsPayload);
+      else setReportDetail(json as ReportsDetailPayload);
     } catch (e: any) { if (!opts?.silent) pushToast('error', e.message || 'Gagal memuat laporan.'); }
     finally { if (!opts?.silent) setBusy(false); }
-  }, [api, entity, reportMonth, reportFrom, reportTo, reportAllDates, router, pushToast]);
+  }, [api, entity, reportMonth, reportFrom, reportTo, reportAllDates, reportName, reportStatus, reportQ, router, pushToast]);
 
   const loadProc = useCallback(async (opts?: { silent?: boolean }) => {
     if (!opts?.silent) setBusy(true);
@@ -318,7 +326,10 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
           entity={entity}
           color={color}
           busy={busy}
-          data={reportData}
+          summaryData={reportData}
+          detailData={reportDetail}
+          activeReport={reportName}
+          onReportChange={(key) => { setReportName(key); setReportStatus(''); setReportQ(''); }}
           month={reportMonth}
           fromDate={reportFrom}
           toDate={reportTo}
@@ -327,7 +338,11 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
           onFromDateChange={(v) => { setReportFrom(v); setReportAllDates(false); }}
           onToDateChange={(v) => { setReportTo(v); setReportAllDates(false); }}
           onAllDates={() => setReportAllDates(true)}
-          onReload={() => void loadReports()}
+          statusFilter={reportStatus}
+          onStatusChange={setReportStatus}
+          query={reportQ}
+          onQueryChange={setReportQ}
+          onShow={() => void loadReports()}
           pushToast={pushToast}
         />
       )}

@@ -1,7 +1,118 @@
 'use client';
 
-import type { ReportsPayload, WarehouseEntity } from './types';
-import { buttonGhost, buttonPrimary, inputStyle, kpiGrid, panel } from './shared';
+import { useMemo, useState } from 'react';
+import type { ReportsDetailPayload, ReportsPayload, WarehouseEntity } from './types';
+import { buttonGhost, buttonPrimary, inputStyle, kpiGrid, panel, tableStyle, td, th } from './shared';
+
+type ReportItem = { key: string; label: string; desc: string };
+type ReportGroup = { category: string; items: ReportItem[] };
+type Col = { key: string; label: string; align?: 'left' | 'right'; format?: 'num' | 'rupiah' | 'percent' };
+
+const REPORT_MENU: ReportGroup[] = [
+  {
+    category: 'Ringkasan Eksekutif',
+    items: [{ key: 'summary', label: 'Ringkasan Operasional', desc: '5 KPI terpadu lintas modul + salin WhatsApp.' }],
+  },
+  {
+    category: 'Persediaan',
+    items: [
+      { key: 'valuasi_fifo', label: 'Valuasi Persediaan (FIFO)', desc: 'Nilai persediaan per SKU berdasarkan layer FIFO.' },
+      { key: 'mutasi_stok', label: 'Mutasi Barang', desc: 'Masuk, keluar, dan saldo akhir per SKU pada rentang tanggal.' },
+    ],
+  },
+  {
+    category: 'Penerimaan (Inbound & QC)',
+    items: [{ key: 'inbound_list', label: 'Daftar Penerimaan Barang', desc: 'Rincian penerimaan barang beserta status QC.' }],
+  },
+  {
+    category: 'Pengiriman (Outbound DO)',
+    items: [
+      { key: 'outbound_do', label: 'Daftar Pengiriman per No. DO', desc: 'Satu baris per No. DO beserta jumlah SKU dan qty.' },
+      { key: 'outbound_otd', label: 'Analisis OTD per Outlet', desc: 'Ketepatan waktu pengiriman per outlet tujuan.' },
+    ],
+  },
+  {
+    category: 'Stock Opname',
+    items: [{ key: 'opname_list', label: 'Laporan Selisih & Rekonsiliasi', desc: 'Selisih stok sistem vs fisik dan status rekonsiliasi.' }],
+  },
+  {
+    category: 'Pembelian (Procurement)',
+    items: [{ key: 'procurement_list', label: 'Daftar Pengajuan Order (PO)', desc: 'Dokumen PO beserta status approval.' }],
+  },
+];
+
+const REPORT_COLUMNS: Record<string, Col[]> = {
+  valuasi_fifo: [
+    { key: 'kodeBarang', label: 'Kode Barang' },
+    { key: 'namaBarang', label: 'Nama Barang' },
+    { key: 'satuan', label: 'Satuan' },
+    { key: 'saldoAkhir', label: 'Saldo Akhir', align: 'right', format: 'num' },
+    { key: 'nilaiFifo', label: 'Nilai FIFO', align: 'right', format: 'rupiah' },
+    { key: 'rataRataBiaya', label: 'Rata-rata Biaya', align: 'right', format: 'rupiah' },
+  ],
+  mutasi_stok: [
+    { key: 'kodeBarang', label: 'Kode Barang' },
+    { key: 'namaBarang', label: 'Nama Barang' },
+    { key: 'satuan', label: 'Satuan' },
+    { key: 'masuk', label: 'Masuk', align: 'right', format: 'num' },
+    { key: 'keluar', label: 'Keluar', align: 'right', format: 'num' },
+    { key: 'saldoAkhir', label: 'Saldo Akhir', align: 'right', format: 'num' },
+  ],
+  inbound_list: [
+    { key: 'tanggal', label: 'Tanggal' },
+    { key: 'noSj', label: 'No. SJ / Dokumen' },
+    { key: 'kodeBarang', label: 'Kode Barang' },
+    { key: 'namaBarang', label: 'Nama Barang' },
+    { key: 'qty', label: 'Qty', align: 'right', format: 'num' },
+    { key: 'statusQc', label: 'Status QC' },
+    { key: 'pic', label: 'PIC' },
+  ],
+  outbound_do: [
+    { key: 'tanggalOrder', label: 'Tgl Order' },
+    { key: 'noDo', label: 'No. DO' },
+    { key: 'outlet', label: 'Outlet / Tujuan' },
+    { key: 'ekspedisi', label: 'Ekspedisi' },
+    { key: 'jumlahSku', label: 'Jml SKU', align: 'right', format: 'num' },
+    { key: 'totalQty', label: 'Total Qty', align: 'right', format: 'num' },
+    { key: 'status', label: 'Status' },
+    { key: 'selisihHari', label: 'Selisih Hari', align: 'right', format: 'num' },
+  ],
+  outbound_otd: [
+    { key: 'outlet', label: 'Outlet / Tujuan' },
+    { key: 'totalDo', label: 'Total DO', align: 'right', format: 'num' },
+    { key: 'onTime', label: 'On-Time', align: 'right', format: 'num' },
+    { key: 'delay', label: 'Delay', align: 'right', format: 'num' },
+    { key: 'otdPercent', label: 'OTD %', align: 'right', format: 'percent' },
+  ],
+  opname_list: [
+    { key: 'periode', label: 'Periode' },
+    { key: 'tanggalSo', label: 'Tanggal SO' },
+    { key: 'kodeBarang', label: 'Kode Barang' },
+    { key: 'namaBarang', label: 'Nama Barang' },
+    { key: 'stokSistem', label: 'Stok Sistem', align: 'right', format: 'num' },
+    { key: 'stokFisik', label: 'Stok Fisik', align: 'right', format: 'num' },
+    { key: 'selisih', label: 'Selisih', align: 'right', format: 'num' },
+    { key: 'statusRekonsiliasi', label: 'Status' },
+    { key: 'alasanSelisih', label: 'Alasan' },
+    { key: 'pic', label: 'PIC' },
+  ],
+  procurement_list: [
+    { key: 'noPoSupplier', label: 'No. PO / Dokumen' },
+    { key: 'tanggalPengajuan', label: 'Tanggal' },
+    { key: 'supplier', label: 'Supplier' },
+    { key: 'perihal', label: 'Perihal' },
+    { key: 'status', label: 'Status' },
+    { key: 'totalNilai', label: 'Total Nilai', align: 'right', format: 'rupiah' },
+    { key: 'approvedBy', label: 'Approved By' },
+  ],
+};
+
+const STATUS_OPTIONS: Record<string, string[]> = {
+  inbound_list: ['PENDING_QC', 'PASSED', 'PARTIAL', 'REJECTED'],
+  outbound_do: ['DRAFT', 'PICKED', 'DISPATCHED', 'DELIVERED', 'CANCELLED'],
+  opname_list: ['OPEN', 'APPROVED', 'CANCELLED'],
+  procurement_list: ['PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'ON_PROGRESS', 'PARTIAL', 'COMPLETED', 'CANCELLED'],
+};
 
 function fmtNum(n: number) {
   if (!Number.isFinite(n)) return '0';
@@ -13,6 +124,22 @@ function fmtRupiah(n: number) {
 }
 function entityLabel(entity: WarehouseEntity) {
   return entity === 'EPIC' ? 'CV EPIC' : 'PT GEA';
+}
+function formatCell(value: unknown, format?: Col['format']) {
+  if (value === null || value === undefined || value === '') return '-';
+  if (format === 'rupiah') return fmtRupiah(Number(value));
+  if (format === 'percent') return `${fmtNum(Number(value))}%`;
+  if (format === 'num') return fmtNum(Number(value));
+  return String(value);
+}
+function humanizeKey(key: string) {
+  const spaced = key.replace(/([A-Z])/g, ' $1').trim();
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+}
+function formatSummaryValue(key: string, value: number) {
+  if (/nilai|selisih|biaya/i.test(key)) return fmtRupiah(Number(value) || 0);
+  if (/percent|persen/i.test(key)) return `${fmtNum(Number(value) || 0)}%`;
+  return fmtNum(Number(value) || 0);
 }
 function downloadCsv(filename: string, headers: string[], rows: Array<Array<string | number>>) {
   const esc = (v: string | number) => {
@@ -30,13 +157,17 @@ function downloadCsv(filename: string, headers: string[], rows: Array<Array<stri
 }
 
 export default function ReportsTab({
-  entity, color, busy, data, month, fromDate, toDate, allDates,
-  onMonthChange, onFromDateChange, onToDateChange, onAllDates, onReload, pushToast,
+  entity, color, busy, summaryData, detailData, activeReport, onReportChange,
+  month, fromDate, toDate, allDates, onMonthChange, onFromDateChange, onToDateChange, onAllDates,
+  statusFilter, onStatusChange, query, onQueryChange, onShow, pushToast,
 }: {
   entity: WarehouseEntity;
   color: string;
   busy: boolean;
-  data: ReportsPayload | null;
+  summaryData: ReportsPayload | null;
+  detailData: ReportsDetailPayload | null;
+  activeReport: string;
+  onReportChange: (key: string) => void;
   month: string;
   fromDate: string;
   toDate: string;
@@ -45,14 +176,37 @@ export default function ReportsTab({
   onFromDateChange: (v: string) => void;
   onToDateChange: (v: string) => void;
   onAllDates: () => void;
-  onReload: () => void;
+  statusFilter: string;
+  onStatusChange: (v: string) => void;
+  query: string;
+  onQueryChange: (v: string) => void;
+  onShow: () => void;
   pushToast: (tone: 'success' | 'error' | 'info' | 'warning', message: string) => void;
 }) {
-  const inbound = data?.inbound ?? { total: 0, pendingQc: 0, passed: 0, rejected: 0, totalQty: 0 };
-  const outbound = data?.outbound ?? { totalDo: 0, dalamProses: 0, delivered: 0, otdOnTime: 0, otdDelay: 0, otdPercent: 0 };
-  const opname = data?.opname ?? { total: 0, open: 0, approved: 0, cancelled: 0, totalSelisihApproved: 0 };
-  const procurement = data?.procurement ?? { total: 0, pending: 0, approved: 0, ordered: 0, received: 0, rejected: 0 };
-  const stok = data?.stok ?? { totalSku: 0, totalQty: 0, totalNilaiFifo: 0 };
+  const [menuQ, setMenuQ] = useState('');
+
+  const activeItem = useMemo(() => {
+    for (const group of REPORT_MENU) {
+      const found = group.items.find((it) => it.key === activeReport);
+      if (found) return found;
+    }
+    return REPORT_MENU[0].items[0];
+  }, [activeReport]);
+
+  const filteredMenu = useMemo(() => {
+    const q = menuQ.trim().toLowerCase();
+    if (!q) return REPORT_MENU;
+    return REPORT_MENU
+      .map((g) => ({ ...g, items: g.items.filter((it) => `${it.label} ${g.category}`.toLowerCase().includes(q)) }))
+      .filter((g) => g.items.length > 0);
+  }, [menuQ]);
+
+  const summary = summaryData;
+  const inbound = summary?.inbound ?? { total: 0, pendingQc: 0, passed: 0, rejected: 0, totalQty: 0 };
+  const outbound = summary?.outbound ?? { totalDo: 0, dalamProses: 0, delivered: 0, otdOnTime: 0, otdDelay: 0, otdPercent: 0 };
+  const opname = summary?.opname ?? { total: 0, open: 0, approved: 0, cancelled: 0, totalSelisihApproved: 0 };
+  const procurement = summary?.procurement ?? { total: 0, pending: 0, approved: 0, ordered: 0, received: 0, rejected: 0 };
+  const stok = summary?.stok ?? { totalSku: 0, totalQty: 0, totalNilaiFifo: 0 };
 
   const periodLabel = allDates
     ? 'Semua Periode'
@@ -89,9 +243,13 @@ export default function ReportsTab({
     `- Total SKU: ${fmtNum(stok.totalSku)} · Total qty: ${fmtNum(stok.totalQty)}`,
   ].join('\n');
 
-  function exportCsv() {
+  const detailRows = detailData?.rows ?? [];
+  const columns: Col[] = REPORT_COLUMNS[activeReport] ?? (detailRows[0] ? Object.keys(detailRows[0]).map((k) => ({ key: k, label: humanizeKey(k) })) : []);
+  const statusOptions = STATUS_OPTIONS[activeReport] ?? [];
+
+  function exportSummaryCsv() {
     downloadCsv(
-      `laporan_${entity.toLowerCase()}_${allDates ? 'semua' : `${fromDate || month}_sd_${toDate || month}`}.csv`,
+      `laporan_summary_${entity.toLowerCase()}_${allDates ? 'semua' : `${fromDate || month}_sd_${toDate || month}`}.csv`,
       ['Modul', 'Metrik', 'Nilai'],
       [
         ['Periode', 'Label', periodLabel],
@@ -125,6 +283,19 @@ export default function ReportsTab({
     pushToast('success', 'Export CSV ringkasan berhasil diunduh.');
   }
 
+  function exportDetailCsv() {
+    if (columns.length === 0) {
+      pushToast('info', 'Belum ada data untuk diekspor.');
+      return;
+    }
+    downloadCsv(
+      `laporan_${activeReport}_${entity.toLowerCase()}.csv`,
+      columns.map((c) => c.label),
+      detailRows.map((r) => columns.map((c) => formatCell(r[c.key], c.format)))
+    );
+    pushToast('success', 'Export CSV laporan berhasil diunduh.');
+  }
+
   async function copyWhatsApp() {
     try {
       if (navigator.clipboard?.writeText) {
@@ -147,7 +318,7 @@ export default function ReportsTab({
     <section style={{ marginTop: 14 }}>
       <style>{`
         @media print {
-          .no-print { display: none !important; }
+          .no-print, .reports-menu, .reports-params, .reports-actions { display: none !important; }
           .wms-shell-sidebar, .wms-shell-topbar { display: none !important; }
           .wms-shell-main { margin-left: 0 !important; }
           .wms-shell-content { padding: 0 !important; }
@@ -156,42 +327,133 @@ export default function ReportsTab({
         }
       `}</style>
 
-      <div style={{ ...panel, marginBottom: 12 }} className="no-print">
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
-          <label style={{ ...filterLabel }}>
-            Bulan
-            <input style={{ ...inputStyle, width: 150 }} type="month" value={month} onChange={(e) => onMonthChange(e.target.value)} />
-          </label>
-          <label style={filterLabel}>
-            Dari
-            <input style={{ ...inputStyle, width: 145 }} type="date" value={fromDate} onChange={(e) => onFromDateChange(e.target.value)} />
-          </label>
-          <label style={filterLabel}>
-            Sampai
-            <input style={{ ...inputStyle, width: 145 }} type="date" value={toDate} onChange={(e) => onToDateChange(e.target.value)} />
-          </label>
-          <button type="button" style={{ ...buttonGhost, ...(allDates ? { borderColor: color, color, background: '#fff7ed' } : {}) }} onClick={onAllDates} disabled={busy}>Semua Periode</button>
-          <button type="button" style={buttonGhost} onClick={onReload} disabled={busy}>{busy ? 'Memuat...' : 'Muat Ulang'}</button>
-        </div>
-      </div>
+      <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+        <aside className="reports-menu" style={{ ...panel, flex: '0 1 290px', minWidth: 240, display: 'grid', gap: 8, alignContent: 'start' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
+            <div style={{ fontWeight: 800, color: '#0f172a', fontSize: 14 }}>Daftar Laporan</div>
+            <span style={{ fontSize: 10, fontWeight: 800, color: color, background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 999, padding: '2px 8px' }}>{entityLabel(entity)}</span>
+          </div>
+          <input style={inputStyle} value={menuQ} onChange={(e) => setMenuQ(e.target.value)} placeholder="Cari laporan..." />
+          <div style={{ display: 'grid', gap: 2 }}>
+            {filteredMenu.map((group) => (
+              <div key={group.category}>
+                <div style={{ margin: '10px 0 4px', fontSize: 10, fontWeight: 800, letterSpacing: '0.06em', textTransform: 'uppercase', color: '#94a3b8' }}>{group.category}</div>
+                {group.items.map((item) => {
+                  const active = activeReport === item.key;
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => onReportChange(item.key)}
+                      style={{ display: 'block', width: '100%', textAlign: 'left', padding: '7px 9px', borderRadius: 8, border: 'none', background: active ? '#fff7ed' : 'transparent', color: active ? color : '#334155', fontWeight: active ? 800 : 600, fontSize: 12, cursor: 'pointer' }}
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
+            {filteredMenu.length === 0 ? <div style={{ fontSize: 12, color: '#94a3b8', padding: '8px 4px' }}>Laporan tidak ditemukan.</div> : null}
+          </div>
+        </aside>
 
-      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10 }}>
-        <div style={{ fontSize: 12, color: '#64748b', fontWeight: 600 }}>
-          Ringkasan terpadu · {entityLabel(entity)} · <b style={{ color: '#0f172a' }}>{periodLabel}</b>
-        </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }} className="no-print">
-          <button type="button" style={buttonGhost} onClick={exportCsv} disabled={busy || !data}>Export CSV Ringkasan</button>
-          <button type="button" style={buttonGhost} onClick={() => void copyWhatsApp()} disabled={busy || !data}>Salin Laporan WhatsApp</button>
-          <button type="button" style={buttonPrimary(color)} onClick={() => window.print()} disabled={busy || !data}>Cetak / PDF</button>
-        </div>
-      </div>
+        <div style={{ flex: '1 1 560px', minWidth: 0, display: 'grid', gap: 12 }}>
+          <div style={panel}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', alignItems: 'flex-start' }}>
+              <div>
+                <div style={{ fontSize: 16, fontWeight: 800, color: '#0f172a' }}>{activeItem.label}</div>
+                <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>{activeItem.desc}</div>
+              </div>
+              <div style={{ fontSize: 11, color: '#64748b', fontWeight: 600 }}>{entityLabel(entity)} · {periodLabel}</div>
+            </div>
 
-      <div style={{ ...kpiGrid, gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
-        <KpiCard label="VALUASI STOK (FIFO)" value={fmtRupiah(stok.totalNilaiFifo)} sub={`${fmtNum(stok.totalSku)} SKU · ${fmtNum(stok.totalQty)} unit`} accent="#047857" />
-        <KpiCard label="INBOUND & QC" value={fmtNum(inbound.total)} sub={`${fmtNum(inbound.pendingQc)} menunggu QC · ${fmtNum(inbound.passed)} passed · ${fmtNum(inbound.rejected)} rejected`} accent="#C2410C" />
-        <KpiCard label="OUTBOUND DO" value={fmtNum(outbound.totalDo)} sub={`KPI OTD ${fmtNum(outbound.otdPercent)}% · ${fmtNum(outbound.otdOnTime)} on-time · ${fmtNum(outbound.otdDelay)} delay`} accent="#1D4ED8" />
-        <KpiCard label="STOCK OPNAME" value={fmtNum(opname.approved)} sub={`approved · selisih ${fmtNum(opname.totalSelisihApproved)} · ${fmtNum(opname.open)} open`} accent="#7C3AED" />
-        <KpiCard label="PROCUREMENT" value={fmtNum(procurement.total)} sub={`${fmtNum(procurement.pending)} menunggu approval · ${fmtNum(procurement.approved)} approved`} accent="#B45309" />
+            <div className="reports-params" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end', marginTop: 12 }}>
+              <label style={filterLabel}>
+                Bulan
+                <input style={{ ...inputStyle, width: 145 }} type="month" value={month} onChange={(e) => onMonthChange(e.target.value)} />
+              </label>
+              <label style={filterLabel}>
+                Dari
+                <input style={{ ...inputStyle, width: 140 }} type="date" value={fromDate} onChange={(e) => onFromDateChange(e.target.value)} />
+              </label>
+              <label style={filterLabel}>
+                Sampai
+                <input style={{ ...inputStyle, width: 140 }} type="date" value={toDate} onChange={(e) => onToDateChange(e.target.value)} />
+              </label>
+              <button type="button" style={{ ...buttonGhost, ...(allDates ? { borderColor: color, color, background: '#fff7ed' } : {}) }} onClick={onAllDates} disabled={busy}>Semua Periode</button>
+              {statusOptions.length > 0 && (
+                <label style={filterLabel}>
+                  Status
+                  <select style={{ ...inputStyle, width: 165 }} value={statusFilter} onChange={(e) => onStatusChange(e.target.value)}>
+                    <option value="">Semua Status</option>
+                    {statusOptions.map((s) => <option key={s} value={s}>{s}</option>)}
+                  </select>
+                </label>
+              )}
+              {activeReport !== 'summary' && (
+                <label style={{ ...filterLabel, flex: 1, minWidth: 180 }}>
+                  Pencarian
+                  <input style={inputStyle} value={query} onChange={(e) => onQueryChange(e.target.value)} placeholder="Cari kode / nama / outlet..." />
+                </label>
+              )}
+              <button type="button" style={buttonPrimary(color)} onClick={onShow} disabled={busy}>{busy ? 'Memuat...' : 'Tampilkan'}</button>
+            </div>
+
+            <div className="reports-actions" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
+              <button type="button" style={buttonGhost} onClick={activeReport === 'summary' ? exportSummaryCsv : exportDetailCsv} disabled={busy || (activeReport === 'summary' ? !summaryData : !detailData)}>Export CSV</button>
+              <button type="button" style={buttonGhost} onClick={() => window.print()} disabled={busy}>Cetak / PDF</button>
+              {activeReport === 'summary' && (
+                <button type="button" style={buttonGhost} onClick={() => void copyWhatsApp()} disabled={busy || !summaryData}>Salin WhatsApp</button>
+              )}
+            </div>
+          </div>
+
+          <div style={panel}>
+            {activeReport === 'summary' ? (
+              summaryData ? (
+                <div style={{ ...kpiGrid, gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
+                  <KpiCard label="VALUASI STOK (FIFO)" value={fmtRupiah(stok.totalNilaiFifo)} sub={`${fmtNum(stok.totalSku)} SKU · ${fmtNum(stok.totalQty)} unit`} accent="#047857" />
+                  <KpiCard label="INBOUND & QC" value={fmtNum(inbound.total)} sub={`${fmtNum(inbound.pendingQc)} menunggu QC · ${fmtNum(inbound.passed)} passed · ${fmtNum(inbound.rejected)} rejected`} accent="#C2410C" />
+                  <KpiCard label="OUTBOUND DO" value={fmtNum(outbound.totalDo)} sub={`KPI OTD ${fmtNum(outbound.otdPercent)}% · ${fmtNum(outbound.otdOnTime)} on-time · ${fmtNum(outbound.otdDelay)} delay`} accent="#1D4ED8" />
+                  <KpiCard label="STOCK OPNAME" value={fmtNum(opname.approved)} sub={`approved · selisih ${fmtNum(opname.totalSelisihApproved)} · ${fmtNum(opname.open)} open`} accent="#7C3AED" />
+                  <KpiCard label="PROCUREMENT" value={fmtNum(procurement.total)} sub={`${fmtNum(procurement.pending)} menunggu approval · ${fmtNum(procurement.approved)} approved`} accent="#B45309" />
+                </div>
+              ) : <Empty text={busy ? 'Memuat ringkasan...' : 'Belum ada data ringkasan.'} />
+            ) : detailData ? (
+              <div style={{ display: 'grid', gap: 12 }}>
+                <div style={{ overflowX: 'auto', border: '1px solid #e5e7eb', borderRadius: 10 }}>
+                  <table style={tableStyle}>
+                    <thead>
+                      <tr>{columns.map((c) => <th key={c.key} style={{ ...th, textAlign: c.align || 'left' }}>{c.label}</th>)}</tr>
+                    </thead>
+                    <tbody>
+                      {detailRows.length === 0 ? (
+                        <tr><td style={td} colSpan={Math.max(1, columns.length)}><span style={{ color: '#6b7280' }}>Tidak ada data pada filter ini.</span></td></tr>
+                      ) : detailRows.map((r, idx) => (
+                        <tr key={idx}>
+                          {columns.map((c) => (
+                            <td key={c.key} style={c.align === 'right' ? numTd : { ...td, whiteSpace: 'normal' }}>{formatCell(r[c.key], c.format)}</td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div style={{ fontSize: 11, color: '#94a3b8' }}>{detailRows.length} baris ditampilkan (maks 500).</div>
+                {detailData.summary && Object.keys(detailData.summary).length > 0 && (
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    {Object.entries(detailData.summary).map(([key, value]) => (
+                      <div key={key} style={{ padding: '8px 12px', border: '1px solid #eef2f7', borderRadius: 10, background: '#fcfcfd', minWidth: 140 }}>
+                        <div style={{ fontSize: 10, color: '#64748b', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>{humanizeKey(key)}</div>
+                        <div style={{ marginTop: 3, fontSize: 14, fontWeight: 800, color: '#0f172a', fontVariantNumeric: 'tabular-nums' }}>{formatSummaryValue(key, value)}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : <Empty text={busy ? 'Memuat laporan...' : 'Pilih parameter lalu tekan Tampilkan.'} />}
+          </div>
+        </div>
       </div>
     </section>
   );
@@ -207,4 +469,9 @@ function KpiCard({ label, value, sub, accent }: { label: string; value: string; 
   );
 }
 
+function Empty({ text }: { text: string }) {
+  return <div style={{ padding: '24px 8px', textAlign: 'center', color: '#94a3b8', fontSize: 13 }}>{text}</div>;
+}
+
 const filterLabel: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: '#4b5563', fontWeight: 600 };
+const numTd: React.CSSProperties = { ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' };

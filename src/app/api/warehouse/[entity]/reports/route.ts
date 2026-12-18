@@ -1,4 +1,4 @@
-import { and, asc, gte, lte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, ilike, lte, or, sql } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 
 import { inboundLog, masterBarang, outboundLog, pengajuanOrder, stockOpname } from '@/db/schema/warehouse';
@@ -67,6 +67,255 @@ export async function GET(
       .as('delivered_group');
 
     const cutoff = end || getTodayWitaIso();
+
+    const report = (url.searchParams.get('report') || '').trim().toLowerCase();
+    const statusFilter = (() => {
+      const s = (url.searchParams.get('status') || '').trim().toUpperCase();
+      return s && s !== 'ALL' ? s : null;
+    })();
+    const q = (url.searchParams.get('q') || '').trim();
+    const limit = Math.min(500, Math.max(1, Number(url.searchParams.get('limit') || 500)));
+    const like = q ? `%${q}%` : '';
+
+    if (report && report !== 'summary') {
+      const baseFilters = { month, from: start, to: end, allDates, status: statusFilter, q };
+
+      switch (report) {
+        case 'valuasi_fifo': {
+          const [barangRows, fifoInboundRows, fifoOutboundRows] = await Promise.all([
+            db.select({ kodeBarang: masterBarang.kodeBarang, namaBarang: masterBarang.namaBarang, satuan: masterBarang.satuan, hppSatuan: masterBarang.hppSatuan, stokAwal: masterBarang.stokAwal, aktif: masterBarang.aktif }).from(masterBarang),
+            db.select({ kodeBarang: inboundLog.kodeBarang, id: inboundLog.id, tanggal: inboundLog.tanggal, noDokumen: inboundLog.noDokumen, qtyLolosQc: inboundLog.qtyLolosQc, hargaSatuan: inboundLog.hargaSatuan }).from(inboundLog).where(and(INBOUND_ACCEPTED_SQL, lte(inboundLog.tanggal, cutoff))).orderBy(asc(inboundLog.tanggal), asc(inboundLog.id)),
+            db.select({ kodeBarang: outboundLog.kodeBarang, id: outboundLog.id, tanggal: outboundLog.tanggalOrder, qty: outboundLog.qty }).from(outboundLog).where(and(OUTBOUND_DEDUCTED_SQL, lte(outboundLog.tanggalOrder, cutoff))).orderBy(asc(outboundLog.tanggalOrder), asc(outboundLog.id)),
+          ]);
+          const inBySku = new Map<string, Array<{ id: number; tanggal: string; noDokumen: string; qtyLolosQc: number; hargaSatuan: number }>>();
+          for (const r of fifoInboundRows) {
+            const arr = inBySku.get(r.kodeBarang) ?? [];
+            arr.push({ id: r.id, tanggal: r.tanggal, noDokumen: r.noDokumen, qtyLolosQc: toNum(r.qtyLolosQc), hargaSatuan: toNum(r.hargaSatuan) });
+            inBySku.set(r.kodeBarang, arr);
+          }
+          const outBySku = new Map<string, Array<{ id: number; tanggal: string; qty: number }>>();
+          for (const r of fifoOutboundRows) {
+            const arr = outBySku.get(r.kodeBarang) ?? [];
+            arr.push({ id: r.id, tanggal: r.tanggal, qty: toNum(r.qty) });
+            outBySku.set(r.kodeBarang, arr);
+          }
+          const qLower = q.toLowerCase();
+          const rows: Array<Record<string, unknown>> = [];
+          for (const b of barangRows) {
+            if (!b.aktif) continue;
+            if (qLower && !`${b.kodeBarang} ${b.namaBarang}`.toLowerCase().includes(qLower)) continue;
+            const fifo = computeFifoLayers({
+              stokAwal: toNum(b.stokAwal),
+              fallbackHpp: toNum(b.hppSatuan),
+              inboundLots: inBySku.get(b.kodeBarang) || [],
+              outboundEvents: outBySku.get(b.kodeBarang) || [],
+            });
+            rows.push({ kodeBarang: b.kodeBarang, namaBarang: b.namaBarang, satuan: b.satuan, saldoAkhir: fifo.totalQtySisa, nilaiFifo: fifo.totalNilaiSisaFifo, rataRataBiaya: fifo.avgCostFifo });
+          }
+          rows.sort((a, b) => String(a.namaBarang || '').localeCompare(String(b.namaBarang || '')));
+          const summary = {
+            totalSku: rows.length,
+            totalQty: rows.reduce((acc, r) => acc + toNum(r.saldoAkhir), 0),
+            totalNilaiFifo: rows.reduce((acc, r) => acc + toNum(r.nilaiFifo), 0),
+          };
+          return NextResponse.json({ ok: true, entity, report, filters: baseFilters, rows: rows.slice(0, limit), summary });
+        }
+
+        case 'mutasi_stok': {
+          const rangeIn = dateConds(inboundLog.tanggal);
+          const rangeOut = dateConds(outboundLog.tanggalOrder);
+          const toEndIn = end ? [lte(inboundLog.tanggal, end)] : [];
+          const toEndOut = end ? [lte(outboundLog.tanggalOrder, end)] : [];
+          const [barangRows, inRange, outRange, inToEnd, outToEnd] = await Promise.all([
+            db.select({ kodeBarang: masterBarang.kodeBarang, namaBarang: masterBarang.namaBarang, satuan: masterBarang.satuan, stokAwal: masterBarang.stokAwal, aktif: masterBarang.aktif }).from(masterBarang),
+            db.select({ kodeBarang: inboundLog.kodeBarang, total: sql<string>`coalesce(sum(${inboundLog.qtyLolosQc}), 0)` }).from(inboundLog).where(and(INBOUND_ACCEPTED_SQL, ...rangeIn)).groupBy(inboundLog.kodeBarang),
+            db.select({ kodeBarang: outboundLog.kodeBarang, total: sql<string>`coalesce(sum(${outboundLog.qty}), 0)` }).from(outboundLog).where(and(OUTBOUND_DEDUCTED_SQL, ...rangeOut)).groupBy(outboundLog.kodeBarang),
+            db.select({ kodeBarang: inboundLog.kodeBarang, total: sql<string>`coalesce(sum(${inboundLog.qtyLolosQc}), 0)` }).from(inboundLog).where(and(INBOUND_ACCEPTED_SQL, ...toEndIn)).groupBy(inboundLog.kodeBarang),
+            db.select({ kodeBarang: outboundLog.kodeBarang, total: sql<string>`coalesce(sum(${outboundLog.qty}), 0)` }).from(outboundLog).where(and(OUTBOUND_DEDUCTED_SQL, ...toEndOut)).groupBy(outboundLog.kodeBarang),
+          ]);
+          const mapOf = (arr: Array<{ kodeBarang: string; total: string }>) => new Map(arr.map((r) => [r.kodeBarang, toNum(r.total)]));
+          const inRangeMap = mapOf(inRange);
+          const outRangeMap = mapOf(outRange);
+          const inToEndMap = mapOf(inToEnd);
+          const outToEndMap = mapOf(outToEnd);
+          const qLower = q.toLowerCase();
+          const rows = barangRows
+            .filter((b) => b.aktif)
+            .filter((b) => !qLower || `${b.kodeBarang} ${b.namaBarang}`.toLowerCase().includes(qLower))
+            .map((b) => ({
+              kodeBarang: b.kodeBarang,
+              namaBarang: b.namaBarang,
+              satuan: b.satuan,
+              masuk: inRangeMap.get(b.kodeBarang) || 0,
+              keluar: outRangeMap.get(b.kodeBarang) || 0,
+              saldoAkhir: toNum(b.stokAwal) + (inToEndMap.get(b.kodeBarang) || 0) - (outToEndMap.get(b.kodeBarang) || 0),
+            }))
+            .sort((a, b) => String(a.namaBarang || '').localeCompare(String(b.namaBarang || '')));
+          const summary = {
+            totalSku: rows.length,
+            totalMasuk: rows.reduce((acc, r) => acc + r.masuk, 0),
+            totalKeluar: rows.reduce((acc, r) => acc + r.keluar, 0),
+            totalSaldoAkhir: rows.reduce((acc, r) => acc + r.saldoAkhir, 0),
+          };
+          return NextResponse.json({ ok: true, entity, report, filters: baseFilters, rows: rows.slice(0, limit), summary });
+        }
+
+        case 'inbound_list': {
+          const conds = [...dateConds(inboundLog.tanggal)];
+          if (statusFilter) conds.push(eq(inboundLog.statusQc, statusFilter));
+          if (q) conds.push(or(ilike(inboundLog.noDokumen, like), ilike(inboundLog.kodeBarang, like), ilike(inboundLog.namaBarang, like), ilike(inboundLog.pic, like))!);
+          const [rows, agg] = await Promise.all([
+            db.select({ id: inboundLog.id, tanggal: inboundLog.tanggal, noSj: inboundLog.noDokumen, kodeBarang: inboundLog.kodeBarang, namaBarang: inboundLog.namaBarang, qty: inboundLog.qtyLolosQc, statusQc: inboundLog.statusQc, pic: inboundLog.pic }).from(inboundLog).where(conds.length ? and(...conds) : undefined).orderBy(desc(inboundLog.tanggal), desc(inboundLog.id)).limit(limit),
+            db.select({
+              total: sql<number>`count(*)::int`,
+              pendingQc: sql<number>`(count(*) filter (where upper(trim(${inboundLog.statusQc})) = 'PENDING_QC'))::int`,
+              passed: sql<number>`(count(*) filter (where upper(trim(${inboundLog.statusQc})) = 'PASSED'))::int`,
+              rejected: sql<number>`(count(*) filter (where upper(trim(${inboundLog.statusQc})) = 'REJECTED'))::int`,
+              totalQty: sql<string>`coalesce(sum(${inboundLog.qtyLolosQc}), 0)`,
+            }).from(inboundLog).where(whereOf(dateConds(inboundLog.tanggal))),
+          ]);
+          return NextResponse.json({
+            ok: true,
+            entity,
+            report,
+            filters: baseFilters,
+            rows: rows.map((r) => ({ ...r, qty: toNum(r.qty) })),
+            summary: {
+              total: toNum(agg[0]?.total),
+              pendingQc: toNum(agg[0]?.pendingQc),
+              passed: toNum(agg[0]?.passed),
+              rejected: toNum(agg[0]?.rejected),
+              totalQty: toNum(agg[0]?.totalQty),
+            },
+          });
+        }
+
+        case 'outbound_do': {
+          const conds = [...dateConds(outboundLog.tanggalOrder)];
+          if (statusFilter) conds.push(eq(outboundLog.status, statusFilter));
+          if (q) conds.push(or(ilike(outboundLog.noDo, like), ilike(outboundLog.namaOutlet, like), ilike(outboundLog.kodeOutlet, like), ilike(outboundLog.kodeBarang, like), ilike(outboundLog.namaBarang, like))!);
+          const where = conds.length ? and(...conds) : undefined;
+          const [rows, agg] = await Promise.all([
+            db.select({
+              noDo: outboundLog.noDo,
+              tanggalOrder: sql<string>`max(${outboundLog.tanggalOrder})`,
+              outlet: sql<string>`max(coalesce(${outboundLog.namaOutlet}, ${outboundLog.kodeOutlet}))`,
+              ekspedisi: sql<string | null>`max(${outboundLog.ekspedisi})`,
+              jumlahSku: sql<number>`count(distinct ${outboundLog.kodeBarang})::int`,
+              totalQty: sql<string>`coalesce(sum(${outboundLog.qty}), 0)`,
+              status: sql<string>`max(${outboundLog.status})`,
+              selisihHari: sql<number | null>`max(${outboundLog.selisihHari})`,
+            }).from(outboundLog).where(where).groupBy(outboundLog.noDo).orderBy(sql`max(${outboundLog.tanggalOrder}) desc`, desc(outboundLog.noDo)).limit(limit),
+            db.select({ totalDo: sql<number>`count(distinct ${outboundLog.noDo})::int`, totalQty: sql<string>`coalesce(sum(${outboundLog.qty}), 0)` }).from(outboundLog).where(where),
+          ]);
+          return NextResponse.json({
+            ok: true,
+            entity,
+            report,
+            filters: baseFilters,
+            rows: rows.map((r) => ({ ...r, totalQty: toNum(r.totalQty) })),
+            summary: { totalDo: toNum(agg[0]?.totalDo), totalQty: toNum(agg[0]?.totalQty) },
+          });
+        }
+
+        case 'outbound_otd': {
+          const conds = [...dateConds(outboundLog.tanggalOrder), sql`upper(trim(${outboundLog.status})) = 'DELIVERED'`];
+          if (q) conds.push(or(ilike(outboundLog.namaOutlet, like), ilike(outboundLog.kodeOutlet, like))!);
+          const doGroups = db.select({
+            noDo: outboundLog.noDo,
+            outlet: sql<string>`max(coalesce(${outboundLog.namaOutlet}, ${outboundLog.kodeOutlet}))`.as('outlet'),
+            maxSelisih: sql<number | null>`max(${outboundLog.selisihHari})`.as('max_selisih'),
+          }).from(outboundLog).where(and(...conds)).groupBy(outboundLog.noDo).as('otd_do_group');
+          const [rows, agg] = await Promise.all([
+            db.select({
+              outlet: doGroups.outlet,
+              totalDo: sql<number>`count(*)::int`,
+              onTime: sql<number>`(count(*) filter (where ${doGroups.maxSelisih} <= 0))::int`,
+              delay: sql<number>`(count(*) filter (where ${doGroups.maxSelisih} > 0))::int`,
+            }).from(doGroups).groupBy(doGroups.outlet).orderBy(sql`count(*) desc`).limit(limit),
+            db.select({
+              totalDo: sql<number>`count(*)::int`,
+              onTime: sql<number>`(count(*) filter (where ${doGroups.maxSelisih} <= 0))::int`,
+              delay: sql<number>`(count(*) filter (where ${doGroups.maxSelisih} > 0))::int`,
+            }).from(doGroups),
+          ]);
+          const mapped = rows.map((r) => ({ ...r, otdPercent: r.onTime + r.delay > 0 ? Math.round((r.onTime / (r.onTime + r.delay)) * 100) : 0 }));
+          const summary = {
+            totalOutlet: mapped.length,
+            totalDo: toNum(agg[0]?.totalDo),
+            onTime: toNum(agg[0]?.onTime),
+            delay: toNum(agg[0]?.delay),
+            otdPercent: toNum(agg[0]?.onTime) + toNum(agg[0]?.delay) > 0 ? Math.round((toNum(agg[0]?.onTime) / (toNum(agg[0]?.onTime) + toNum(agg[0]?.delay))) * 100) : 0,
+          };
+          return NextResponse.json({ ok: true, entity, report, filters: baseFilters, rows: mapped, summary });
+        }
+
+        case 'opname_list': {
+          const conds = [...dateConds(stockOpname.tanggalSo)];
+          if (statusFilter) conds.push(eq(stockOpname.statusRekonsiliasi, statusFilter));
+          if (q) conds.push(or(ilike(stockOpname.kodeBarang, like), ilike(stockOpname.namaBarang, like), ilike(stockOpname.pic, like))!);
+          const [rows, agg] = await Promise.all([
+            db.select({ periode: stockOpname.periode, tanggalSo: stockOpname.tanggalSo, kodeBarang: stockOpname.kodeBarang, namaBarang: stockOpname.namaBarang, stokSistem: stockOpname.stokSistem, stokFisik: stockOpname.stokFisik, selisih: stockOpname.selisih, statusRekonsiliasi: stockOpname.statusRekonsiliasi, alasanSelisih: stockOpname.alasanSelisih, pic: stockOpname.pic }).from(stockOpname).where(conds.length ? and(...conds) : undefined).orderBy(desc(stockOpname.tanggalSo), desc(stockOpname.id)).limit(limit),
+            db.select({
+              total: sql<number>`count(*)::int`,
+              open: sql<number>`(count(*) filter (where upper(trim(${stockOpname.statusRekonsiliasi})) = 'OPEN'))::int`,
+              approved: sql<number>`(count(*) filter (where upper(trim(${stockOpname.statusRekonsiliasi})) = 'APPROVED'))::int`,
+              cancelled: sql<number>`(count(*) filter (where upper(trim(${stockOpname.statusRekonsiliasi})) = 'CANCELLED'))::int`,
+              totalSelisihApproved: sql<string>`coalesce(sum(${stockOpname.selisih}) filter (where upper(trim(${stockOpname.statusRekonsiliasi})) = 'APPROVED'), 0)`,
+            }).from(stockOpname).where(whereOf(dateConds(stockOpname.tanggalSo))),
+          ]);
+          return NextResponse.json({
+            ok: true,
+            entity,
+            report,
+            filters: baseFilters,
+            rows: rows.map((r) => ({ ...r, stokSistem: toNum(r.stokSistem), stokFisik: toNum(r.stokFisik), selisih: toNum(r.selisih) })),
+            summary: {
+              total: toNum(agg[0]?.total),
+              open: toNum(agg[0]?.open),
+              approved: toNum(agg[0]?.approved),
+              cancelled: toNum(agg[0]?.cancelled),
+              totalSelisihApproved: toNum(agg[0]?.totalSelisihApproved),
+            },
+          });
+        }
+
+        case 'procurement_list': {
+          const conds = [...dateConds(pengajuanOrder.tanggalPengajuan)];
+          if (statusFilter) conds.push(eq(pengajuanOrder.status, statusFilter));
+          if (q) conds.push(or(ilike(pengajuanOrder.noPoSupplier, like), ilike(pengajuanOrder.supplier, like), ilike(pengajuanOrder.perihal, like))!);
+          const [rows, agg] = await Promise.all([
+            db.select({ id: pengajuanOrder.id, noPoSupplier: pengajuanOrder.noPoSupplier, tanggalPengajuan: pengajuanOrder.tanggalPengajuan, supplier: pengajuanOrder.supplier, perihal: pengajuanOrder.perihal, status: pengajuanOrder.status, jenisDokumen: pengajuanOrder.jenisDokumen, qtyOrder: pengajuanOrder.qtyOrder, hargaSatuan: pengajuanOrder.hargaSatuan, totalNilai: pengajuanOrder.totalNilai, approvedBy: pengajuanOrder.approvedBy, approvedAt: pengajuanOrder.approvedAt, catatan: pengajuanOrder.catatan }).from(pengajuanOrder).where(conds.length ? and(...conds) : undefined).orderBy(desc(pengajuanOrder.tanggalPengajuan), desc(pengajuanOrder.id)).limit(limit),
+            db.select({
+              total: sql<number>`count(*)::int`,
+              pending: sql<number>`(count(*) filter (where upper(trim(${pengajuanOrder.status})) = 'PENDING_APPROVAL'))::int`,
+              approved: sql<number>`(count(*) filter (where upper(trim(${pengajuanOrder.status})) = 'APPROVED'))::int`,
+              ordered: sql<number>`(count(*) filter (where upper(trim(${pengajuanOrder.status})) in ('ON_PROGRESS', 'PARTIAL')))::int`,
+              received: sql<number>`(count(*) filter (where upper(trim(${pengajuanOrder.status})) = 'COMPLETED'))::int`,
+              rejected: sql<number>`(count(*) filter (where upper(trim(${pengajuanOrder.status})) = 'REJECTED'))::int`,
+            }).from(pengajuanOrder).where(whereOf(dateConds(pengajuanOrder.tanggalPengajuan))),
+          ]);
+          return NextResponse.json({
+            ok: true,
+            entity,
+            report,
+            filters: baseFilters,
+            rows: rows.map((r) => ({ ...r, qtyOrder: toNum(r.qtyOrder), hargaSatuan: toNum(r.hargaSatuan), totalNilai: toNum(r.totalNilai), approvedAt: r.approvedAt ? new Date(r.approvedAt).toISOString() : null })),
+            summary: {
+              total: toNum(agg[0]?.total),
+              pending: toNum(agg[0]?.pending),
+              approved: toNum(agg[0]?.approved),
+              ordered: toNum(agg[0]?.ordered),
+              received: toNum(agg[0]?.received),
+              rejected: toNum(agg[0]?.rejected),
+            },
+          });
+        }
+
+        default:
+          return NextResponse.json({ ok: false, error: 'report tidak dikenal. Gunakan summary, valuasi_fifo, mutasi_stok, inbound_list, outbound_do, outbound_otd, opname_list, atau procurement_list.' }, { status: 400 });
+      }
+    }
 
     const [inboundAgg, outboundAgg, otdRows, opnameAgg, procurementAgg, barangRows, fifoInboundRows, fifoOutboundRows] = await Promise.all([
       // Inbound & QC

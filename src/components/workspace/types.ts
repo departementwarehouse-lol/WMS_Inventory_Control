@@ -170,6 +170,15 @@ export type ReportsPayload = {
   stok: { totalSku: number; totalQty: number; totalNilaiFifo: number };
 };
 
+export type ReportsDetailPayload = {
+  ok: boolean;
+  entity: WarehouseEntity;
+  report: string;
+  filters: { month: string | null; from: string | null; to: string | null; allDates: boolean; status: string | null; q: string };
+  rows: Array<Record<string, unknown>>;
+  summary: Record<string, number>;
+};
+
 export type ProcurementLineItem = {
   id: number;
   pengajuanId: number;
