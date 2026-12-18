@@ -40,7 +40,7 @@ async function getCurrentSaldo(db: any, kodeBarang: string): Promise<number> {
     db.select({ stokAwal: masterBarang.stokAwal }).from(masterBarang).where(eq(masterBarang.kodeBarang, kodeBarang)).limit(1),
     db.select({ total: sql<string>`coalesce(sum(${inboundLog.qtyLolosQc}), 0)` }).from(inboundLog).where(and(eq(inboundLog.kodeBarang, kodeBarang), INBOUND_ACCEPTED_SQL)),
     db.select({ total: sql<string>`coalesce(sum(${outboundLog.qty}), 0)` }).from(outboundLog).where(and(eq(outboundLog.kodeBarang, kodeBarang), OUTBOUND_DEDUCTED_SQL)),
-    db.select({ total: sql<string>`coalesce(sum(${stockOpname.selisih}), 0)` }).from(stockOpname).where(and(eq(stockOpname.kodeBarang, kodeBarang), sql`${stockOpname.statusRekonsiliasi} = 'APPROVED'`)),
+    db.select({ total: sql<string>`coalesce(sum(${stockOpname.selisih}), 0)` }).from(stockOpname).where(and(eq(stockOpname.kodeBarang, kodeBarang), sql`upper(trim(${stockOpname.statusRekonsiliasi})) = 'APPROVED'`)),
   ]);
   const stokAwal = toNum(barangRows[0]?.stokAwal);
   const totalInbound = toNum(inboundAgg[0]?.total);

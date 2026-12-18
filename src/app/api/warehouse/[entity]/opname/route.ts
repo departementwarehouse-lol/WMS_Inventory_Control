@@ -2,7 +2,8 @@ import { and, desc, eq, ilike, or, sql } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 
 import { masterBarang, stockOpname } from '@/db/schema/warehouse';
-import { normalizeNumber } from '@/lib/normalize';
+import { computeStokSistemAt } from '@/lib/stock-balance';
+import { normalizeDateToWitaIso, normalizeNumber } from '@/lib/normalize';
 import { getTodayWitaIso } from '@/lib/warehouse';
 import { canManageUsers } from '@/lib/user-admin';
 import { jsonError, requireWarehouseContext } from '@/lib/warehouse-api';
@@ -34,7 +35,7 @@ export async function GET(
     let statusFilter: string | null = null;
     if (rawStatus && rawStatus !== 'ALL') {
       if (!['OPEN', 'PENDING', 'APPROVED', 'CANCELLED'].includes(rawStatus)) {
-        return jsonError('Parameter status tidak valid. Gunakan ALL, OPEN, APPROVED, atau CANCELLED.');
+        return jsonError('Parameter status tidak valid. Gunakan ALL, OPEN, PENDING, APPROVED, atau CANCELLED.');
       }
       statusFilter = rawStatus;
     }
@@ -147,14 +148,12 @@ export async function POST(
 
     const kodeBarang = String(body.kodeBarang ?? '').trim();
     const periode = String(body.periode ?? '').trim() || getTodayWitaIso().slice(0, 7);
-    const tanggalSo = String(body.tanggalSo ?? '').trim() || getTodayWitaIso();
-    const stokSistem = normalizeNumber(body.stokSistem, NaN);
+    const tanggalSo = normalizeDateToWitaIso(body.tanggalSo) || getTodayWitaIso();
     const stokFisik = normalizeNumber(body.stokFisik, NaN);
     const alasanSelisih = String(body.alasanSelisih ?? '').trim() || null;
 
     if (!kodeBarang) return jsonError('kodeBarang wajib diisi.');
     if (!/^\d{4}-\d{2}$/.test(periode)) return jsonError('periode harus format YYYY-MM.');
-    if (!Number.isFinite(stokSistem)) return jsonError('stokSistem tidak valid.');
     if (!Number.isFinite(stokFisik)) return jsonError('stokFisik tidak valid.');
 
     const skuRows = await db
@@ -165,6 +164,8 @@ export async function POST(
     const sku = skuRows[0];
     if (!sku) return jsonError(`SKU ${kodeBarang} tidak ditemukan.`, 404);
 
+    // Stok sistem dihitung server-side per tanggal SO (tidak mempercayai input client).
+    const stokSistem = await computeStokSistemAt(db, kodeBarang, tanggalSo);
     const selisih = stokFisik - stokSistem;
     const namaBarang = String(body.namaBarang ?? '').trim() || sku.namaBarang;
     const pic = session.namaLengkap || session.username;
@@ -218,20 +219,11 @@ export async function PATCH(
     if (!ctx.ok) return ctx.response;
     const { db, entity, session } = ctx;
 
-    if (!canManageUsers(session.role)) {
-      return jsonError('Akses ditolak. Hanya SPV/SUPERVISOR/HOD yang dapat menyetujui/membatalkan opname.', 403);
-    }
-
     const body = await request.json().catch(() => null) as Record<string, unknown> | null;
     if (!body) return jsonError('Body JSON tidak valid.');
 
     const id = Number(body.id);
-    const nextStatus = String(body.statusRekonsiliasi ?? body.status ?? 'APPROVED').trim().toUpperCase();
-    const alasanSelisih = String(body.alasanSelisih ?? '').trim();
-
     if (!Number.isFinite(id)) return jsonError('id opname wajib diisi.');
-    if (nextStatus !== 'APPROVED' && nextStatus !== 'CANCELLED') return jsonError('Status rekonsiliasi tujuan harus APPROVED atau CANCELLED.');
-    if (nextStatus === 'APPROVED' && !alasanSelisih) return jsonError('alasanSelisih wajib diisi saat approval.');
 
     const existing = await db.select().from(stockOpname).where(eq(stockOpname.id, id)).limit(1);
     const row = existing[0];
@@ -240,22 +232,74 @@ export async function PATCH(
       return jsonError(`Opname sudah berstatus ${row.statusRekonsiliasi}, tidak bisa diubah.`, 409);
     }
 
+    const actor = session.namaLengkap || session.username;
+    const returningShape = {
+      id: stockOpname.id,
+      periode: stockOpname.periode,
+      tanggalSo: stockOpname.tanggalSo,
+      kodeBarang: stockOpname.kodeBarang,
+      stokSistem: stockOpname.stokSistem,
+      stokFisik: stockOpname.stokFisik,
+      selisih: stockOpname.selisih,
+      statusRekonsiliasi: stockOpname.statusRekonsiliasi,
+      alasanSelisih: stockOpname.alasanSelisih,
+      pic: stockOpname.pic,
+    };
+    const action = String(body.action ?? '').trim().toUpperCase();
+
+    // Aksi EDIT hasil hitung fisik (staff selain VIEWER, selama OPEN/PENDING).
+    if (action === 'EDIT') {
+      if (isViewer(session.role)) return jsonError('Akses ditolak. VIEWER tidak dapat mengubah stock opname.', 403);
+      const stokFisik = normalizeNumber(body.stokFisik, NaN);
+      if (!Number.isFinite(stokFisik)) return jsonError('stokFisik tidak valid.');
+      const updated = await db.update(stockOpname).set({
+        stokFisik: String(stokFisik),
+        selisih: String(stokFisik - toNum(row.stokSistem)),
+        alasanSelisih: body.alasanSelisih !== undefined ? (String(body.alasanSelisih ?? '').trim() || null) : row.alasanSelisih,
+        pic: actor,
+      }).where(eq(stockOpname.id, id)).returning(returningShape);
+      return NextResponse.json({ ok: true, entity, row: updated[0] ?? null });
+    }
+
+    // Aksi RESYNC stok sistem dari mutasi pada tanggal SO (tanpa ubah status).
+    if (action === 'RESYNC') {
+      if (!canManageUsers(session.role)) return jsonError('Akses ditolak. Hanya SPV/SUPERVISOR/HOD/SUPER_ADMIN yang dapat re-sync opname.', 403);
+      const stokSistem = await computeStokSistemAt(db, row.kodeBarang, row.tanggalSo);
+      const updated = await db.update(stockOpname).set({
+        stokSistem: String(stokSistem),
+        selisih: String(toNum(row.stokFisik) - stokSistem),
+        pic: actor,
+      }).where(eq(stockOpname.id, id)).returning(returningShape);
+      return NextResponse.json({ ok: true, entity, row: updated[0] ?? null });
+    }
+
+    if (!canManageUsers(session.role)) {
+      return jsonError('Akses ditolak. Hanya SPV/SUPERVISOR/HOD/SUPER_ADMIN yang dapat menyetujui/membatalkan opname.', 403);
+    }
+
+    const nextStatus = String(body.statusRekonsiliasi ?? body.status ?? 'APPROVED').trim().toUpperCase();
+    const alasanSelisih = String(body.alasanSelisih ?? '').trim();
+    if (nextStatus !== 'APPROVED' && nextStatus !== 'CANCELLED') return jsonError('Status rekonsiliasi tujuan harus APPROVED atau CANCELLED.');
+    if (nextStatus === 'APPROVED' && !alasanSelisih) return jsonError('alasanSelisih wajib diisi saat approval.');
+
+    let stokSistem = toNum(row.stokSistem);
+    let selisih = toNum(row.selisih);
+    if (nextStatus === 'APPROVED' && body.resync === true) {
+      stokSistem = await computeStokSistemAt(db, row.kodeBarang, row.tanggalSo);
+      selisih = toNum(row.stokFisik) - stokSistem;
+    }
+
     const updated = await db
       .update(stockOpname)
       .set({
         statusRekonsiliasi: nextStatus,
         alasanSelisih: alasanSelisih || row.alasanSelisih || null,
-        pic: session.namaLengkap || session.username,
+        pic: actor,
+        stokSistem: String(stokSistem),
+        selisih: String(selisih),
       })
       .where(eq(stockOpname.id, id))
-      .returning({
-        id: stockOpname.id,
-        periode: stockOpname.periode,
-        kodeBarang: stockOpname.kodeBarang,
-        statusRekonsiliasi: stockOpname.statusRekonsiliasi,
-        alasanSelisih: stockOpname.alasanSelisih,
-        pic: stockOpname.pic,
-      });
+      .returning(returningShape);
 
     return NextResponse.json({ ok: true, entity, row: updated[0] ?? null });
   } catch (error) {

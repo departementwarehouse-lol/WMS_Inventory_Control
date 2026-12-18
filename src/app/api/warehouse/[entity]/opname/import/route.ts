@@ -5,6 +5,7 @@ import { inboundLog, masterBarang, outboundLog, stockOpname } from '@/db/schema/
 import { normalizeDateToWitaIso, normalizeNumber } from '@/lib/normalize';
 import { getTodayWitaIso } from '@/lib/warehouse';
 import { jsonError, requireWarehouseContext } from '@/lib/warehouse-api';
+import { computeStokSistemAt } from '@/lib/stock-balance';
 
 const INBOUND_ACCEPTED_SQL = sql`upper(trim(replace(${inboundLog.statusQc}, '_', ' '))) in ('PASSED', 'RECEIVED', 'PUTAWAY COMPLETED')`;
 const OUTBOUND_DEDUCTED_SQL = sql`upper(trim(${outboundLog.status})) in ('PICKED', 'DISPATCHED', 'DELIVERED')`;
@@ -34,21 +35,19 @@ export async function POST(request: Request, { params }: { params: Promise<{ ent
     const codes = Array.from(new Set(rows.map((r) => String(r.kode_barang ?? '').trim()).filter(Boolean)));
     if (codes.length === 0) return jsonError('kode_barang wajib diisi.');
 
-    const [mbRows, inAgg, outAgg, adjAgg] = await Promise.all([
-      db.select({ kodeBarang: masterBarang.kodeBarang, namaBarang: masterBarang.namaBarang, stokAwal: masterBarang.stokAwal }).from(masterBarang).where(inArray(masterBarang.kodeBarang, codes)),
-      db.select({ kodeBarang: inboundLog.kodeBarang, total: sql<string>`coalesce(sum(${inboundLog.qtyLolosQc}), 0)` }).from(inboundLog).where(and(inArray(inboundLog.kodeBarang, codes), INBOUND_ACCEPTED_SQL)).groupBy(inboundLog.kodeBarang),
-      db.select({ kodeBarang: outboundLog.kodeBarang, total: sql<string>`coalesce(sum(${outboundLog.qty}), 0)` }).from(outboundLog).where(and(inArray(outboundLog.kodeBarang, codes), OUTBOUND_DEDUCTED_SQL)).groupBy(outboundLog.kodeBarang),
-      db.select({ kodeBarang: stockOpname.kodeBarang, total: sql<string>`coalesce(sum(${stockOpname.selisih}), 0)` }).from(stockOpname).where(and(inArray(stockOpname.kodeBarang, codes), sql`upper(trim(${stockOpname.statusRekonsiliasi})) = 'APPROVED'`)).groupBy(stockOpname.kodeBarang),
-    ]);
-
+    const mbRows = await db.select({ kodeBarang: masterBarang.kodeBarang, namaBarang: masterBarang.namaBarang, stokAwal: masterBarang.stokAwal }).from(masterBarang).where(inArray(masterBarang.kodeBarang, codes));
     const skuMap = new Map(mbRows.map((r) => [r.kodeBarang, { namaBarang: r.namaBarang, stokAwal: toNum(r.stokAwal) }]));
-    const inMap = new Map(inAgg.map((r) => [r.kodeBarang, toNum(r.total)]));
-    const outMap = new Map(outAgg.map((r) => [r.kodeBarang, toNum(r.total)]));
-    const adjMap = new Map(adjAgg.map((r) => [r.kodeBarang, toNum(r.total)]));
-    const saldoMap = new Map<string, number>();
-    for (const [kode, info] of skuMap.entries()) {
-      saldoMap.set(kode, info.stokAwal + (inMap.get(kode) || 0) - (outMap.get(kode) || 0) + (adjMap.get(kode) || 0));
-    }
+
+    // Stok sistem dihitung per tanggal SO (cache per SKU+tanggal), bukan saldo saat ini.
+    const sistemCache = new Map<string, number>();
+    const getSistem = async (kode: string, tanggal: string) => {
+      const cacheKey = `${kode}|${tanggal}`;
+      const cached = sistemCache.get(cacheKey);
+      if (cached !== undefined) return cached;
+      const value = await computeStokSistemAt(db, kode, tanggal);
+      sistemCache.set(cacheKey, value);
+      return value;
+    };
 
     const pic = session.namaLengkap || session.username;
     let success = 0;
@@ -66,7 +65,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ ent
       const tanggalSo = normalizeDateToWitaIso(r.tanggal_so) || getTodayWitaIso();
       const periodeRaw = String(r.periode ?? '').trim();
       const periode = /^\d{4}-\d{2}$/.test(periodeRaw) ? periodeRaw : tanggalSo.slice(0, 7);
-      const stokSistem = saldoMap.get(kodeBarang) ?? info.stokAwal;
+      const stokSistem = await getSistem(kodeBarang, tanggalSo);
 
       try {
         await db.insert(stockOpname).values({
