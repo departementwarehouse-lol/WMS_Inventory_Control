@@ -18,7 +18,7 @@ function jsonError(message: string, status = 400) {
   return NextResponse.json({ ok: false, error: message }, { status });
 }
 
-const MANAGERIAL_ROLES = new Set(['SPV', 'SUPERVISOR', 'HOD']);
+const MANAGERIAL_ROLES = new Set(['SPV', 'SUPERVISOR', 'HOD', 'SUPER_ADMIN']);
 
 async function requireManagerialSession() {
   const session = await getSessionFromCookies();

@@ -17,6 +17,49 @@ interface LoginBody {
   targetEntity?: unknown;
 }
 
+// Rate limiter ringan in-memory: 8 kegagalan/menit per IP+username -> kunci 5 menit.
+const LOGIN_WINDOW_MS = 60_000;
+const LOGIN_MAX_FAILURES = 8;
+const LOGIN_LOCK_MS = 5 * 60_000;
+type LoginAttempt = { failures: number[]; lockedUntil: number };
+const loginAttempts = new Map<string, LoginAttempt>();
+
+function getClientIp(request: Request): string {
+  const forwarded = request.headers.get('x-forwarded-for');
+  if (forwarded) return forwarded.split(',')[0]?.trim() || 'unknown';
+  return request.headers.get('x-real-ip') || 'unknown';
+}
+function checkLoginRateLimit(key: string): { blocked: boolean; retryAfterSec: number } {
+  const now = Date.now();
+  const entry = loginAttempts.get(key);
+  if (!entry) return { blocked: false, retryAfterSec: 0 };
+  if (entry.lockedUntil > now) return { blocked: true, retryAfterSec: Math.ceil((entry.lockedUntil - now) / 1000) };
+  entry.failures = entry.failures.filter((t) => now - t < LOGIN_WINDOW_MS);
+  if (entry.failures.length >= LOGIN_MAX_FAILURES) {
+    entry.lockedUntil = now + LOGIN_LOCK_MS;
+    loginAttempts.set(key, entry);
+    return { blocked: true, retryAfterSec: Math.ceil(LOGIN_LOCK_MS / 1000) };
+  }
+  loginAttempts.set(key, entry);
+  return { blocked: false, retryAfterSec: 0 };
+}
+function recordLoginFailure(key: string): void {
+  const now = Date.now();
+  const entry = loginAttempts.get(key) ?? { failures: [], lockedUntil: 0 };
+  entry.failures = entry.failures.filter((t) => now - t < LOGIN_WINDOW_MS);
+  entry.failures.push(now);
+  if (entry.failures.length >= LOGIN_MAX_FAILURES) entry.lockedUntil = now + LOGIN_LOCK_MS;
+  loginAttempts.set(key, entry);
+  if (loginAttempts.size > 5000) {
+    for (const [k, v] of loginAttempts.entries()) {
+      if (v.lockedUntil < now && v.failures.every((t) => now - t >= LOGIN_WINDOW_MS)) loginAttempts.delete(k);
+    }
+  }
+}
+function resetLoginFailures(key: string): void {
+  loginAttempts.delete(key);
+}
+
 export async function POST(request: Request) {
   let body: LoginBody;
   try {
@@ -39,6 +82,15 @@ export async function POST(request: Request) {
     return NextResponse.json(
       { ok: false, error: 'Username dan password wajib diisi.' },
       { status: 400 }
+    );
+  }
+
+  const rateKey = `${getClientIp(request)}|${username.toLowerCase()}`;
+  const rate = checkLoginRateLimit(rateKey);
+  if (rate.blocked) {
+    return NextResponse.json(
+      { ok: false, error: `Terlalu banyak percobaan login. Coba lagi dalam ${rate.retryAfterSec} detik.` },
+      { status: 429, headers: { 'Retry-After': String(rate.retryAfterSec) } }
     );
   }
 
@@ -66,6 +118,7 @@ export async function POST(request: Request) {
 
     const user = rows[0];
     if (!user) {
+      recordLoginFailure(rateKey);
       return NextResponse.json(
         { ok: false, error: 'Username atau password salah.' },
         { status: 401 }
@@ -74,11 +127,14 @@ export async function POST(request: Request) {
 
     const passwordOk = await verifyPassword(password, user.passwordHash);
     if (!passwordOk) {
+      recordLoginFailure(rateKey);
       return NextResponse.json(
         { ok: false, error: 'Username atau password salah.' },
         { status: 401 }
       );
     }
+
+    resetLoginFailures(rateKey);
 
     const sessionUser = sanitizeSessionUser({
       id: user.id,

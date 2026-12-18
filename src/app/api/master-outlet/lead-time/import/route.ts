@@ -4,6 +4,7 @@ import { NextResponse } from 'next/server';
 import { dbMaster } from '@/db';
 import { leadTimeOutlet, masterOutlet } from '@/db/schema/master';
 import { getSessionFromCookies } from '@/lib/server-auth';
+import { canManageUsers } from '@/lib/user-admin';
 
 function isViewer(role: unknown): boolean {
   return String(role ?? '').trim().toUpperCase() === 'VIEWER';
@@ -12,7 +13,7 @@ function isViewer(role: unknown): boolean {
 export async function POST(request: Request) {
   const session = await getSessionFromCookies();
   if (!session) return NextResponse.json({ ok: false, error: 'Belum login.' }, { status: 401 });
-  if (isViewer(session.role)) return NextResponse.json({ ok: false, error: 'Akses ditolak. VIEWER tidak dapat import lead time.' }, { status: 403 });
+  if (!canManageUsers(session.role)) return NextResponse.json({ ok: false, error: 'Akses ditolak. Hanya SPV/SUPERVISOR/HOD/SUPER_ADMIN yang dapat import lead time.' }, { status: 403 });
 
   try {
     const body = await request.json().catch(() => null) as { rows?: Array<Record<string, unknown>> } | null;

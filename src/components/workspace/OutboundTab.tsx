@@ -228,6 +228,10 @@ export default function OutboundTab({
 
   async function handleBuktiFile(file: File | null) {
     if (!file) return;
+    if (!/^(image\/(png|jpe?g|webp)|application\/pdf)$/i.test(file.type || '')) {
+      pushToast('error', 'Tipe file harus PDF, PNG, JPEG, atau WEBP.');
+      return;
+    }
     if (file.size > MAX_BUKTI_BYTES) {
       pushToast('error', 'Ukuran bukti resi maksimal 1.5 MB.');
       return;
@@ -242,6 +246,11 @@ export default function OutboundTab({
 
   async function submitDispatchModal() {
     if (!dispatchModal) return;
+    const bukti = dispatchModal.buktiResiUrl.trim();
+    if (bukti && !/^https:\/\//i.test(bukti) && !/^data:(image\/(png|jpeg|jpg|webp)|application\/pdf);base64,/i.test(bukti)) {
+      pushToast('error', 'Link bukti resi harus https:// atau file PDF/gambar.');
+      return;
+    }
     setBusy(true);
     try {
       await postJson(apiBase, 'PATCH', {
@@ -566,7 +575,7 @@ export default function OutboundTab({
             <label className="wms-field-label">No Resi<input className="wms-input" value={dispatchModal.noResi} onChange={(e) => setDispatchModal({ ...dispatchModal, noResi: e.target.value })} placeholder="Contoh: JNE123456789" /></label>
             <label className="wms-field-label">
               Upload Bukti Resi (PDF / Gambar, opsional, maks 1.5 MB)
-              <input className="wms-input" type="file" accept=".pdf,image/*" onChange={(e) => void handleBuktiFile(e.target.files?.[0] ?? null)} />
+              <input className="wms-input" type="file" accept=".pdf,image/png,image/jpeg,image/webp" onChange={(e) => void handleBuktiFile(e.target.files?.[0] ?? null)} />
             </label>
             {dispatchModal.fileName ? (
               <div style={{ fontSize: 11, color: '#047857', fontWeight: 600 }}>

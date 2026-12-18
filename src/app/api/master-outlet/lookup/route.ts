@@ -45,9 +45,10 @@ export async function GET() {
     }));
 
     return NextResponse.json({ ok: true, rows });
-  } catch (error: any) {
+  } catch (error) {
+    console.error('[master-outlet/lookup] failed:', error);
     return NextResponse.json(
-      { ok: false, error: error?.message || 'Gagal memuat master outlet.' },
+      { ok: false, error: 'Gagal memuat master outlet.' },
       { status: 500 }
     );
   }

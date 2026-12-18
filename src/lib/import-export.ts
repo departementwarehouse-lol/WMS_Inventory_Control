@@ -2,12 +2,36 @@ import * as XLSX from 'xlsx';
 
 export type TabularRow = Record<string, string>;
 
+export const MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024;
+const ALLOWED_EXTENSIONS = ['.csv', '.xlsx', '.xls'];
+const ALLOWED_MIME_TYPES = [
+  'text/csv',
+  'application/csv',
+  'text/plain',
+  'application/vnd.ms-excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/octet-stream',
+];
+
+/** Cegah CSV formula injection saat export (OWASP). */
+export function sanitizeCsvCell(value: string | number): string {
+  const s = String(value ?? '');
+  return /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+}
+
 /**
  * Membaca file .csv / .xlsx menjadi array objek dengan header ternormalisasi
  * (trim + lowercase), nilai string ter-trim, dan baris kosong dibuang.
  */
 export async function parseTabularFile(file: File): Promise<TabularRow[]> {
   const name = String(file.name || '').toLowerCase();
+  if (file.size > MAX_IMPORT_FILE_BYTES) throw new Error('Ukuran file maksimal 5 MB.');
+  if (!ALLOWED_EXTENSIONS.some((ext) => name.endsWith(ext))) {
+    throw new Error('Format file tidak didukung. Gunakan .csv atau .xlsx.');
+  }
+  if (file.type && !ALLOWED_MIME_TYPES.includes(file.type)) {
+    throw new Error('Tipe file tidak didukung. Gunakan CSV atau Excel (.xlsx).');
+  }
   const buffer = await file.arrayBuffer();
 
   let workbook: XLSX.WorkBook;
@@ -43,7 +67,7 @@ export async function parseTabularFile(file: File): Promise<TabularRow[]> {
 
 export function downloadCsv(filename: string, headers: string[], rows: Array<Array<string | number>>) {
   const esc = (v: string | number) => {
-    const s = String(v ?? '');
+    const s = sanitizeCsvCell(v);
     return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const content = '\uFEFF' + [headers, ...rows].map((r) => r.map(esc).join(',')).join('\n');

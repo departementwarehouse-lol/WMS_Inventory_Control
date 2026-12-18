@@ -32,6 +32,19 @@ function isViewer(role: unknown): boolean {
   return String(role ?? '').trim().toUpperCase() === 'VIEWER';
 }
 
+function validateBuktiResiUrl(value: unknown): { ok: true; value: string | null } | { ok: false; error: string } {
+  const raw = String(value ?? '').trim();
+  if (!raw) return { ok: true, value: null };
+  if (/^https:\/\//i.test(raw)) return { ok: true, value: raw };
+  const m = /^data:(image\/(?:png|jpeg|jpg|webp)|application\/pdf);base64,([A-Za-z0-9+/=\s]+)$/i.exec(raw);
+  if (!m) return { ok: false, error: 'Bukti resi harus https://, data:image/(png|jpeg|jpg|webp);base64, atau data:application/pdf;base64.' };
+  const base64 = m[2].replace(/\s/g, '');
+  const padding = (base64.match(/=+$/) || [''])[0].length;
+  const bytes = Math.floor((base64.length * 3) / 4) - padding;
+  if (bytes > 2 * 1024 * 1024) return { ok: false, error: 'Ukuran bukti resi maksimal 2 MB.' };
+  return { ok: true, value: raw };
+}
+
 const INBOUND_ACCEPTED_SQL = sql`upper(trim(replace(${inboundLog.statusQc}, '_', ' '))) in ('PASSED', 'RECEIVED', 'PUTAWAY COMPLETED')`;
 const OUTBOUND_DEDUCTED_SQL = sql`upper(trim(${outboundLog.status})) in ('PICKED', 'DISPATCHED', 'DELIVERED')`;
 
@@ -372,9 +385,9 @@ export async function PATCH(
       if (body.noResi !== undefined) updates.noResi = String(body.noResi ?? '').trim() || null;
       if (body.ekspedisi !== undefined) updates.ekspedisi = String(body.ekspedisi ?? '').trim() || null;
       if (body.buktiResiUrl !== undefined) {
-        const bukti = String(body.buktiResiUrl ?? '').trim();
-        if (bukti.length > 2_100_000) return jsonError('Bukti resi terlalu besar. Maksimal 1.5 MB.');
-        updates.buktiResiUrl = bukti || null;
+        const validated = validateBuktiResiUrl(body.buktiResiUrl);
+        if (!validated.ok) return jsonError(validated.error);
+        updates.buktiResiUrl = validated.value;
       }
     }
     if (nextStatus === 'DELIVERED') {

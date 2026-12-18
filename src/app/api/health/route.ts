@@ -44,7 +44,7 @@ export async function GET() {
         epic: databases.epic.status,
         gea: databases.gea.status,
       },
-      ...(allConnected
+      ...(allConnected || process.env.NODE_ENV === 'production'
         ? {}
         : {
             errors: Object.fromEntries(

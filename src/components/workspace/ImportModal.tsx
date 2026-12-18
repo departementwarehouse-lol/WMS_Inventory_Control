@@ -99,7 +99,7 @@ export default function ImportModal({
         </div>
 
         <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: '#4b5563', fontWeight: 600 }}>
-          Upload File (.csv / .xlsx)
+          Upload File (.csv / .xlsx, maks. 5 MB)
           <input type="file" accept=".csv,.xlsx,.xls" onChange={(e) => void handleFile(e.target.files?.[0] ?? null)} style={{ fontSize: 13 }} />
         </label>
 
