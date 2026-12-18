@@ -1,9 +1,10 @@
 import { and, asc, desc, eq, gte, ilike, lt, lte, or, sql } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 
-import { inboundLog, masterBarang, outboundLog, pengajuanOrder, stockOpname } from '@/db/schema/warehouse';
+import { inboundLog, masterBarang, outboundLog, pengajuanOrder, stockOpname, fatAccounts, fatJournalEntries, fatJournalLines } from '@/db/schema/warehouse';
 import { computeFifoLayers } from '@/lib/fifo';
 import { getTodayWitaIso, isIsoDateString, monthRange, normalizeMonthFilter } from '@/lib/warehouse';
+import { canAccessFat } from '@/lib/user-admin';
 import { requireWarehouseContext } from '@/lib/warehouse-api';
 
 function toNum(v: unknown): number {
@@ -22,7 +23,7 @@ export async function GET(
     const { entity: entityParam } = await params;
     const ctx = await requireWarehouseContext(entityParam);
     if (!ctx.ok) return ctx.response;
-    const { db, entity } = ctx;
+    const { db, entity, session } = ctx;
 
     const url = new URL(request.url);
     const month = normalizeMonthFilter(url.searchParams.get('month'));
@@ -92,9 +93,11 @@ export async function GET(
     const kodeBarangParam = (url.searchParams.get('kodeBarang') || '').trim();
     const ekspedisiParam = (url.searchParams.get('ekspedisi') || '').trim();
     const outletParam = (url.searchParams.get('outlet') || '').trim();
+    const accountIdParam = (url.searchParams.get('accountId') || '').trim();
+    const kodeAkunParam = (url.searchParams.get('kodeAkun') || '').trim();
 
     if (report && report !== 'summary') {
-      const baseFilters = { month, from: start, to: end, allDates, status: statusFilter, q, ekspedisi: ekspedisiParam || null, outlet: outletParam || null };
+      const baseFilters = { month, from: start, to: end, allDates, status: statusFilter, q, ekspedisi: ekspedisiParam || null, outlet: outletParam || null, accountId: accountIdParam || null, kodeAkun: kodeAkunParam || null };
 
       switch (report) {
         case 'valuasi_fifo': {
@@ -512,6 +515,102 @@ export async function GET(
               ordered: toNum(agg[0]?.ordered),
               received: toNum(agg[0]?.received),
               rejected: toNum(agg[0]?.rejected),
+            },
+          });
+        }
+
+        case 'fat_buku_besar': {
+          if (!canAccessFat(session.role)) {
+            return NextResponse.json({ ok: false, error: 'Akses ditolak. Laporan FAT hanya untuk role FAT.' }, { status: 403 });
+          }
+          let account: { id: number; code: string; name: string; normalBalance: string } | null = null;
+          if (accountIdParam) {
+            const accRows = await db.select({ id: fatAccounts.id, code: fatAccounts.code, name: fatAccounts.name, normalBalance: fatAccounts.normalBalance }).from(fatAccounts).where(eq(fatAccounts.id, Number(accountIdParam))).limit(1);
+            account = accRows[0] ?? null;
+          } else if (kodeAkunParam) {
+            const accRows = await db.select({ id: fatAccounts.id, code: fatAccounts.code, name: fatAccounts.name, normalBalance: fatAccounts.normalBalance }).from(fatAccounts).where(eq(fatAccounts.code, kodeAkunParam)).limit(1);
+            account = accRows[0] ?? null;
+          }
+          if (!account) {
+            return NextResponse.json({ ok: true, entity, report, filters: baseFilters, rows: [], summary: {}, message: 'Pilih akun' });
+          }
+
+          const fatDate = dateConds(fatJournalEntries.date);
+          const openingRows = start
+            ? await db
+                .select({ total: sql<string>`coalesce(sum(${fatJournalLines.debit} - ${fatJournalLines.credit}), 0)` })
+                .from(fatJournalLines)
+                .innerJoin(fatJournalEntries, eq(fatJournalLines.journalId, fatJournalEntries.id))
+                .where(and(eq(fatJournalEntries.status, 'POSTED'), eq(fatJournalLines.accountId, account.id), lt(fatJournalEntries.date, start)))
+            : [];
+
+          const mutRows = await db
+            .select({
+              date: fatJournalEntries.date,
+              journalNo: fatJournalEntries.journalNo,
+              description: fatJournalEntries.description,
+              memo: fatJournalLines.memo,
+              debit: fatJournalLines.debit,
+              credit: fatJournalLines.credit,
+            })
+            .from(fatJournalLines)
+            .innerJoin(fatJournalEntries, eq(fatJournalLines.journalId, fatJournalEntries.id))
+            .where(and(eq(fatJournalEntries.status, 'POSTED'), eq(fatJournalLines.accountId, account.id), ...fatDate))
+            .orderBy(asc(fatJournalEntries.date), asc(fatJournalEntries.id), asc(fatJournalLines.id))
+            .limit(limit);
+
+          const saldoAwal = toNum(openingRows[0]?.total);
+          let running = saldoAwal;
+          let totalDebit = 0;
+          let totalCredit = 0;
+          const rows = mutRows.map((r) => {
+            const debit = toNum(r.debit);
+            const credit = toNum(r.credit);
+            running += debit - credit;
+            totalDebit += debit;
+            totalCredit += credit;
+            return { tanggal: r.date, journalNo: r.journalNo, keterangan: r.description, memo: r.memo, debit, credit, saldo: running };
+          });
+
+          return NextResponse.json({ ok: true, entity, report, filters: baseFilters, account, rows, summary: { saldoAwal, totalDebit, totalCredit, saldoAkhir: running } });
+        }
+
+        case 'fat_neraca_saldo': {
+          if (!canAccessFat(session.role)) {
+            return NextResponse.json({ ok: false, error: 'Akses ditolak. Laporan FAT hanya untuk role FAT.' }, { status: 403 });
+          }
+          const postedScope = end
+            ? sql`${fatJournalEntries.status} = 'POSTED' and ${fatJournalEntries.date} <= ${end}`
+            : sql`${fatJournalEntries.status} = 'POSTED'`;
+
+          const rows = await db
+            .select({
+              accountId: fatAccounts.id,
+              kodeAkun: fatAccounts.code,
+              namaAkun: fatAccounts.name,
+              kategori: fatAccounts.category,
+              normalBalance: fatAccounts.normalBalance,
+              debit: sql<string>`coalesce(sum(${fatJournalLines.debit}) filter (where ${postedScope}), 0)`,
+              credit: sql<string>`coalesce(sum(${fatJournalLines.credit}) filter (where ${postedScope}), 0)`,
+            })
+            .from(fatAccounts)
+            .leftJoin(fatJournalLines, eq(fatJournalLines.accountId, fatAccounts.id))
+            .leftJoin(fatJournalEntries, eq(fatJournalLines.journalId, fatJournalEntries.id))
+            .where(eq(fatAccounts.isActive, true))
+            .groupBy(fatAccounts.id, fatAccounts.code, fatAccounts.name, fatAccounts.category, fatAccounts.normalBalance)
+            .orderBy(asc(fatAccounts.code));
+
+          const mapped = rows.map((r) => ({ ...r, debit: toNum(r.debit), credit: toNum(r.credit), saldo: toNum(r.debit) - toNum(r.credit) }));
+          return NextResponse.json({
+            ok: true,
+            entity,
+            report,
+            filters: baseFilters,
+            rows: mapped,
+            summary: {
+              totalDebit: mapped.reduce((a, r) => a + r.debit, 0),
+              totalCredit: mapped.reduce((a, r) => a + r.credit, 0),
+              totalSaldo: mapped.reduce((a, r) => a + r.saldo, 0),
             },
           });
         }

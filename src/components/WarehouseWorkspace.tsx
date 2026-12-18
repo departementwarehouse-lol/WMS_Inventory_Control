@@ -12,6 +12,7 @@ import ProcurementTab from '@/components/workspace/ProcurementTab';
 import ReportsTab from '@/components/workspace/ReportsTab';
 import FatTab from '@/components/workspace/FatTab';
 import { entityColor, entityLabel, monthRange, thisMonthWita } from '@/components/workspace/shared';
+import { canAccessFat } from '@/lib/fat-access';
 import type {
   InboundCounts,
   InboundItem,
@@ -89,6 +90,7 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
   const [reportKodeBarang, setReportKodeBarang] = useState('');
   const [reportEkspedisi, setReportEkspedisi] = useState('');
   const [reportOutlet, setReportOutlet] = useState('');
+  const [reportAccountId, setReportAccountId] = useState('');
   const [reportDetail, setReportDetail] = useState<ReportsDetailPayload | null>(null);
   const [procRows, setProcRows] = useState<ProcurementItem[]>([]);
   const [procQ, setProcQ] = useState('');
@@ -209,6 +211,7 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
       if (reportKodeBarang) qs.set('kodeBarang', reportKodeBarang);
       if (reportEkspedisi) qs.set('ekspedisi', reportEkspedisi);
       if (reportOutlet) qs.set('outlet', reportOutlet);
+      if (reportAccountId) qs.set('accountId', reportAccountId);
       const res = await api(`/api/warehouse/${entity.toLowerCase()}/reports?${qs.toString()}`);
       const json = await res.json();
       if (res.status === 401) return router.replace('/login');
@@ -217,7 +220,7 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
       else setReportDetail(json as ReportsDetailPayload);
     } catch (e: any) { if (!opts?.silent) pushToast('error', e.message || 'Gagal memuat laporan.'); }
     finally { if (!opts?.silent) setBusy(false); }
-  }, [api, entity, reportMonth, reportFrom, reportTo, reportAllDates, reportName, reportStatus, reportQ, reportKodeBarang, reportEkspedisi, reportOutlet, router, pushToast]);
+  }, [api, entity, reportMonth, reportFrom, reportTo, reportAllDates, reportName, reportStatus, reportQ, reportKodeBarang, reportEkspedisi, reportOutlet, reportAccountId, router, pushToast]);
 
   const loadProc = useCallback(async (opts?: { silent?: boolean }) => {
     if (!opts?.silent) setBusy(true);
@@ -349,7 +352,7 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
           summaryData={reportData}
           detailData={reportDetail}
           activeReport={reportName}
-          onReportChange={(key) => { setReportName(key); setReportStatus(''); setReportQ(''); setReportKodeBarang(''); setReportEkspedisi(''); setReportOutlet(''); setReportDetail(null); }}
+          onReportChange={(key) => { setReportName(key); setReportStatus(''); setReportQ(''); setReportKodeBarang(''); setReportEkspedisi(''); setReportOutlet(''); setReportAccountId(''); setReportDetail(null); }}
           month={reportMonth}
           fromDate={reportFrom}
           toDate={reportTo}
@@ -378,10 +381,13 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
             setReportKodeBarang(f.kodeBarang);
             setReportEkspedisi(f.ekspedisi);
             setReportOutlet(f.outlet);
+            setReportAccountId(f.accountId);
           }}
           onShow={() => void loadReports()}
           pushToast={pushToast}
           stockOptions={stock}
+          accountId={reportAccountId}
+          canAccessFatModule={canAccessFat(user.role)}
         />
       )}
       {tab === 'fat' && (

@@ -14,14 +14,30 @@ type TrialRow = { accountId: number; code: string; name: string; normalBalance: 
 type LedgerData = { filters: { month: string; from: string; to: string; accountId: number | null }; account: { id: number; code: string; name: string; normalBalance: string } | null; openingBalance: number; rows: LedgerRow[]; trialBalance: TrialRow[]; totals: { debit: number; credit: number; saldo: number } };
 type AccountModalState = { id?: number; code: string; name: string; category: string; parentCode: string; normalBalance: string; isActive: boolean };
 type JournalLineDraft = { key: string; accountId: string; debit: string; credit: string; memo: string };
+type FatIconName = 'accounts' | 'journal' | 'ledger';
+type LedgerFilters = { accountId: string; month: string; from: string; to: string };
+type FatView = 'menu' | 'accounts' | 'journals' | 'ledger';
 
-const FAT_SUBMENU: Array<{ key: 'accounts' | 'journals' | 'ledger'; label: string }> = [
-  { key: 'accounts', label: 'Daftar Akun (CoA)' },
-  { key: 'journals', label: 'Jurnal Umum' },
-  { key: 'ledger', label: 'Buku Besar & Neraca Saldo' },
-];
 const CATEGORIES = ['ASSET', 'LIABILITY', 'EQUITY', 'REVENUE', 'COGS', 'EXPENSE'];
 const NORMAL_BALANCES = ['DEBIT', 'CREDIT'];
+
+const FAT_MENU: Array<{ key: FatView; label: string; desc: string; icon: FatIconName }> = [
+  { key: 'accounts', label: 'Daftar Akun (CoA)', desc: 'Kelola master akun 1-xxxx s.d. 6-xxxx.', icon: 'accounts' },
+  { key: 'journals', label: 'Jurnal Umum', desc: 'Input jurnal double-entry, posting & void.', icon: 'journal' },
+  { key: 'ledger', label: 'Buku Besar & Neraca Saldo', desc: 'Mutasi per akun & saldo kumulatif.', icon: 'ledger' },
+];
+
+function FatIcon({ name, size = 20 }: { name: FatIconName; size?: number }) {
+  const common = { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.75, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true };
+  switch (name) {
+    case 'accounts':
+      return <svg {...common}><path d="M9 4h6l1 2h2v14H6V6h2l1-2Z" /><path d="M9 12h6M9 16h6" /></svg>;
+    case 'journal':
+      return <svg {...common}><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z" /><path d="M14 3v5h5" /><path d="M9 13h6M9 17h6" /></svg>;
+    case 'ledger':
+      return <svg {...common}><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" /><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z" /><path d="M9 7h7M9 11h7" /></svg>;
+  }
+}
 
 function makeKey() {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -56,7 +72,8 @@ export default function FatTab({
   user: WorkspaceUser;
 }) {
   const apiBase = `/api/warehouse/${entity.toLowerCase()}/fat`;
-  const [sub, setSub] = useState<'accounts' | 'journals' | 'ledger'>('accounts');
+  const entityLabel = entity === 'EPIC' ? 'CV EPIC' : 'PT GEA';
+  const [view, setView] = useState<FatView>('menu');
 
   const [accounts, setAccounts] = useState<FatAccount[]>([]);
   const [accountsLoading, setAccountsLoading] = useState(false);
@@ -73,10 +90,9 @@ export default function FatTab({
   const [journalAction, setJournalAction] = useState<{ row: FatJournal; action: 'POST' | 'VOID' } | null>(null);
   const [journalActionBusy, setJournalActionBusy] = useState(false);
 
-  const [ledgerAccountId, setLedgerAccountId] = useState('');
-  const [ledgerMonth, setLedgerMonth] = useState(thisMonthIso());
-  const [ledgerFrom, setLedgerFrom] = useState('');
-  const [ledgerTo, setLedgerTo] = useState('');
+  const [ledgerFilters, setLedgerFilters] = useState<LedgerFilters>({ accountId: '', month: thisMonthIso(), from: '', to: '' });
+  const [ledgerDraft, setLedgerDraft] = useState<LedgerFilters>(ledgerFilters);
+  const [ledgerModalOpen, setLedgerModalOpen] = useState(false);
   const [ledger, setLedger] = useState<LedgerData | null>(null);
   const [ledgerLoading, setLedgerLoading] = useState(false);
 
@@ -127,6 +143,15 @@ export default function FatTab({
     const balanced = Math.abs(debit - credit) < 0.005 && debit > 0;
     return { debit, credit, balanced };
   }, [journalLines]);
+
+  const ledgerAccountLabel = useMemo(() => {
+    if (!ledgerFilters.accountId) return null;
+    const acc = accounts.find((a) => String(a.id) === ledgerFilters.accountId);
+    return acc ? `${acc.code} — ${acc.name}` : ledgerFilters.accountId;
+  }, [accounts, ledgerFilters.accountId]);
+  const ledgerPeriodLabel = ledgerFilters.from || ledgerFilters.to
+    ? `${ledgerFilters.from || '(awal)'} s/d ${ledgerFilters.to || '(akhir)'}`
+    : ledgerFilters.month || 'Semua Periode';
 
   function openCreateAccount() {
     setAccountModal({ code: '', name: '', category: 'ASSET', parentCode: '', normalBalance: 'DEBIT', isActive: true });
@@ -220,13 +245,17 @@ export default function FatTab({
     }
   }
 
-  async function loadLedger() {
+  function openLedgerFilter() {
+    setLedgerDraft(ledgerFilters);
+    setLedgerModalOpen(true);
+  }
+  async function loadLedger(filters: LedgerFilters = ledgerFilters) {
     setLedgerLoading(true);
     try {
-      const qs = new URLSearchParams({ month: ledgerMonth });
-      if (ledgerFrom) qs.set('from', ledgerFrom);
-      if (ledgerTo) qs.set('to', ledgerTo);
-      if (ledgerAccountId) qs.set('accountId', ledgerAccountId);
+      const qs = new URLSearchParams({ month: filters.month });
+      if (filters.from) qs.set('from', filters.from);
+      if (filters.to) qs.set('to', filters.to);
+      if (filters.accountId) qs.set('accountId', filters.accountId);
       const res = await fetch(`${apiBase}/ledger?${qs.toString()}`, { cache: 'no-store' });
       const json = await res.json().catch(() => null);
       if (!res.ok || !json?.ok) throw new Error(json?.error || `Gagal memuat buku besar (${res.status}).`);
@@ -238,30 +267,50 @@ export default function FatTab({
       setLedgerLoading(false);
     }
   }
+  function confirmLedgerFilter() {
+    setLedgerFilters(ledgerDraft);
+    setLedgerModalOpen(false);
+    setView('ledger');
+    void loadLedger(ledgerDraft);
+  }
+
+  const viewLabel = view === 'accounts' ? 'Daftar Akun (CoA)' : view === 'journals' ? 'Jurnal Umum' : view === 'ledger' ? 'Buku Besar & Neraca Saldo' : '';
 
   return (
     <section style={{ marginTop: 14 }}>
-      <div style={panel}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
-          <div>
-            <div style={{ fontSize: 18, fontWeight: 800, color: '#0f172a' }}>FAT / Akuntansi</div>
-            <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>Finance, Accounting &amp; Tax · {entity === 'EPIC' ? 'CV. EPIC' : 'PT. GEA'} · {user.namaLengkap}</div>
-          </div>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            {FAT_SUBMENU.map((m) => {
-              const active = sub === m.key;
-              return (
-                <button key={m.key} type="button" onClick={() => setSub(m.key)} style={{ padding: '7px 11px', borderRadius: 999, border: `1px solid ${active ? color : '#D7DFE8'}`, background: active ? '#fff7ed' : '#fff', color: active ? color : '#475569', fontSize: 12, fontWeight: 700, cursor: 'pointer', minHeight: 34 }}>
-                  {m.label}
-                </button>
-              );
-            })}
-          </div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
+        {view !== 'menu' && (
+          <button type="button" style={buttonGhost} onClick={() => setView('menu')}>← Kembali</button>
+        )}
+        <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a' }}>
+          FAT / Akuntansi{view !== 'menu' ? ` / ${viewLabel}` : ''}
         </div>
+        <span style={{ fontSize: 10, fontWeight: 800, color, background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 999, padding: '2px 8px' }}>{entityLabel}</span>
+        <span style={{ fontSize: 10, fontWeight: 700, color: '#64748b' }}>{user.namaLengkap}</span>
       </div>
 
-      {sub === 'accounts' && (
-        <div style={{ ...panel, marginTop: 12 }}>
+      {view === 'menu' && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: 12 }}>
+          {FAT_MENU.map((m) => (
+            <button
+              key={m.key}
+              type="button"
+              onClick={() => { if (m.key === 'ledger') openLedgerFilter(); else setView(m.key); }}
+              style={{ ...panel, textAlign: 'left', cursor: 'pointer', display: 'grid', gap: 8, border: '1px solid rgba(226,232,240,0.9)' }}
+            >
+              <span style={iconBox(color)}><FatIcon name={m.icon} size={20} /></span>
+              <div style={{ fontSize: 13, fontWeight: 800, color: '#0f172a' }}>{m.label}</div>
+              <div style={{ fontSize: 11, color: '#64748b' }}>{m.desc}</div>
+              <div style={{ fontSize: 10, fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                {m.key === 'accounts' ? `${accounts.length} akun` : m.key === 'journals' ? `${journals.length} jurnal` : 'Per akun'}
+              </div>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {view === 'accounts' && (
+        <div style={panel}>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', marginBottom: 10 }}>
             <label style={{ ...filterLabel, flex: 1, minWidth: 220, maxWidth: 360 }}>
               Pencarian akun
@@ -295,8 +344,8 @@ export default function FatTab({
         </div>
       )}
 
-      {sub === 'journals' && (
-        <div style={{ ...panel, marginTop: 12 }}>
+      {view === 'journals' && (
+        <div style={panel}>
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
             <div style={{ fontSize: 13, fontWeight: 800, color: '#0f172a' }}>Jurnal Umum</div>
             <button type="button" style={buttonPrimary(color)} onClick={openCreateJournal}>+ Buat Jurnal</button>
@@ -328,20 +377,24 @@ export default function FatTab({
         </div>
       )}
 
-      {sub === 'ledger' && (
-        <div style={{ ...panel, marginTop: 12 }}>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: 12 }}>
-            <label style={{ ...filterLabel, flex: 1, minWidth: 240 }}>
-              Akun
-              <SearchableSelect value={ledgerAccountId} onChange={setLedgerAccountId} options={accountOptions} placeholder="Cari kode / nama akun..." allowManual={false} emptyText="Akun tidak ditemukan" />
-            </label>
-            <label style={filterLabel}>Bulan<input style={{ ...inputStyle, width: 145 }} type="month" value={ledgerMonth} onChange={(e) => setLedgerMonth(e.target.value)} /></label>
-            <label style={filterLabel}>Dari<input style={{ ...inputStyle, width: 140 }} type="date" value={ledgerFrom} onChange={(e) => setLedgerFrom(e.target.value)} /></label>
-            <label style={filterLabel}>Sampai<input style={{ ...inputStyle, width: 140 }} type="date" value={ledgerTo} onChange={(e) => setLedgerTo(e.target.value)} /></label>
-            <button type="button" style={buttonPrimary(color)} onClick={() => void loadLedger()} disabled={ledgerLoading}>{ledgerLoading ? 'Memuat...' : 'Tampilkan'}</button>
+      {view === 'ledger' && (
+        <div style={panel}>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
+            {[
+              entityLabel,
+              ledgerAccountLabel ? `Akun: ${ledgerAccountLabel}` : 'Akun: Semua',
+              ledgerPeriodLabel,
+            ].map((c, idx) => (
+              <span key={`${c}-${idx}`} style={chipStyle}>{c}</span>
+            ))}
+            <button type="button" style={{ ...buttonGhost, minHeight: 30, padding: '4px 10px', fontSize: 12 }} onClick={openLedgerFilter}>Ubah Filter</button>
           </div>
 
-          {ledger && (
+          {ledgerLoading ? (
+            <div style={{ padding: '18px 8px', color: '#94a3b8', fontSize: 13 }}>Memuat buku besar...</div>
+          ) : !ledger ? (
+            <div style={{ padding: '18px 8px', color: '#94a3b8', fontSize: 13 }}>Belum ada data. Klik Ubah Filter lalu Tampilkan.</div>
+          ) : (
             <div style={{ display: 'grid', gap: 12 }}>
               {ledger.account && (
                 <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', fontSize: 12, color: '#475569' }}>
@@ -443,6 +496,7 @@ export default function FatTab({
         <div style={{ display: 'grid', gap: 12 }}>
           <div style={formGrid}>
             <Field label="Tanggal"><input style={inputStyle} type="date" value={journalHeader.date} onChange={(e) => setJournalHeader({ ...journalHeader, date: e.target.value })} /></Field>
+            <Field label="Periode"><input style={inputStyle} value={journalHeader.date.slice(0, 7)} disabled /></Field>
             <Field label="Deskripsi"><input style={inputStyle} value={journalHeader.description} onChange={(e) => setJournalHeader({ ...journalHeader, description: e.target.value })} /></Field>
             <Field label="Source Type (opsional)"><input style={inputStyle} value={journalHeader.sourceType} onChange={(e) => setJournalHeader({ ...journalHeader, sourceType: e.target.value })} placeholder="Contoh: MANUAL" /></Field>
             <Field label="Source ID (opsional)"><input style={inputStyle} value={journalHeader.sourceId} onChange={(e) => setJournalHeader({ ...journalHeader, sourceId: e.target.value })} /></Field>
@@ -494,9 +548,38 @@ export default function FatTab({
           {journalAction?.action === 'POST' ? 'Jurnal akan diposting dan masuk ke Buku Besar / Neraca Saldo.' : 'Jurnal akan di-VOID dan tidak dihitung di Buku Besar.'}
         </div>
       </DialogModal>
+
+      <DialogModal
+        open={ledgerModalOpen}
+        title="Parameter Buku Besar"
+        description="Pilih akun dan rentang periode sebelum menampilkan mutasi."
+        cancelLabel="Batal"
+        confirmLabel="Tampilkan"
+        onClose={() => setLedgerModalOpen(false)}
+        onConfirm={confirmLedgerFilter}
+        busy={ledgerLoading}
+        maxWidth={720}
+      >
+        <div style={{ display: 'grid', gap: 12 }}>
+          <label style={{ ...filterLabel }}>
+            Akun
+            <SearchableSelect value={ledgerDraft.accountId} onChange={(v) => setLedgerDraft({ ...ledgerDraft, accountId: v })} options={accountOptions} placeholder="Cari kode / nama akun..." allowManual={false} emptyText="Akun tidak ditemukan" />
+          </label>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+            <label style={filterLabel}>Bulan<input style={{ ...inputStyle, width: 145 }} type="month" value={ledgerDraft.month} onChange={(e) => setLedgerDraft({ ...ledgerDraft, month: e.target.value })} /></label>
+            <label style={filterLabel}>Dari<input style={{ ...inputStyle, width: 140 }} type="date" value={ledgerDraft.from} onChange={(e) => setLedgerDraft({ ...ledgerDraft, from: e.target.value })} /></label>
+            <label style={filterLabel}>Sampai<input style={{ ...inputStyle, width: 140 }} type="date" value={ledgerDraft.to} onChange={(e) => setLedgerDraft({ ...ledgerDraft, to: e.target.value })} /></label>
+            <button type="button" style={{ ...buttonGhost, ...(ledgerDraft.from || ledgerDraft.to ? { borderColor: color, color, background: '#fff7ed' } : {}) }} onClick={() => setLedgerDraft({ ...ledgerDraft, from: '', to: '' })}>Semua Periode</button>
+          </div>
+        </div>
+      </DialogModal>
     </section>
   );
 }
 
+function iconBox(color: string): React.CSSProperties {
+  return { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 38, height: 38, borderRadius: 10, background: '#F8FAFC', border: '1px solid #EEF2F7', color };
+}
 const filterLabel: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: '#4b5563', fontWeight: 600 };
 const numTd: React.CSSProperties = { ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' };
+const chipStyle: React.CSSProperties = { display: 'inline-block', padding: '3px 9px', borderRadius: 999, fontSize: 11, fontWeight: 700, color: '#475569', background: '#F1F5F9', border: '1px solid #E2E8F0' };

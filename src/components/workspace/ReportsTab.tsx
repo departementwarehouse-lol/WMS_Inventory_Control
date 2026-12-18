@@ -10,7 +10,7 @@ import { buttonGhost, buttonPrimary, inputStyle, kpiGrid, panel, tableStyle, td,
 type ReportItem = { key: string; label: string; desc: string };
 type ReportGroup = { category: string; items: ReportItem[] };
 type Col = { key: string; label: string; align?: 'left' | 'right'; format?: 'num' | 'rupiah' | 'percent' };
-type ReportIconName = 'chart' | 'layers' | 'tray' | 'truck' | 'clipboard' | 'cart' | 'arrows' | 'file' | 'clock';
+type ReportIconName = 'chart' | 'layers' | 'tray' | 'truck' | 'clipboard' | 'cart' | 'arrows' | 'file' | 'clock' | 'book' | 'scale';
 
 const REPORT_MENU: ReportGroup[] = [
   {
@@ -47,6 +47,14 @@ const REPORT_MENU: ReportGroup[] = [
   },
 ];
 
+const FAT_REPORT_GROUP: ReportGroup = {
+  category: 'Keuangan & Akuntansi',
+  items: [
+    { key: 'fat_buku_besar', label: 'Buku Besar', desc: 'Mutasi kronologis per akun FAT beserta saldo berjalan.' },
+    { key: 'fat_neraca_saldo', label: 'Neraca Saldo', desc: 'Rekap saldo seluruh akun aktif (debit, kredit, saldo akhir).' },
+  ],
+};
+
 const CATEGORY_META: Record<string, { icon: ReportIconName; description: string }> = {
   'Ringkasan Eksekutif': { icon: 'chart', description: 'Ringkasan KPI operasional lintas modul.' },
   'Persediaan': { icon: 'layers', description: 'Valuasi FIFO, mutasi, kartu stok, dan rincian persediaan.' },
@@ -54,11 +62,13 @@ const CATEGORY_META: Record<string, { icon: ReportIconName; description: string 
   'Pengiriman (Outbound DO)': { icon: 'truck', description: 'Pengiriman per No DO dan analisis OTD outlet.' },
   'Stock Opname': { icon: 'clipboard', description: 'Selisih dan rekonsiliasi stock opname.' },
   'Pembelian (Procurement)': { icon: 'cart', description: 'Pengajuan order dan status approval.' },
+  'Keuangan & Akuntansi': { icon: 'book', description: 'Buku besar dan neraca saldo akuntansi.' },
 };
 
 const REPORT_ICONS: Record<string, ReportIconName> = {
   summary: 'chart', valuasi_fifo: 'layers', mutasi_stok: 'arrows', kartu_stok: 'file', rincian_stok: 'clipboard',
   inbound_list: 'tray', outbound_do: 'truck', outbound_otd: 'clock', opname_list: 'clipboard', procurement_list: 'cart',
+  fat_buku_besar: 'book', fat_neraca_saldo: 'scale',
 };
 
 const REPORT_COLUMNS: Record<string, Col[]> = {
@@ -145,6 +155,24 @@ const REPORT_COLUMNS: Record<string, Col[]> = {
     { key: 'totalNilai', label: 'Total Nilai', align: 'right', format: 'rupiah' },
     { key: 'approvedBy', label: 'Approved By' },
   ],
+  fat_buku_besar: [
+    { key: 'tanggal', label: 'Tanggal' },
+    { key: 'journalNo', label: 'No Jurnal' },
+    { key: 'keterangan', label: 'Keterangan' },
+    { key: 'memo', label: 'Memo' },
+    { key: 'debit', label: 'Debit', align: 'right', format: 'rupiah' },
+    { key: 'credit', label: 'Kredit', align: 'right', format: 'rupiah' },
+    { key: 'saldo', label: 'Saldo', align: 'right', format: 'rupiah' },
+  ],
+  fat_neraca_saldo: [
+    { key: 'kodeAkun', label: 'Kode' },
+    { key: 'namaAkun', label: 'Akun' },
+    { key: 'kategori', label: 'Kategori' },
+    { key: 'normalBalance', label: 'Normal' },
+    { key: 'debit', label: 'Debit', align: 'right', format: 'rupiah' },
+    { key: 'credit', label: 'Kredit', align: 'right', format: 'rupiah' },
+    { key: 'saldo', label: 'Saldo', align: 'right', format: 'rupiah' },
+  ],
 };
 
 const STATUS_OPTIONS: Record<string, string[]> = {
@@ -175,6 +203,10 @@ function ReportIcon({ name, size = 18 }: { name: ReportIconName; size?: number }
       return <svg {...common}><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z" /><path d="M14 3v5h5" /><path d="M9 13h6M9 17h6" /></svg>;
     case 'clock':
       return <svg {...common}><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>;
+    case 'book':
+      return <svg {...common}><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" /><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z" /><path d="M9 7h7M9 11h7" /></svg>;
+    case 'scale':
+      return <svg {...common}><path d="M12 3v18" /><path d="M5 7h14" /><path d="M5 7l-3 7a3 3 0 0 0 6 0L5 7Z" /><path d="M19 7l-3 7a3 3 0 0 0 6 0l-3-7Z" /></svg>;
   }
 }
 
@@ -205,8 +237,8 @@ function formatSummaryValue(key: string, value: number) {
   if (/percent|persen/i.test(key)) return `${fmtNum(Number(value) || 0)}%`;
   return fmtNum(Number(value) || 0);
 }
-function findCategoryForReport(key: string): string | null {
-  for (const group of REPORT_MENU) {
+function findCategoryForReport(key: string, groups: ReportGroup[]): string | null {
+  for (const group of groups) {
     if (group.items.some((it) => it.key === key)) return group.category;
   }
   return null;
@@ -229,7 +261,7 @@ function downloadCsv(filename: string, headers: string[], rows: Array<Array<stri
 export default function ReportsTab({
   entity, color, busy, summaryData, detailData, activeReport, onReportChange,
   month, fromDate, toDate, allDates, onMonthChange, onFromDateChange, onToDateChange, onAllDates,
-  statusFilter, onStatusChange, query, onQueryChange, kodeBarang, onKodeBarangChange, ekspedisi, onEkspedisiChange, outlet, onOutletChange, onApplyFilters, onShow, pushToast, stockOptions,
+  statusFilter, onStatusChange, query, onQueryChange, kodeBarang, onKodeBarangChange, ekspedisi, onEkspedisiChange, outlet, onOutletChange, accountId, canAccessFatModule, onApplyFilters, onShow, pushToast, stockOptions,
 }: {
   entity: WarehouseEntity;
   color: string;
@@ -256,7 +288,9 @@ export default function ReportsTab({
   onEkspedisiChange: (v: string) => void;
   outlet: string;
   onOutletChange: (v: string) => void;
-  onApplyFilters: (filters: { month: string; from: string; to: string; allDates: boolean; status: string; q: string; kodeBarang: string; ekspedisi: string; outlet: string }) => void;
+  accountId: string;
+  canAccessFatModule: boolean;
+  onApplyFilters: (filters: { month: string; from: string; to: string; allDates: boolean; status: string; q: string; kodeBarang: string; ekspedisi: string; outlet: string; accountId: string }) => void;
   onShow: () => void;
   pushToast: (tone: 'success' | 'error' | 'info' | 'warning', message: string) => void;
   stockOptions?: StockItem[];
@@ -275,6 +309,8 @@ export default function ReportsTab({
   const [draftKodeBarang, setDraftKodeBarang] = useState(kodeBarang);
   const [draftEkspedisi, setDraftEkspedisi] = useState(ekspedisi);
   const [draftOutlet, setDraftOutlet] = useState(outlet);
+  const [draftAccountId, setDraftAccountId] = useState(accountId);
+  const [fatAccounts, setFatAccounts] = useState<Array<{ id: number; code: string; name: string; isActive: boolean }>>([]);
 
   const skuOptions = useMemo<SearchableOption[]>(
     () => (stockOptions ?? []).map((s) => ({
@@ -286,29 +322,31 @@ export default function ReportsTab({
     [stockOptions]
   );
 
+  const menu = useMemo(() => (canAccessFatModule ? [...REPORT_MENU, FAT_REPORT_GROUP] : REPORT_MENU), [canAccessFatModule]);
+
   const activeItem = useMemo(() => {
-    for (const group of REPORT_MENU) {
+    for (const group of menu) {
       const found = group.items.find((it) => it.key === activeReport);
       if (found) return found;
     }
-    return REPORT_MENU[0].items[0];
-  }, [activeReport]);
+    return menu[0].items[0];
+  }, [activeReport, menu]);
 
-  const effectiveCategory = activeCategory ?? findCategoryForReport(activeReport);
+  const effectiveCategory = activeCategory ?? findCategoryForReport(activeReport, menu);
   const categoryData = useMemo(
-    () => REPORT_MENU.find((g) => g.category === activeCategory) ?? null,
-    [activeCategory]
+    () => menu.find((g) => g.category === activeCategory) ?? null,
+    [activeCategory, menu]
   );
 
   const searchResults = useMemo(() => {
     const q = menuQ.trim().toLowerCase();
     if (!q) return [];
-    return REPORT_MENU.flatMap((g) =>
+    return menu.flatMap((g) =>
       g.items
         .filter((it) => `${it.label} ${it.desc} ${g.category}`.toLowerCase().includes(q))
         .map((it) => ({ ...it, category: g.category }))
     );
-  }, [menuQ]);
+  }, [menuQ, menu]);
 
   const summary = summaryData;
   const inbound = summary?.inbound ?? { total: 0, pendingQc: 0, passed: 0, rejected: 0, totalQty: 0 };
@@ -358,15 +396,33 @@ export default function ReportsTab({
   const pendingKey = pendingReport?.key ?? '';
   const pendingStatusOptions = STATUS_OPTIONS[pendingKey] ?? [];
 
+  const selectedFatAccount = fatAccounts.find((a) => String(a.id) === accountId);
   const activeChips = [
     entityLabel(entity),
     periodLabel,
     activeReport === 'kartu_stok' && kodeBarang ? `SKU: ${kodeBarang}` : null,
     outlet ? `Outlet: ${outlet}` : null,
     ekspedisi ? `Ekspedisi: ${ekspedisi}` : null,
+    accountId ? `Akun: ${selectedFatAccount ? `${selectedFatAccount.code} — ${selectedFatAccount.name}` : accountId}` : null,
     statusFilter ? `Status: ${statusFilter}` : null,
     query ? `Cari: ${query}` : null,
   ].filter((c): c is string => Boolean(c));
+
+  const fatAccountOptions = useMemo<SearchableOption[]>(
+    () => fatAccounts.filter((a) => a.isActive).map((a) => ({ value: String(a.id), label: `${a.code} — ${a.name}`, keywords: `${a.code} ${a.name}` })),
+    [fatAccounts]
+  );
+
+  async function loadFatAccounts() {
+    if (fatAccounts.length > 0) return;
+    try {
+      const res = await fetch(`/api/warehouse/${entity.toLowerCase()}/fat/accounts`, { cache: 'no-store' });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.ok) setFatAccounts(json.rows ?? []);
+    } catch {
+      // non-blocking
+    }
+  }
 
   function initDrafts() {
     setDraftMonth(month);
@@ -378,16 +434,19 @@ export default function ReportsTab({
     setDraftKodeBarang(kodeBarang);
     setDraftEkspedisi(ekspedisi);
     setDraftOutlet(outlet);
+    setDraftAccountId(accountId);
   }
 
   function openFilterForReport(item: ReportItem, category: string) {
     initDrafts();
+    if (item.key.startsWith('fat_')) void loadFatAccounts();
     setPendingReport({ ...item, category });
     setFilterModalOpen(true);
   }
 
   function openFilterForActive() {
     initDrafts();
+    if (activeReport.startsWith('fat_')) void loadFatAccounts();
     setPendingReport({ ...activeItem, category: effectiveCategory || '' });
     setFilterModalOpen(true);
   }
@@ -406,6 +465,7 @@ export default function ReportsTab({
       kodeBarang: draftKodeBarang,
       ekspedisi: draftEkspedisi,
       outlet: draftOutlet,
+      accountId: draftAccountId,
     });
     setActiveCategory(pendingReport.category);
     setFilterModalOpen(false);
@@ -586,7 +646,7 @@ export default function ReportsTab({
             </div>
           ) : (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 12 }}>
-              {REPORT_MENU.map((group) => {
+              {menu.map((group) => {
                 const meta = CATEGORY_META[group.category] ?? { icon: 'file' as ReportIconName, description: '' };
                 return (
                   <button
@@ -757,6 +817,12 @@ export default function ReportsTab({
                 <input style={inputStyle} value={draftEkspedisi} onChange={(e) => setDraftEkspedisi(e.target.value)} placeholder="Contoh: JNE" />
               </label>
             )}
+            {pendingKey === 'fat_buku_besar' && (
+              <label style={{ ...filterLabel, flex: 1, minWidth: 240 }}>
+                Akun FAT
+                <SearchableSelect value={draftAccountId} onChange={setDraftAccountId} options={fatAccountOptions} placeholder="Cari kode / nama akun..." allowManual={false} emptyText="Akun tidak ditemukan" />
+              </label>
+            )}
             {pendingStatusOptions.length > 0 && (
               <label style={filterLabel}>
                 Status
@@ -766,7 +832,7 @@ export default function ReportsTab({
                 </select>
               </label>
             )}
-            {pendingKey && pendingKey !== 'summary' && pendingKey !== 'kartu_stok' && (
+            {pendingKey && pendingKey !== 'summary' && pendingKey !== 'kartu_stok' && !pendingKey.startsWith('fat_') && (
               <label style={{ ...filterLabel, flex: 1, minWidth: 180 }}>
                 Pencarian
                 <input style={inputStyle} value={draftQ} onChange={(e) => setDraftQ(e.target.value)} placeholder="Cari kode / nama / outlet..." />

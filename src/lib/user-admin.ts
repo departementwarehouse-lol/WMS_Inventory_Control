@@ -5,13 +5,7 @@ export type UserRole = (typeof USER_ROLES)[number];
 
 export const USER_MANAGEMENT_ROLES = ['SPV', 'SUPERVISOR', 'HOD', 'SUPER_ADMIN'] as const;
 
-// Akses modul FAT (Finance, Accounting & Tax). Scope gudang tetap diatur warehouse_scope.
-export const FAT_ACCESS_ROLES = ['FINANCE', 'ACCOUNTING', 'TAX', 'SPV', 'SUPERVISOR', 'HOD', 'SUPER_ADMIN'] as const;
-
-export function canAccessFat(role: unknown): boolean {
-  const normalized = String(role ?? '').trim().toUpperCase();
-  return (FAT_ACCESS_ROLES as readonly string[]).includes(normalized);
-}
+export { FAT_ACCESS_ROLES, canAccessFat } from './fat-access';
 
 export function normalizeUserRole(value: unknown): UserRole | null {
   const raw = String(value ?? '').trim().toUpperCase();
