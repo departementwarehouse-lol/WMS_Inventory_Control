@@ -18,6 +18,8 @@ const REPORT_MENU: ReportGroup[] = [
     items: [
       { key: 'valuasi_fifo', label: 'Valuasi Persediaan (FIFO)', desc: 'Nilai persediaan per SKU berdasarkan layer FIFO.' },
       { key: 'mutasi_stok', label: 'Mutasi Barang', desc: 'Masuk, keluar, dan saldo akhir per SKU pada rentang tanggal.' },
+      { key: 'kartu_stok', label: 'Kartu Stok', desc: 'Riwayat kronologis masuk, keluar, dan saldo berjalan per barang.' },
+      { key: 'rincian_stok', label: 'Rincian Stok Persediaan', desc: 'Posisi stok lengkap per SKU: saldo awal, mutasi, saldo akhir, dan nilai FIFO.' },
     ],
   },
   {
@@ -57,6 +59,26 @@ const REPORT_COLUMNS: Record<string, Col[]> = {
     { key: 'masuk', label: 'Masuk', align: 'right', format: 'num' },
     { key: 'keluar', label: 'Keluar', align: 'right', format: 'num' },
     { key: 'saldoAkhir', label: 'Saldo Akhir', align: 'right', format: 'num' },
+  ],
+  kartu_stok: [
+    { key: 'tanggal', label: 'Tanggal' },
+    { key: 'tipe', label: 'Tipe' },
+    { key: 'referensi', label: 'Referensi' },
+    { key: 'keterangan', label: 'Keterangan' },
+    { key: 'masuk', label: 'Masuk', align: 'right', format: 'num' },
+    { key: 'keluar', label: 'Keluar', align: 'right', format: 'num' },
+    { key: 'saldo', label: 'Saldo', align: 'right', format: 'num' },
+  ],
+  rincian_stok: [
+    { key: 'kodeBarang', label: 'Kode Barang' },
+    { key: 'namaBarang', label: 'Nama Barang' },
+    { key: 'satuan', label: 'Satuan' },
+    { key: 'saldoAwal', label: 'Saldo Awal', align: 'right', format: 'num' },
+    { key: 'masuk', label: 'Masuk', align: 'right', format: 'num' },
+    { key: 'keluar', label: 'Keluar', align: 'right', format: 'num' },
+    { key: 'saldoAkhir', label: 'Saldo Akhir', align: 'right', format: 'num' },
+    { key: 'rataRataBiaya', label: 'Rata-rata Biaya', align: 'right', format: 'rupiah' },
+    { key: 'nilaiFifo', label: 'Nilai FIFO', align: 'right', format: 'rupiah' },
   ],
   inbound_list: [
     { key: 'tanggal', label: 'Tanggal' },
@@ -159,7 +181,7 @@ function downloadCsv(filename: string, headers: string[], rows: Array<Array<stri
 export default function ReportsTab({
   entity, color, busy, summaryData, detailData, activeReport, onReportChange,
   month, fromDate, toDate, allDates, onMonthChange, onFromDateChange, onToDateChange, onAllDates,
-  statusFilter, onStatusChange, query, onQueryChange, onShow, pushToast,
+  statusFilter, onStatusChange, query, onQueryChange, kodeBarang, onKodeBarangChange, onShow, pushToast,
 }: {
   entity: WarehouseEntity;
   color: string;
@@ -180,6 +202,8 @@ export default function ReportsTab({
   onStatusChange: (v: string) => void;
   query: string;
   onQueryChange: (v: string) => void;
+  kodeBarang: string;
+  onKodeBarangChange: (v: string) => void;
   onShow: () => void;
   pushToast: (tone: 'success' | 'error' | 'info' | 'warning', message: string) => void;
 }) {
@@ -390,7 +414,13 @@ export default function ReportsTab({
                   </select>
                 </label>
               )}
-              {activeReport !== 'summary' && (
+              {activeReport === 'kartu_stok' && (
+                <label style={{ ...filterLabel, flex: 1, minWidth: 180 }}>
+                  Kode Barang
+                  <input style={inputStyle} value={kodeBarang} onChange={(e) => onKodeBarangChange(e.target.value)} placeholder="Contoh: SKU-001" />
+                </label>
+              )}
+              {activeReport !== 'summary' && activeReport !== 'kartu_stok' && (
                 <label style={{ ...filterLabel, flex: 1, minWidth: 180 }}>
                   Pencarian
                   <input style={inputStyle} value={query} onChange={(e) => onQueryChange(e.target.value)} placeholder="Cari kode / nama / outlet..." />
@@ -421,6 +451,12 @@ export default function ReportsTab({
               ) : <Empty text={busy ? 'Memuat ringkasan...' : 'Belum ada data ringkasan.'} />
             ) : detailData ? (
               <div style={{ display: 'grid', gap: 12 }}>
+                {activeReport === 'kartu_stok' && (
+                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', padding: '8px 12px', border: '1px solid #eef2f7', borderRadius: 10, background: '#fcfcfd', fontSize: 12, color: '#475569' }}>
+                    <span>Saldo Awal: <b style={{ color: '#0f172a' }}>{fmtNum(Number(detailData.summary?.saldoAwal ?? 0))}</b></span>
+                    <span>Saldo Akhir: <b style={{ color: '#0f172a' }}>{fmtNum(Number(detailData.summary?.saldoAkhir ?? 0))}</b></span>
+                  </div>
+                )}
                 <div style={{ overflowX: 'auto', border: '1px solid #e5e7eb', borderRadius: 10 }}>
                   <table style={tableStyle}>
                     <thead>
@@ -428,7 +464,7 @@ export default function ReportsTab({
                     </thead>
                     <tbody>
                       {detailRows.length === 0 ? (
-                        <tr><td style={td} colSpan={Math.max(1, columns.length)}><span style={{ color: '#6b7280' }}>Tidak ada data pada filter ini.</span></td></tr>
+                        <tr><td style={td} colSpan={Math.max(1, columns.length)}><span style={{ color: '#6b7280' }}>{detailData.message || 'Tidak ada data pada filter ini.'}</span></td></tr>
                       ) : detailRows.map((r, idx) => (
                         <tr key={idx}>
                           {columns.map((c) => (

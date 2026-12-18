@@ -177,6 +177,7 @@ export type ReportsDetailPayload = {
   filters: { month: string | null; from: string | null; to: string | null; allDates: boolean; status: string | null; q: string };
   rows: Array<Record<string, unknown>>;
   summary: Record<string, number>;
+  message?: string;
 };
 
 export type ProcurementLineItem = {

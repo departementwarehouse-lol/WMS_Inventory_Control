@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, ilike, lte, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, ilike, lt, lte, or, sql } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 
 import { inboundLog, masterBarang, outboundLog, pengajuanOrder, stockOpname } from '@/db/schema/warehouse';
@@ -76,6 +76,7 @@ export async function GET(
     const q = (url.searchParams.get('q') || '').trim();
     const limit = Math.min(500, Math.max(1, Number(url.searchParams.get('limit') || 500)));
     const like = q ? `%${q}%` : '';
+    const kodeBarangParam = (url.searchParams.get('kodeBarang') || '').trim();
 
     if (report && report !== 'summary') {
       const baseFilters = { month, from: start, to: end, allDates, status: statusFilter, q };
@@ -156,6 +157,166 @@ export async function GET(
             totalMasuk: rows.reduce((acc, r) => acc + r.masuk, 0),
             totalKeluar: rows.reduce((acc, r) => acc + r.keluar, 0),
             totalSaldoAkhir: rows.reduce((acc, r) => acc + r.saldoAkhir, 0),
+          };
+          return NextResponse.json({ ok: true, entity, report, filters: baseFilters, rows: rows.slice(0, limit), summary });
+        }
+
+        case 'kartu_stok': {
+          const kodeBarang = kodeBarangParam || q;
+          if (!kodeBarang) {
+            return NextResponse.json({
+              ok: true,
+              entity,
+              report,
+              filters: baseFilters,
+              rows: [],
+              summary: { kodeBarang: '', namaBarang: '', saldoAwal: 0, totalMasuk: 0, totalKeluar: 0, saldoAkhir: 0 },
+              message: 'Pilih atau masukkan kode barang',
+            });
+          }
+
+          const skuRows = await db
+            .select({ kodeBarang: masterBarang.kodeBarang, namaBarang: masterBarang.namaBarang, stokAwal: masterBarang.stokAwal })
+            .from(masterBarang)
+            .where(eq(masterBarang.kodeBarang, kodeBarang))
+            .limit(1);
+          const sku = skuRows[0];
+          if (!sku) return NextResponse.json({ ok: false, error: `SKU ${kodeBarang} tidak ditemukan.` }, { status: 404 });
+
+          const rangeIn = dateConds(inboundLog.tanggal);
+          const rangeOut = dateConds(outboundLog.tanggalOrder);
+          const beforeIn = start ? [lt(inboundLog.tanggal, start)] : [sql`false`];
+          const beforeOut = start ? [lt(outboundLog.tanggalOrder, start)] : [sql`false`];
+
+          const [inBeforeRows, outBeforeRows, inboundRows, outboundRows] = await Promise.all([
+            db.select({ total: sql<string>`coalesce(sum(${inboundLog.qtyLolosQc}), 0)` }).from(inboundLog).where(and(eq(inboundLog.kodeBarang, kodeBarang), INBOUND_ACCEPTED_SQL, ...beforeIn)),
+            db.select({ total: sql<string>`coalesce(sum(${outboundLog.qty}), 0)` }).from(outboundLog).where(and(eq(outboundLog.kodeBarang, kodeBarang), OUTBOUND_DEDUCTED_SQL, ...beforeOut)),
+            db.select({ id: inboundLog.id, tanggal: inboundLog.tanggal, noDokumen: inboundLog.noDokumen, supplier: inboundLog.supplier, qty: inboundLog.qtyLolosQc, catatan: inboundLog.catatan }).from(inboundLog).where(and(eq(inboundLog.kodeBarang, kodeBarang), INBOUND_ACCEPTED_SQL, ...rangeIn)).orderBy(asc(inboundLog.tanggal), asc(inboundLog.id)),
+            db.select({ id: outboundLog.id, tanggal: outboundLog.tanggalOrder, noDo: outboundLog.noDo, namaOutlet: outboundLog.namaOutlet, kodeOutlet: outboundLog.kodeOutlet, qty: outboundLog.qty }).from(outboundLog).where(and(eq(outboundLog.kodeBarang, kodeBarang), OUTBOUND_DEDUCTED_SQL, ...rangeOut)).orderBy(asc(outboundLog.tanggalOrder), asc(outboundLog.id)),
+          ]);
+
+          const saldoAwal = toNum(sku.stokAwal) + toNum(inBeforeRows[0]?.total) - toNum(outBeforeRows[0]?.total);
+
+          type KartuEvent = { tanggal: string; tipe: 'INBOUND' | 'OUTBOUND'; refId: number; referensi: string; keterangan: string; masuk: number; keluar: number };
+          const events: KartuEvent[] = [];
+          for (const r of inboundRows) {
+            events.push({
+              tanggal: r.tanggal,
+              tipe: 'INBOUND',
+              refId: r.id,
+              referensi: r.noDokumen,
+              keterangan: r.supplier ? `Supplier: ${r.supplier}` : (r.catatan || 'Penerimaan barang'),
+              masuk: toNum(r.qty),
+              keluar: 0,
+            });
+          }
+          for (const r of outboundRows) {
+            events.push({
+              tanggal: r.tanggal,
+              tipe: 'OUTBOUND',
+              refId: r.id,
+              referensi: r.noDo,
+              keterangan: `Outlet: ${r.namaOutlet || r.kodeOutlet || '-'}`,
+              masuk: 0,
+              keluar: toNum(r.qty),
+            });
+          }
+          events.sort((a, b) => a.tanggal.localeCompare(b.tanggal) || (a.tipe === b.tipe ? 0 : a.tipe === 'INBOUND' ? -1 : 1) || a.refId - b.refId);
+
+          let running = saldoAwal;
+          let totalMasuk = 0;
+          let totalKeluar = 0;
+          const allRows = events.map((e) => {
+            running += e.masuk - e.keluar;
+            totalMasuk += e.masuk;
+            totalKeluar += e.keluar;
+            return { tanggal: e.tanggal, tipe: e.tipe, referensi: e.referensi, keterangan: e.keterangan, masuk: e.masuk, keluar: e.keluar, saldo: running };
+          });
+
+          return NextResponse.json({
+            ok: true,
+            entity,
+            report,
+            filters: { ...baseFilters, kodeBarang },
+            rows: allRows.slice(0, limit),
+            summary: {
+              kodeBarang: sku.kodeBarang,
+              namaBarang: sku.namaBarang,
+              saldoAwal,
+              totalMasuk,
+              totalKeluar,
+              saldoAkhir: saldoAwal + totalMasuk - totalKeluar,
+            },
+          });
+        }
+
+        case 'rincian_stok': {
+          const [barangRows, inBefore, outBefore, inRange, outRange, inToEnd, outToEnd, fifoInboundRows, fifoOutboundRows] = await Promise.all([
+            db.select({ kodeBarang: masterBarang.kodeBarang, namaBarang: masterBarang.namaBarang, satuan: masterBarang.satuan, hppSatuan: masterBarang.hppSatuan, stokAwal: masterBarang.stokAwal, aktif: masterBarang.aktif }).from(masterBarang),
+            db.select({ kodeBarang: inboundLog.kodeBarang, total: sql<string>`coalesce(sum(${inboundLog.qtyLolosQc}), 0)` }).from(inboundLog).where(and(INBOUND_ACCEPTED_SQL, ...(start ? [lt(inboundLog.tanggal, start)] : [sql`false`]))).groupBy(inboundLog.kodeBarang),
+            db.select({ kodeBarang: outboundLog.kodeBarang, total: sql<string>`coalesce(sum(${outboundLog.qty}), 0)` }).from(outboundLog).where(and(OUTBOUND_DEDUCTED_SQL, ...(start ? [lt(outboundLog.tanggalOrder, start)] : [sql`false`]))).groupBy(outboundLog.kodeBarang),
+            db.select({ kodeBarang: inboundLog.kodeBarang, total: sql<string>`coalesce(sum(${inboundLog.qtyLolosQc}), 0)` }).from(inboundLog).where(and(INBOUND_ACCEPTED_SQL, ...dateConds(inboundLog.tanggal))).groupBy(inboundLog.kodeBarang),
+            db.select({ kodeBarang: outboundLog.kodeBarang, total: sql<string>`coalesce(sum(${outboundLog.qty}), 0)` }).from(outboundLog).where(and(OUTBOUND_DEDUCTED_SQL, ...dateConds(outboundLog.tanggalOrder))).groupBy(outboundLog.kodeBarang),
+            db.select({ kodeBarang: inboundLog.kodeBarang, total: sql<string>`coalesce(sum(${inboundLog.qtyLolosQc}), 0)` }).from(inboundLog).where(and(INBOUND_ACCEPTED_SQL, ...(end ? [lte(inboundLog.tanggal, end)] : []))).groupBy(inboundLog.kodeBarang),
+            db.select({ kodeBarang: outboundLog.kodeBarang, total: sql<string>`coalesce(sum(${outboundLog.qty}), 0)` }).from(outboundLog).where(and(OUTBOUND_DEDUCTED_SQL, ...(end ? [lte(outboundLog.tanggalOrder, end)] : []))).groupBy(outboundLog.kodeBarang),
+            db.select({ kodeBarang: inboundLog.kodeBarang, id: inboundLog.id, tanggal: inboundLog.tanggal, noDokumen: inboundLog.noDokumen, qtyLolosQc: inboundLog.qtyLolosQc, hargaSatuan: inboundLog.hargaSatuan }).from(inboundLog).where(and(INBOUND_ACCEPTED_SQL, lte(inboundLog.tanggal, cutoff))).orderBy(asc(inboundLog.tanggal), asc(inboundLog.id)),
+            db.select({ kodeBarang: outboundLog.kodeBarang, id: outboundLog.id, tanggal: outboundLog.tanggalOrder, qty: outboundLog.qty }).from(outboundLog).where(and(OUTBOUND_DEDUCTED_SQL, lte(outboundLog.tanggalOrder, cutoff))).orderBy(asc(outboundLog.tanggalOrder), asc(outboundLog.id)),
+          ]);
+
+          const mapOf = (arr: Array<{ kodeBarang: string; total: string }>) => new Map(arr.map((r) => [r.kodeBarang, toNum(r.total)]));
+          const inBeforeMap = mapOf(inBefore);
+          const outBeforeMap = mapOf(outBefore);
+          const inRangeMap = mapOf(inRange);
+          const outRangeMap = mapOf(outRange);
+          const inToEndMap = mapOf(inToEnd);
+          const outToEndMap = mapOf(outToEnd);
+
+          const fifoInboundBySku = new Map<string, Array<{ id: number; tanggal: string; noDokumen: string; qtyLolosQc: number; hargaSatuan: number }>>();
+          for (const r of fifoInboundRows) {
+            const arr = fifoInboundBySku.get(r.kodeBarang) ?? [];
+            arr.push({ id: r.id, tanggal: r.tanggal, noDokumen: r.noDokumen, qtyLolosQc: toNum(r.qtyLolosQc), hargaSatuan: toNum(r.hargaSatuan) });
+            fifoInboundBySku.set(r.kodeBarang, arr);
+          }
+          const fifoOutboundBySku = new Map<string, Array<{ id: number; tanggal: string; qty: number }>>();
+          for (const r of fifoOutboundRows) {
+            const arr = fifoOutboundBySku.get(r.kodeBarang) ?? [];
+            arr.push({ id: r.id, tanggal: r.tanggal, qty: toNum(r.qty) });
+            fifoOutboundBySku.set(r.kodeBarang, arr);
+          }
+
+          const qLower = q.toLowerCase();
+          const rows = barangRows
+            .filter((b) => b.aktif)
+            .filter((b) => !qLower || `${b.kodeBarang} ${b.namaBarang}`.toLowerCase().includes(qLower))
+            .map((b) => {
+              const fifo = computeFifoLayers({
+                stokAwal: toNum(b.stokAwal),
+                fallbackHpp: toNum(b.hppSatuan),
+                inboundLots: fifoInboundBySku.get(b.kodeBarang) || [],
+                outboundEvents: fifoOutboundBySku.get(b.kodeBarang) || [],
+              });
+              const stokAwal = toNum(b.stokAwal);
+              return {
+                kodeBarang: b.kodeBarang,
+                namaBarang: b.namaBarang,
+                satuan: b.satuan,
+                saldoAwal: stokAwal + (inBeforeMap.get(b.kodeBarang) || 0) - (outBeforeMap.get(b.kodeBarang) || 0),
+                masuk: inRangeMap.get(b.kodeBarang) || 0,
+                keluar: outRangeMap.get(b.kodeBarang) || 0,
+                saldoAkhir: stokAwal + (inToEndMap.get(b.kodeBarang) || 0) - (outToEndMap.get(b.kodeBarang) || 0),
+                nilaiFifo: fifo.totalNilaiSisaFifo,
+                rataRataBiaya: fifo.avgCostFifo,
+              };
+            })
+            .sort((a, b) => String(a.namaBarang || '').localeCompare(String(b.namaBarang || '')));
+
+          const summary = {
+            totalSku: rows.length,
+            totalSaldoAwal: rows.reduce((acc, r) => acc + r.saldoAwal, 0),
+            totalMasuk: rows.reduce((acc, r) => acc + r.masuk, 0),
+            totalKeluar: rows.reduce((acc, r) => acc + r.keluar, 0),
+            totalSaldoAkhir: rows.reduce((acc, r) => acc + r.saldoAkhir, 0),
+            totalNilaiFifo: rows.reduce((acc, r) => acc + r.nilaiFifo, 0),
           };
           return NextResponse.json({ ok: true, entity, report, filters: baseFilters, rows: rows.slice(0, limit), summary });
         }
@@ -313,7 +474,7 @@ export async function GET(
         }
 
         default:
-          return NextResponse.json({ ok: false, error: 'report tidak dikenal. Gunakan summary, valuasi_fifo, mutasi_stok, inbound_list, outbound_do, outbound_otd, opname_list, atau procurement_list.' }, { status: 400 });
+          return NextResponse.json({ ok: false, error: 'report tidak dikenal. Gunakan summary, valuasi_fifo, mutasi_stok, kartu_stok, rincian_stok, inbound_list, outbound_do, outbound_otd, opname_list, atau procurement_list.' }, { status: 400 });
       }
     }
 
