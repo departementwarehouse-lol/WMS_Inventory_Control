@@ -1,10 +1,10 @@
 'use client';
 
-import { Fragment, useEffect, useMemo, useState } from 'react';
-import TablePagination, { paginate } from '@/components/ui/TablePagination';
+import { Fragment, useMemo, useState } from 'react';
+import TablePagination from '@/components/ui/TablePagination';
 import DialogModal from '@/components/ui/DialogModal';
 import SearchableSelect, { type SearchableOption } from '@/components/ui/SearchableSelect';
-import type { OutboundCounts, OutboundItem, OutboundKpi, StockItem, WarehouseEntity, WorkspaceUser } from './types';
+import type { OutboundCounts, OutboundItem, OutboundKpi, OutboundPagination, StockItem, WarehouseEntity, WorkspaceUser } from './types';
 import { Field, StatusPill, buttonGhost, buttonPrimary, formGrid, inputStyle, kpiGrid, panel, smallBtn, tableStyle, td, th, todayWitaIso } from './shared';
 
 type OutletOption = { kodeOutlet: string; namaOutlet: string; kotaKab: string | null; leadTimeHari: number | null };
@@ -67,6 +67,7 @@ export default function OutboundTab({
   entity, color, busy, rows, query, statusFilter, onQueryChange, onStatusChange, onSearch,
   postJson, pushToast, setBusy, onReload, stockOptions, outletOptions, onRefreshOutlets, user,
   kpi, counts, fromDate, toDate, onFromDateChange, onToDateChange, onResetDate, otdFilter, onOtdChange,
+  pagination, onPageChange,
 }: {
   entity: WarehouseEntity;
   color: string;
@@ -94,12 +95,12 @@ export default function OutboundTab({
   onResetDate: () => void;
   otdFilter: string;
   onOtdChange: (v: string) => void;
+  pagination: OutboundPagination | null;
+  onPageChange: (page: number) => void;
 }) {
   const viewer = String(user?.role || '').toUpperCase() === 'VIEWER';
   const manager = ['SPV', 'SUPERVISOR', 'HOD'].includes(String(user?.role || '').toUpperCase());
   const [openCreate, setOpenCreate] = useState(false);
-  const [page, setPage] = useState(1);
-  useEffect(() => { setPage(1); }, [query, statusFilter, otdFilter, fromDate, toDate, rows]);
   const [form, setForm] = useState<OutboundForm>(makeEmptyForm);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [dispatchModal, setDispatchModal] = useState<DispatchModalState | null>(null);
@@ -165,7 +166,8 @@ export default function OutboundTab({
     });
   }, [rows]);
 
-  const pagedGroups = paginate(groups, page, 10);
+  const pagedGroups = groups;
+  const outboundPaginationInfo = pagination ?? { page: 1, pageSize: 10, totalGroups: groups.length, totalPages: 1 };
 
   const statusTabs: Array<{ value: string; label: string; count: number }> = [
     { value: 'PICKED', label: 'Perlu Dispatch', count: counts?.PICKED ?? 0 },
@@ -421,6 +423,11 @@ export default function OutboundTab({
           })}
         </div>
 
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', fontSize: 12, color: '#64748b', marginBottom: 8 }}>
+          <span><b style={{ color: '#0f172a' }}>{outboundPaginationInfo.totalGroups}</b> order</span>
+          <span>Menampilkan halaman <b style={{ color: '#0f172a' }}>{outboundPaginationInfo.page}</b> dari <b style={{ color: '#0f172a' }}>{outboundPaginationInfo.totalPages}</b> · Total {outboundPaginationInfo.totalGroups} No DO</span>
+        </div>
+
         <div style={{ overflowX: 'auto' }}>
           <table style={tableStyle}>
             <thead>
@@ -515,7 +522,7 @@ export default function OutboundTab({
             </tbody>
           </table>
         </div>
-        <TablePagination total={groups.length} page={page} pageSize={10} onPageChange={setPage} />
+        <TablePagination total={outboundPaginationInfo.totalGroups} page={outboundPaginationInfo.page} pageSize={outboundPaginationInfo.pageSize} onPageChange={onPageChange} />
       </div>
 
       <DialogModal open={openCreate} title="Buat DO Baru" description="Buat delivery order baru (status awal DRAFT)." onClose={() => { if (!busy) setOpenCreate(false); }} confirmLabel="Simpan DO" cancelLabel="Batal" onConfirm={() => { const formEl = document.getElementById('outbound-form') as HTMLFormElement | null; formEl?.requestSubmit(); }} busy={busy}>

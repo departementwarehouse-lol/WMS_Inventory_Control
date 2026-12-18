@@ -116,6 +116,13 @@ export type OutboundKpi = {
   otdPercent: number;
 };
 
+export type OutboundPagination = {
+  page: number;
+  pageSize: number;
+  totalGroups: number;
+  totalPages: number;
+};
+
 export type OpnameItem = {
   id: number;
   periode: string;

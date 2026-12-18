@@ -68,7 +68,6 @@ export async function GET(
     const month = normalizeMonthFilter(url.searchParams.get('month'));
     const q = (url.searchParams.get('q') || '').trim();
     const statusFilter = normalizeStatus(url.searchParams.get('status'));
-    const limit = Math.min(300, Math.max(1, Number(url.searchParams.get('limit') || 150)));
 
     const fromRaw = (url.searchParams.get('from') || '').trim();
     const toRaw = (url.searchParams.get('to') || '').trim();
@@ -76,9 +75,16 @@ export async function GET(
     if (toRaw && !isIsoDateString(toRaw)) return jsonError('Parameter to tidak valid. Gunakan YYYY-MM-DD.');
     if (fromRaw && toRaw && fromRaw > toRaw) return jsonError('Parameter tanggal tidak valid (from harus <= to).');
 
-    const monthBounds = month ? monthRange(month) : null;
+    const allDates = String(url.searchParams.get('allDates') || '').toLowerCase() === 'true';
+    // allDates hanya melepas filter month bila from/to tidak diisi.
+    const monthBounds = month && !(allDates && !fromRaw && !toRaw) ? monthRange(month) : null;
     const start = fromRaw || monthBounds?.start || null;
     const end = toRaw || monthBounds?.end || null;
+
+    const pageRaw = Math.trunc(Number(url.searchParams.get('page') || 1));
+    const page = Number.isFinite(pageRaw) && pageRaw > 0 ? pageRaw : 1;
+    const sizeRaw = Math.trunc(Number(url.searchParams.get('pageSize') || 10));
+    const pageSize = Number.isFinite(sizeRaw) && sizeRaw > 0 ? Math.min(50, sizeRaw) : 10;
 
     const rawOtd = (url.searchParams.get('otd') || '').trim().toUpperCase();
     let otdFilter: 'ON_TIME' | 'DELAY' | null = null;
@@ -101,35 +107,20 @@ export async function GET(
       const like = `%${q}%`;
       conditions.push(or(ilike(outboundLog.noDo, like), ilike(outboundLog.namaOutlet, like), ilike(outboundLog.kodeOutlet, like), ilike(outboundLog.kodeBarang, like), ilike(outboundLog.namaBarang, like)));
     }
+    const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
 
-    const [rows, statusGroups, kpiRows] = await Promise.all([
-      db
-        .select({
-          id: outboundLog.id,
-          noDo: outboundLog.noDo,
-          tanggalOrder: outboundLog.tanggalOrder,
-          tanggalPick: outboundLog.tanggalPick,
-          tanggalDispatch: outboundLog.tanggalDispatch,
-          tglAktualTiba: outboundLog.tglAktualTiba,
-          kodeOutlet: outboundLog.kodeOutlet,
-          namaOutlet: outboundLog.namaOutlet,
-          kodeBarang: outboundLog.kodeBarang,
-          namaBarang: outboundLog.namaBarang,
-          qty: outboundLog.qty,
-          status: outboundLog.status,
-          ekspedisi: outboundLog.ekspedisi,
-          noResi: outboundLog.noResi,
-          buktiResiUrl: outboundLog.buktiResiUrl,
-          leadTimeHari: outboundLog.leadTimeHari,
-          selisihHari: outboundLog.selisihHari,
-          pic: outboundLog.pic,
-          catatan: outboundLog.catatan,
-        })
+    const [totalRows, pageGroups, statusGroups, kpiRows] = await Promise.all([
+      // Total grup No DO unik yang cocok dengan seluruh filter.
+      db.select({ total: sql<number>`count(distinct ${outboundLog.noDo})::int` }).from(outboundLog).where(whereClause),
+      // Daftar No DO untuk halaman ini (distinct, urut MAX(tanggal_order) DESC, no_do DESC).
+      db.select({ noDo: outboundLog.noDo })
         .from(outboundLog)
-        .where(conditions.length ? and(...conditions) : undefined)
-        .orderBy(desc(outboundLog.tanggalOrder), desc(outboundLog.id))
-        .limit(limit),
-      // Counts lintas status (tanpa limit/status/q/otd) agar badge semua tab akurat.
+        .where(whereClause)
+        .groupBy(outboundLog.noDo)
+        .orderBy(sql`max(${outboundLog.tanggalOrder}) desc`, desc(outboundLog.noDo))
+        .limit(pageSize)
+        .offset((page - 1) * pageSize),
+      // Counts lintas status (tanpa status/q/otd) agar badge semua tab akurat.
       db
         .select({ status: outboundLog.status, total: sql<number>`count(*)::int` })
         .from(outboundLog)
@@ -144,6 +135,34 @@ export async function GET(
         .from(outboundLog)
         .where(dateWhere),
     ]);
+
+    // Ambil SELURUH line item untuk No DO di halaman ini agar tidak ada DO terpotong.
+    const pageNoDos = pageGroups.map((g) => g.noDo);
+    const rows = pageNoDos.length === 0 ? [] : await db
+      .select({
+        id: outboundLog.id,
+        noDo: outboundLog.noDo,
+        tanggalOrder: outboundLog.tanggalOrder,
+        tanggalPick: outboundLog.tanggalPick,
+        tanggalDispatch: outboundLog.tanggalDispatch,
+        tglAktualTiba: outboundLog.tglAktualTiba,
+        kodeOutlet: outboundLog.kodeOutlet,
+        namaOutlet: outboundLog.namaOutlet,
+        kodeBarang: outboundLog.kodeBarang,
+        namaBarang: outboundLog.namaBarang,
+        qty: outboundLog.qty,
+        status: outboundLog.status,
+        ekspedisi: outboundLog.ekspedisi,
+        noResi: outboundLog.noResi,
+        buktiResiUrl: outboundLog.buktiResiUrl,
+        leadTimeHari: outboundLog.leadTimeHari,
+        selisihHari: outboundLog.selisihHari,
+        pic: outboundLog.pic,
+        catatan: outboundLog.catatan,
+      })
+      .from(outboundLog)
+      .where(inArray(outboundLog.noDo, pageNoDos))
+      .orderBy(desc(outboundLog.tanggalOrder), desc(outboundLog.id));
 
     const counts = { DRAFT: 0, PICKED: 0, DISPATCHED: 0, DELIVERED: 0, CANCELLED: 0, ALL: 0 };
     for (const g of statusGroups) {
@@ -167,10 +186,14 @@ export async function GET(
       otdPercent,
     };
 
+    const totalGroups = toNum(totalRows[0]?.total);
+    const totalPages = Math.max(1, Math.ceil(totalGroups / pageSize));
+
     return NextResponse.json({
       ok: true,
       entity,
-      filters: { month, from: start, to: end, q, status: statusFilter, otd: otdFilter },
+      filters: { month, from: start, to: end, q, status: statusFilter, otd: otdFilter, allDates },
+      pagination: { page, pageSize, totalGroups, totalPages },
       kpi,
       counts,
       rows: rows.map((r) => ({ ...r, qty: toNum(r.qty) })),
