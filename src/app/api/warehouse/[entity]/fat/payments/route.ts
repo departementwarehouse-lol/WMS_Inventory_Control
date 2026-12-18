@@ -2,6 +2,7 @@ import { and, desc, eq, gte, ilike, lte, or, sql } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 
 import { fatAccounts, fatInvoices, fatPayments } from '@/db/schema/warehouse';
+import { createPaymentAutoJournal } from '@/lib/fat-auto-journal';
 import { normalizeDateToWitaIso, normalizeNumber } from '@/lib/normalize';
 import { getTodayWitaIso, isIsoDateString } from '@/lib/warehouse';
 import { canAccessFat } from '@/lib/fat-access';
@@ -147,10 +148,27 @@ export async function POST(request: Request, { params }: { params: Promise<{ ent
       throw updateError;
     }
 
+    let autoJournal: { journalId: number | null; reason?: string } = { journalId: null };
+    try {
+      autoJournal = await createPaymentAutoJournal(db, {
+        entity,
+        invoice: { id: invoice.id, type: invoice.type, invoiceNo: invoice.invoiceNo },
+        payment: { id: payment.id, amount, date, cashAccountId },
+        createdBy,
+      });
+    } catch (journalError) {
+      console.error('[fat/payments] auto journal failed:', journalError);
+    }
+    if (autoJournal.journalId) {
+      await db.update(fatPayments).set({ journalId: autoJournal.journalId }).where(eq(fatPayments.id, payment.id));
+    } else if (autoJournal.reason) {
+      console.warn('[fat/payments] auto journal skipped:', autoJournal.reason);
+    }
+
     return NextResponse.json({
       ok: true,
       entity,
-      row: { ...payment, amount: toNum(payment.amount) },
+      row: { ...payment, amount: toNum(payment.amount), journalId: autoJournal.journalId ?? payment.journalId ?? null },
       invoice: { id: invoiceId, paidAmount: newPaid, status: newStatus },
     }, { status: 201 });
   } catch (error) {

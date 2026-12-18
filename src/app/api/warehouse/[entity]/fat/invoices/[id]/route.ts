@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 
-import { fatInvoices, fatPayments } from '@/db/schema/warehouse';
+import { fatInvoices, fatJournalEntries, fatPayments } from '@/db/schema/warehouse';
 import { canAccessFat } from '@/lib/fat-access';
 import { jsonError, requireWarehouseContext } from '@/lib/warehouse-api';
 
@@ -29,6 +29,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ en
     if (payments[0]) return jsonError('Faktur sudah memiliki pembayaran aktif, tidak dapat di-VOID.', 409);
 
     const updated = await db.update(fatInvoices).set({ status: 'VOID' }).where(eq(fatInvoices.id, id)).returning();
+    // Jurnal otomatis terkait ikut di-VOID agar Buku Besar tetap akurat.
+    if (invoice.journalId) {
+      await db.update(fatJournalEntries).set({ status: 'VOID' }).where(eq(fatJournalEntries.id, invoice.journalId));
+    }
     return NextResponse.json({ ok: true, entity, row: updated[0] ?? null });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error';

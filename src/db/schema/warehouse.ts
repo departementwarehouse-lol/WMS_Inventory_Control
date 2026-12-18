@@ -208,6 +208,21 @@ export const fatInvoiceItems = pgTable('fat_invoice_items', {
   subtotal: numeric('subtotal', { precision: 18, scale: 2 }).notNull().default('0'),
 });
 
+export const fatTaxRecords = pgTable('fat_tax_records', {
+  id: serial('id').primaryKey(),
+  invoiceId: integer('invoice_id').notNull().references(() => fatInvoices.id, { onDelete: 'cascade' }),
+  taxType: varchar('tax_type', { length: 30 }).notNull(), // PPN_KELUARAN | PPN_MASUKAN | PPH_21 | PPH_23 | PPH_4_2
+  nsfp: varchar('nsfp', { length: 50 }),
+  taxDate: varchar('tax_date', { length: 10 }),
+  dppAmount: numeric('dpp_amount', { precision: 18, scale: 2 }).notNull().default('0'),
+  taxRate: numeric('tax_rate', { precision: 6, scale: 2 }).notNull().default('0'),
+  taxAmount: numeric('tax_amount', { precision: 18, scale: 2 }).notNull().default('0'),
+  status: varchar('status', { length: 20 }).notNull().default('DRAFT'), // DRAFT | REPORTED | VOID
+  notes: text('notes'),
+  createdBy: varchar('created_by', { length: 150 }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 export type MasterBarang = typeof masterBarang.$inferSelect;
 export type NewMasterBarang = typeof masterBarang.$inferInsert;
 export type InboundLog = typeof inboundLog.$inferSelect;
@@ -232,3 +247,5 @@ export type FatInvoiceItem = typeof fatInvoiceItems.$inferSelect;
 export type NewFatInvoiceItem = typeof fatInvoiceItems.$inferInsert;
 export type FatPayment = typeof fatPayments.$inferSelect;
 export type NewFatPayment = typeof fatPayments.$inferInsert;
+export type FatTaxRecord = typeof fatTaxRecords.$inferSelect;
+export type NewFatTaxRecord = typeof fatTaxRecords.$inferInsert;

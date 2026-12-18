@@ -15,12 +15,13 @@ type LedgerData = { filters: { month: string; from: string; to: string; accountI
 type AccountModalState = { id?: number; code: string; name: string; category: string; parentCode: string; normalBalance: string; isActive: boolean };
 type JournalLineDraft = { key: string; accountId: string; debit: string; credit: string; memo: string };
 type FatInvoiceItem = { id?: number; kodeBarang: string | null; namaBarang: string | null; qty: number; unitPrice: number; subtotal: number };
-type FatInvoice = { id: number; type: string; invoiceNo: string; date: string; dueDate: string | null; partnerName: string | null; refDoOrPo: string | null; subtotal: number; taxRate: number; taxAmount: number; totalAmount: number; paidAmount: number; status: string; notes: string | null; createdBy: string | null; items: FatInvoiceItem[] };
+type FatInvoice = { id: number; type: string; invoiceNo: string; date: string; dueDate: string | null; partnerName: string | null; refDoOrPo: string | null; subtotal: number; taxRate: number; taxAmount: number; totalAmount: number; paidAmount: number; status: string; notes: string | null; createdBy: string | null; journalNo?: string | null; items: FatInvoiceItem[] };
+type FatTaxRecordView = { id: number; invoiceId: number; taxType: string; nsfp: string | null; taxDate: string | null; dppAmount: number; taxRate: number; taxAmount: number; status: string; notes: string | null; invoiceNo: string; invoiceType: string; partnerName: string | null; invoiceDate: string };
 type InvoiceItemDraft = { key: string; kodeBarang: string; namaBarang: string; qty: string; unitPrice: string };
 type SourceRow = { ref: string; partnerName: string; date: string; totalQty: number; skuCount?: number; totalNilai?: number };
-type FatIconName = 'accounts' | 'journal' | 'ledger' | 'receivable' | 'payable';
+type FatIconName = 'accounts' | 'journal' | 'ledger' | 'receivable' | 'payable' | 'tax';
 type LedgerFilters = { accountId: string; month: string; from: string; to: string };
-type FatView = 'menu' | 'accounts' | 'journals' | 'ledger' | 'ar' | 'ap';
+type FatView = 'menu' | 'accounts' | 'journals' | 'ledger' | 'ar' | 'ap' | 'tax';
 
 const CATEGORIES = ['ASSET', 'LIABILITY', 'EQUITY', 'REVENUE', 'COGS', 'EXPENSE'];
 const NORMAL_BALANCES = ['DEBIT', 'CREDIT'];
@@ -31,6 +32,7 @@ const FAT_MENU: Array<{ key: FatView; label: string; desc: string; icon: FatIcon
   { key: 'ledger', label: 'Buku Besar & Neraca Saldo', desc: 'Mutasi per akun & saldo kumulatif.', icon: 'ledger' },
   { key: 'ar', label: 'Faktur Penjualan (AR)', desc: 'Tarik dari No. DO Outbound, status bayar, cetak PDF, pelunasan.', icon: 'receivable' },
   { key: 'ap', label: 'Faktur Pembelian (AP)', desc: 'Tarik dari PO Procurement, status bayar, cetak PDF, pelunasan.', icon: 'payable' },
+  { key: 'tax', label: 'Perpajakan (PPN & PPh)', desc: 'Rekap PPN masukan/keluaran, PPh, NSFP, dan export e-Faktur.', icon: 'tax' },
 ];
 
 function FatIcon({ name, size = 20 }: { name: FatIconName; size?: number }) {
@@ -46,6 +48,8 @@ function FatIcon({ name, size = 20 }: { name: FatIconName; size?: number }) {
       return <svg {...common}><circle cx="12" cy="12" r="9" /><path d="M12 7v10" /><path d="m8 13 4 4 4-4" /></svg>;
     case 'payable':
       return <svg {...common}><circle cx="12" cy="12" r="9" /><path d="M12 17V7" /><path d="m8 11 4-4 4 4" /></svg>;
+    case 'tax':
+      return <svg {...common}><path d="M5 2h14v20l-3-2-3 2-3-2-3 2-2-1.5V2Z" /><path d="M9 7h6M9 11h6M9 15h3" /></svg>;
   }
 }
 
@@ -122,6 +126,14 @@ export default function FatTab({
   const [paymentSaving, setPaymentSaving] = useState(false);
   const [voidModal, setVoidModal] = useState<FatInvoice | null>(null);
   const [voidBusy, setVoidBusy] = useState(false);
+  const [taxRecords, setTaxRecords] = useState<FatTaxRecordView[]>([]);
+  const [taxLoading, setTaxLoading] = useState(false);
+  const [taxFilters, setTaxFilters] = useState({ taxType: '', status: '', month: thisMonthIso(), from: '', to: '', q: '' });
+  const [taxFilterDraft, setTaxFilterDraft] = useState(taxFilters);
+  const [taxFilterOpen, setTaxFilterOpen] = useState(false);
+  const [taxEditModal, setTaxEditModal] = useState<FatTaxRecordView | null>(null);
+  const [taxEditDraft, setTaxEditDraft] = useState({ nsfp: '', taxDate: '', status: 'DRAFT', notes: '' });
+  const [taxSaving, setTaxSaving] = useState(false);
 
   const loadAccounts = useCallback(async () => {
     setAccountsLoading(true);
@@ -447,6 +459,72 @@ export default function FatTab({
     }
   }
 
+  async function loadTax(filters = taxFilters) {
+    setTaxLoading(true);
+    try {
+      const qs = new URLSearchParams();
+      if (filters.taxType) qs.set('taxType', filters.taxType);
+      if (filters.status) qs.set('status', filters.status);
+      if (filters.from) qs.set('from', filters.from);
+      if (filters.to) qs.set('to', filters.to);
+      if (!filters.from && !filters.to && filters.month) qs.set('month', filters.month);
+      if (filters.q) qs.set('q', filters.q);
+      const res = await fetch(`${apiBase}/tax?${qs.toString()}`, { cache: 'no-store' });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.ok) throw new Error(json?.error || `Gagal memuat pajak (${res.status}).`);
+      setTaxRecords(json.rows ?? []);
+    } catch (e) {
+      pushToast('error', e instanceof Error ? e.message : 'Gagal memuat data pajak.');
+      setTaxRecords([]);
+    } finally {
+      setTaxLoading(false);
+    }
+  }
+
+  function openTaxEdit(r: FatTaxRecordView) {
+    setTaxEditModal(r);
+    setTaxEditDraft({ nsfp: r.nsfp || '', taxDate: r.taxDate || '', status: r.status || 'DRAFT', notes: r.notes || '' });
+  }
+
+  async function saveTaxEdit() {
+    if (!taxEditModal || taxSaving) return;
+    setTaxSaving(true);
+    try {
+      await postJson(`${apiBase}/tax/${taxEditModal.id}`, 'PATCH', {
+        nsfp: taxEditDraft.nsfp.trim(),
+        taxDate: taxEditDraft.taxDate || undefined,
+        status: taxEditDraft.status,
+        notes: taxEditDraft.notes.trim(),
+      });
+      pushToast('success', 'Data pajak diperbarui.');
+      setTaxEditModal(null);
+      await loadTax();
+    } catch (e) {
+      pushToast('error', e instanceof Error ? e.message : 'Gagal menyimpan data pajak.');
+    } finally {
+      setTaxSaving(false);
+    }
+  }
+
+  function exportTaxCsv() {
+    downloadCsv(
+      `efaktur_${entity.toLowerCase()}_${taxFilters.month || 'semua'}.csv`,
+      ['FK', 'Kode Transaksi', 'No Seri Faktur Pajak', 'Tanggal Faktur', 'NPWP Pembeli', 'Nama Pembeli', 'DPP', 'PPN', 'Status'],
+      taxRecords.map((t) => [
+        'FK',
+        t.invoiceType === 'AR' ? '01' : '02',
+        t.nsfp || '',
+        t.taxDate || '',
+        '',
+        t.partnerName || '',
+        t.dppAmount,
+        t.taxAmount,
+        t.status,
+      ])
+    );
+    pushToast('success', 'Export CSV e-Faktur berhasil diunduh.');
+  }
+
   const cashAccountOptions = useMemo<SearchableOption[]>(
     () => accounts.filter((a) => a.isActive && a.category === 'ASSET').map((a) => ({ value: String(a.id), label: `${a.code} — ${a.name}`, keywords: `${a.code} ${a.name}` })),
     [accounts]
@@ -456,7 +534,7 @@ export default function FatTab({
     [sources]
   );
 
-  const viewLabel = view === 'accounts' ? 'Daftar Akun (CoA)' : view === 'journals' ? 'Jurnal Umum' : view === 'ledger' ? 'Buku Besar & Neraca Saldo' : view === 'ar' ? 'Faktur Penjualan (AR)' : view === 'ap' ? 'Faktur Pembelian (AP)' : '';
+  const viewLabel = view === 'accounts' ? 'Daftar Akun (CoA)' : view === 'journals' ? 'Jurnal Umum' : view === 'ledger' ? 'Buku Besar & Neraca Saldo' : view === 'ar' ? 'Faktur Penjualan (AR)' : view === 'ap' ? 'Faktur Pembelian (AP)' : view === 'tax' ? 'Perpajakan (PPN & PPh)' : '';
 
   return (
     <section style={{ marginTop: 14 }}>
@@ -484,6 +562,9 @@ export default function FatTab({
                   setInvoiceType(type);
                   setView(m.key);
                   void loadInvoices(type, invoiceFilters);
+                } else if (m.key === 'tax') {
+                  setView('tax');
+                  void loadTax(taxFilters);
                 } else setView(m.key);
               }}
               style={{ ...panel, textAlign: 'left', cursor: 'pointer', display: 'grid', gap: 8, border: '1px solid rgba(226,232,240,0.9)' }}
@@ -492,7 +573,7 @@ export default function FatTab({
               <div style={{ fontSize: 13, fontWeight: 800, color: '#0f172a' }}>{m.label}</div>
               <div style={{ fontSize: 11, color: '#64748b' }}>{m.desc}</div>
               <div style={{ fontSize: 10, fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                {m.key === 'accounts' ? `${accounts.length} akun` : m.key === 'journals' ? `${journals.length} jurnal` : m.key === 'ar' || m.key === 'ap' ? 'Faktur & pelunasan' : 'Per akun'}
+                {m.key === 'accounts' ? `${accounts.length} akun` : m.key === 'journals' ? `${journals.length} jurnal` : m.key === 'ar' || m.key === 'ap' ? 'Faktur & pelunasan' : m.key === 'tax' ? 'PPN & PPh' : 'Per akun'}
               </div>
             </button>
           ))}
@@ -665,7 +746,12 @@ export default function FatTab({
               <tbody>
                 {invoicesLoading ? <tr><td style={td} colSpan={8}>Memuat faktur...</td></tr> : invoices.length === 0 ? <tr><td style={td} colSpan={8}>Belum ada faktur.</td></tr> : invoices.map((inv) => (
                   <tr key={inv.id}>
-                    <td style={{ ...td, fontWeight: 700 }}>{inv.invoiceNo}</td>
+                    <td style={{ ...td, fontWeight: 700 }}>
+                      <div>{inv.invoiceNo}</div>
+                      {inv.journalNo ? (
+                        <div style={{ marginTop: 3, fontSize: 10, fontWeight: 700, color: '#1D4ED8', background: '#EFF6FF', border: '1px solid #BFDBFE', borderRadius: 999, padding: '1px 7px', display: 'inline-block' }}>{inv.journalNo}</div>
+                      ) : null}
+                    </td>
                     <td style={td}>{inv.date}</td>
                     <td style={{ ...td, whiteSpace: 'normal' }}>{inv.partnerName || '-'}</td>
                     <td style={td}>{inv.refDoOrPo || '-'}</td>
@@ -685,6 +771,51 @@ export default function FatTab({
                         )}
                       </div>
                     </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {view === 'tax' && (
+        <div style={panel}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+            <div style={{ fontSize: 13, fontWeight: 800, color: '#0f172a' }}>Perpajakan (PPN &amp; PPh)</div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button type="button" style={buttonGhost} onClick={() => { setTaxFilterDraft(taxFilters); setTaxFilterOpen(true); }}>Filter</button>
+              <button type="button" style={buttonGhost} onClick={exportTaxCsv} disabled={taxRecords.length === 0}>Export CSV (Format e-Faktur)</button>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
+            {[
+              taxFilters.taxType || 'Semua Tipe Pajak',
+              taxFilters.status || 'Semua Status',
+              taxFilters.from || taxFilters.to ? `${taxFilters.from || '(awal)'} s/d ${taxFilters.to || '(akhir)'}` : taxFilters.month || 'Semua Periode',
+              taxFilters.q ? `Cari: ${taxFilters.q}` : null,
+            ].filter((c): c is string => Boolean(c)).map((c, idx) => (
+              <span key={`${c}-${idx}`} style={chipStyle}>{c}</span>
+            ))}
+          </div>
+
+          <div style={{ overflowX: 'auto' }}>
+            <table style={tableStyle}>
+              <thead><tr><th style={th}>No Faktur</th><th style={th}>Partner</th><th style={th}>Tipe Pajak</th><th style={th}>NSFP</th><th style={th}>Tanggal</th><th style={{ ...th, textAlign: 'right' }}>DPP</th><th style={{ ...th, textAlign: 'right' }}>Tarif</th><th style={{ ...th, textAlign: 'right' }}>Pajak</th><th style={th}>Status</th><th style={th}>Aksi</th></tr></thead>
+              <tbody>
+                {taxLoading ? <tr><td style={td} colSpan={10}>Memuat data pajak...</td></tr> : taxRecords.length === 0 ? <tr><td style={td} colSpan={10}>Belum ada catatan pajak.</td></tr> : taxRecords.map((t) => (
+                  <tr key={t.id}>
+                    <td style={{ ...td, fontWeight: 700 }}>{t.invoiceNo}<div style={{ fontSize: 10, color: '#64748b', fontWeight: 600 }}>{t.invoiceDate} · {t.invoiceType}</div></td>
+                    <td style={td}>{t.partnerName || '-'}</td>
+                    <td style={td}>{t.taxType}</td>
+                    <td style={td}>{t.nsfp || '-'}</td>
+                    <td style={td}>{t.taxDate || '-'}</td>
+                    <td style={numTd}>{fmtRupiah(t.dppAmount)}</td>
+                    <td style={numTd}>{fmtNum(t.taxRate)}%</td>
+                    <td style={numTd}>{fmtRupiah(t.taxAmount)}</td>
+                    <td style={td}><StatusPill status={t.status} /></td>
+                    <td style={td}><button type="button" style={smallBtn(color)} onClick={() => openTaxEdit(t)}>Edit NSFP</button></td>
                   </tr>
                 ))}
               </tbody>
@@ -941,12 +1072,85 @@ export default function FatTab({
       >
         <div style={{ fontSize: 13, color: '#475569' }}>Status faktur akan menjadi VOID dan tidak dihitung pada laporan aktif.</div>
       </DialogModal>
+
+      <DialogModal
+        open={taxFilterOpen}
+        title="Filter Pajak"
+        cancelLabel="Batal"
+        confirmLabel="Terapkan"
+        onClose={() => setTaxFilterOpen(false)}
+        onConfirm={() => { setTaxFilters(taxFilterDraft); setTaxFilterOpen(false); void loadTax(taxFilterDraft); }}
+        maxWidth={720}
+      >
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+          <label style={filterLabel}>
+            Tipe Pajak
+            <select style={{ ...inputStyle, width: 180 }} value={taxFilterDraft.taxType} onChange={(e) => setTaxFilterDraft({ ...taxFilterDraft, taxType: e.target.value })}>
+              <option value="">Semua</option>
+              {['PPN_KELUARAN', 'PPN_MASUKAN', 'PPH_21', 'PPH_23', 'PPH_4_2'].map((t) => <option key={t} value={t}>{t}</option>)}
+            </select>
+          </label>
+          <label style={filterLabel}>
+            Status
+            <select style={{ ...inputStyle, width: 150 }} value={taxFilterDraft.status} onChange={(e) => setTaxFilterDraft({ ...taxFilterDraft, status: e.target.value })}>
+              <option value="">Semua</option>
+              {['DRAFT', 'REPORTED', 'VOID'].map((s) => <option key={s} value={s}>{s}</option>)}
+            </select>
+          </label>
+          <label style={filterLabel}>Bulan<input style={{ ...inputStyle, width: 145 }} type="month" value={taxFilterDraft.month} onChange={(e) => setTaxFilterDraft({ ...taxFilterDraft, month: e.target.value })} /></label>
+          <label style={filterLabel}>Dari<input style={{ ...inputStyle, width: 140 }} type="date" value={taxFilterDraft.from} onChange={(e) => setTaxFilterDraft({ ...taxFilterDraft, from: e.target.value })} /></label>
+          <label style={filterLabel}>Sampai<input style={{ ...inputStyle, width: 140 }} type="date" value={taxFilterDraft.to} onChange={(e) => setTaxFilterDraft({ ...taxFilterDraft, to: e.target.value })} /></label>
+          <label style={{ ...filterLabel, flex: 1, minWidth: 200 }}>
+            Pencarian
+            <input style={inputStyle} value={taxFilterDraft.q} onChange={(e) => setTaxFilterDraft({ ...taxFilterDraft, q: e.target.value })} placeholder="NSFP / no faktur / partner..." />
+          </label>
+        </div>
+      </DialogModal>
+
+      <DialogModal
+        open={!!taxEditModal}
+        title="Edit NSFP / Status Pajak"
+        description={taxEditModal ? `${taxEditModal.invoiceNo} · ${taxEditModal.taxType}` : undefined}
+        confirmLabel={taxSaving ? 'Menyimpan...' : 'Simpan'}
+        cancelLabel="Batal"
+        onClose={() => !taxSaving && setTaxEditModal(null)}
+        onConfirm={() => void saveTaxEdit()}
+        busy={taxSaving}
+        maxWidth={640}
+      >
+        {taxEditModal && (
+          <div style={formGrid}>
+            <Field label="NSFP"><input style={inputStyle} value={taxEditDraft.nsfp} onChange={(e) => setTaxEditDraft({ ...taxEditDraft, nsfp: e.target.value })} placeholder="000.000-00.00000000" /></Field>
+            <Field label="Tanggal Pajak"><input style={inputStyle} type="date" value={taxEditDraft.taxDate} onChange={(e) => setTaxEditDraft({ ...taxEditDraft, taxDate: e.target.value })} /></Field>
+            <Field label="Status">
+              <select style={inputStyle} value={taxEditDraft.status} onChange={(e) => setTaxEditDraft({ ...taxEditDraft, status: e.target.value })}>
+                {['DRAFT', 'REPORTED', 'VOID'].map((s) => <option key={s} value={s}>{s}</option>)}
+              </select>
+            </Field>
+            <Field label="Catatan"><input style={inputStyle} value={taxEditDraft.notes} onChange={(e) => setTaxEditDraft({ ...taxEditDraft, notes: e.target.value })} /></Field>
+          </div>
+        )}
+      </DialogModal>
     </section>
   );
 }
 
 function iconBox(color: string): React.CSSProperties {
   return { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 38, height: 38, borderRadius: 10, background: '#F8FAFC', border: '1px solid #EEF2F7', color };
+}
+function downloadCsv(filename: string, headers: string[], rows: Array<Array<string | number>>) {
+  const esc = (v: string | number) => {
+    const s = String(v ?? '');
+    return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const content = [headers, ...rows].map((r) => r.map(esc).join(',')).join('\n');
+  const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
 }
 const filterLabel: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: '#4b5563', fontWeight: 600 };
 const numTd: React.CSSProperties = { ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' };

@@ -1,7 +1,8 @@
 import { and, asc, desc, eq, gte, ilike, inArray, lte, or, sql } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 
-import { fatInvoiceItems, fatInvoices, outboundLog, pengajuanOrder, pengajuanOrderItems } from '@/db/schema/warehouse';
+import { fatInvoiceItems, fatInvoices, fatJournalEntries, outboundLog, pengajuanOrder, pengajuanOrderItems } from '@/db/schema/warehouse';
+import { createInvoiceAutoJournal } from '@/lib/fat-auto-journal';
 import { normalizeDateToWitaIso, normalizeNumber } from '@/lib/normalize';
 import { getTodayWitaIso, isIsoDateString } from '@/lib/warehouse';
 import { canAccessFat } from '@/lib/fat-access';
@@ -62,8 +63,28 @@ export async function GET(request: Request, { params }: { params: Promise<{ enti
     }
 
     const entries = await db
-      .select()
+      .select({
+        id: fatInvoices.id,
+        type: fatInvoices.type,
+        invoiceNo: fatInvoices.invoiceNo,
+        date: fatInvoices.date,
+        dueDate: fatInvoices.dueDate,
+        partnerName: fatInvoices.partnerName,
+        refDoOrPo: fatInvoices.refDoOrPo,
+        subtotal: fatInvoices.subtotal,
+        taxRate: fatInvoices.taxRate,
+        taxAmount: fatInvoices.taxAmount,
+        totalAmount: fatInvoices.totalAmount,
+        paidAmount: fatInvoices.paidAmount,
+        status: fatInvoices.status,
+        journalId: fatInvoices.journalId,
+        journalNo: fatJournalEntries.journalNo,
+        notes: fatInvoices.notes,
+        createdBy: fatInvoices.createdBy,
+        createdAt: fatInvoices.createdAt,
+      })
       .from(fatInvoices)
+      .leftJoin(fatJournalEntries, eq(fatInvoices.journalId, fatJournalEntries.id))
       .where(conditions.length ? and(...conditions) : undefined)
       .orderBy(desc(fatInvoices.date), desc(fatInvoices.id))
       .limit(limit);
@@ -199,11 +220,30 @@ export async function POST(request: Request, { params }: { params: Promise<{ ent
       throw lineError;
     }
 
+    let autoJournal: { journalId: number | null; reason?: string } = { journalId: null };
+    try {
+      autoJournal = await createInvoiceAutoJournal(db, {
+        entity,
+        invoice: { id: invoice.id, type, invoiceNo, date, subtotal, taxAmount, totalAmount },
+        items: items.map((it) => ({ kodeBarang: it.kodeBarang, qty: it.qty })),
+        createdBy,
+      });
+    } catch (journalError) {
+      console.error('[fat/invoices] auto journal failed:', journalError);
+    }
+    const journalId = autoJournal.journalId;
+    if (journalId) {
+      await db.update(fatInvoices).set({ journalId }).where(eq(fatInvoices.id, invoice.id));
+    } else if (autoJournal.reason) {
+      console.warn('[fat/invoices] auto journal skipped:', autoJournal.reason);
+    }
+
     return NextResponse.json({
       ok: true,
       entity,
       row: {
         ...invoice,
+        journalId,
         subtotal,
         taxRate,
         taxAmount,
