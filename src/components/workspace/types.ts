@@ -24,6 +24,7 @@ export type StockItem = {
   hppSatuan?: number;
   nilaiSisaFifo?: number;
   avgCostFifo?: number;
+  penyesuaianOpname?: number;
   status: 'AMAN' | 'MENIPIS' | 'HABIS' | 'MINUS';
   aktif: boolean;
 };
@@ -40,6 +41,7 @@ export type WorkspaceSummary = {
   totalNilaiSisaStokFifo?: number;
   totalStokMasuk: number;
   totalNilaiStokMasuk: number;
+  totalPenyesuaianOpname?: number;
   pendingQcCount?: number;
   activeDoCount?: number;
   openOpnameCount?: number;
@@ -244,7 +246,7 @@ export type LedgerRow = {
   id: string;
   tanggal: string;
   noDokumen: string;
-  jenis: 'INBOUND' | 'OUTBOUND';
+  jenis: 'INBOUND' | 'OUTBOUND' | 'PENYESUAIAN';
   keterangan: string;
   qtyMasuk: number;
   qtyKeluar: number;
@@ -261,6 +263,7 @@ export type LedgerPayload = {
   openingBalance?: number;
   totalMasuk?: number;
   totalKeluar?: number;
+  penyesuaianOpname?: number;
   sisa?: number;
   status?: string;
   fifo?: LedgerFifoSummary;

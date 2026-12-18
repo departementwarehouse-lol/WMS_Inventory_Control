@@ -57,7 +57,7 @@ export async function GET(
     const { month, from, to } = range;
     const { start: monthStart, end: monthEnd } = monthRange(month);
 
-    const [barangRows, inboundBefore, inboundInRange, outboundBefore, outboundInRange, inboundMonthRows, outboundMonthRows, fifoInboundRows, fifoOutboundRows, pendingQcRows, activeDoRows, openOpnameRows] = await Promise.all([
+    const [barangRows, inboundBefore, inboundInRange, outboundBefore, outboundInRange, inboundMonthRows, outboundMonthRows, fifoInboundRows, fifoOutboundRows, pendingQcRows, activeDoRows, openOpnameRows, opnameAdjRows] = await Promise.all([
       db
         .select({
           kodeBarang: masterBarang.kodeBarang,
@@ -149,12 +149,19 @@ export async function GET(
         .select({ total: sql<number>`count(*)::int` })
         .from(stockOpname)
         .where(eq(stockOpname.statusRekonsiliasi, 'OPEN')),
+      // Penyesuaian opname APPROVED s.d. akhir periode (formula sama dengan getCurrentSaldo outbound).
+      db
+        .select({ kodeBarang: stockOpname.kodeBarang, total: sql<string>`coalesce(sum(${stockOpname.selisih}), 0)` })
+        .from(stockOpname)
+        .where(and(sql`upper(trim(${stockOpname.statusRekonsiliasi})) = 'APPROVED'`, ...(to ? [lte(stockOpname.tanggalSo, to)] : [])))
+        .groupBy(stockOpname.kodeBarang),
     ]);
 
     const inBeforeMap = new Map(inboundBefore.map((r) => [r.kodeBarang, toNum(r.total)]));
     const inRangeMap = new Map(inboundInRange.map((r) => [r.kodeBarang, toNum(r.total)]));
     const outBeforeMap = new Map(outboundBefore.map((r) => [r.kodeBarang, toNum(r.total)]));
     const outRangeMap = new Map(outboundInRange.map((r) => [r.kodeBarang, toNum(r.total)]));
+    const opnameAdjMap = new Map(opnameAdjRows.map((r) => [r.kodeBarang, toNum(r.total)]));
 
     const fifoInboundBySku = new Map<string, Array<{ id: number; tanggal: string; noDokumen: string; qtyLolosQc: number; hargaSatuan: number }>>();
     for (const r of fifoInboundRows) {
@@ -177,9 +184,10 @@ export async function GET(
       const outBefore = outBeforeMap.get(row.kodeBarang) || 0;
       const stokMasuk = inRangeMap.get(row.kodeBarang) || 0;
       const stokKeluar = outRangeMap.get(row.kodeBarang) || 0;
+      const penyesuaianOpname = opnameAdjMap.get(row.kodeBarang) || 0;
       // Stok awal periode = saldo kumulatif sebelum `from` (tanpa adjustment SO di jalur mutasi utama).
       const stokAwal = masterStokAwal + inBefore - outBefore;
-      const sisa = stokAwal + stokMasuk - stokKeluar;
+      const sisa = stokAwal + stokMasuk - stokKeluar + penyesuaianOpname;
       const status = getStockStatus(sisa, minStok);
       const fifo = computeFifoLayers({
         stokAwal: masterStokAwal,
@@ -195,6 +203,7 @@ export async function GET(
         stokAwal,
         stokMasuk,
         stokKeluar,
+        penyesuaianOpname,
         sisa,
         saldo: sisa, // alias kompatibilitas
         minStok,
@@ -222,6 +231,7 @@ export async function GET(
       totalNilaiSisaStokFifo: activeStock.reduce((acc, s) => acc + s.nilaiSisaFifo, 0),
       totalStokMasuk: activeStock.reduce((acc, s) => acc + s.stokMasuk, 0),
       totalNilaiStokMasuk: activeStock.reduce((acc, s) => acc + s.stokMasuk * s.hppSatuan, 0),
+      totalPenyesuaianOpname: activeStock.reduce((acc, s) => acc + s.penyesuaianOpname, 0),
     };
 
     return NextResponse.json({

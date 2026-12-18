@@ -1,7 +1,7 @@
 ﻿import { and, asc, eq, gte, lt, lte, sql } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 
-import { inboundLog, masterBarang, outboundLog } from '@/db/schema/warehouse';
+import { inboundLog, masterBarang, outboundLog, stockOpname } from '@/db/schema/warehouse';
 import { computeFifoLayers } from '@/lib/fifo';
 import { WITA_TIME_ZONE } from '@/lib/normalize';
 import { getStockStatus, monthRange, normalizeDateRange } from '@/lib/warehouse';
@@ -37,7 +37,7 @@ export async function GET(
     if (!range) return NextResponse.json({ ok: false, error: 'Parameter tanggal tidak valid.' }, { status: 400 });
     const { month, from, to } = range;
 
-    const [skuRows, inBeforeRows, outBeforeRows, inboundRows, outboundRows, fifoInboundRows, fifoOutboundRows] = await Promise.all([
+    const [skuRows, inBeforeRows, outBeforeRows, inboundRows, outboundRows, fifoInboundRows, fifoOutboundRows, opnameRows] = await Promise.all([
       db.select({
         kodeBarang: masterBarang.kodeBarang,
         namaBarang: masterBarang.namaBarang,
@@ -94,6 +94,16 @@ export async function GET(
       }).from(outboundLog)
         .where(and(eq(outboundLog.kodeBarang, kodeBarang), OUTBOUND_DEDUCTED_SQL, lte(outboundLog.tanggalOrder, to)))
         .orderBy(asc(outboundLog.tanggalOrder), asc(outboundLog.id)),
+      // Penyesuaian stock opname APPROVED s.d. akhir periode (sinkron getCurrentSaldo outbound).
+      db.select({
+        id: stockOpname.id,
+        tanggal: stockOpname.tanggalSo,
+        selisih: stockOpname.selisih,
+        alasanSelisih: stockOpname.alasanSelisih,
+        pic: stockOpname.pic,
+      }).from(stockOpname)
+        .where(and(eq(stockOpname.kodeBarang, kodeBarang), sql`upper(trim(${stockOpname.statusRekonsiliasi})) = 'APPROVED'`, lte(stockOpname.tanggalSo, to)))
+        .orderBy(asc(stockOpname.tanggalSo), asc(stockOpname.id)),
     ]);
 
     const sku = skuRows[0];
@@ -102,7 +112,8 @@ export async function GET(
     const masterStokAwal = toNum(sku.stokAwal);
     const inBefore = toNum(inBeforeRows[0]?.total);
     const outBefore = toNum(outBeforeRows[0]?.total);
-    const openingBalance = masterStokAwal + inBefore - outBefore;
+    const opnameBefore = opnameRows.filter((r) => r.tanggal < from).reduce((acc, r) => acc + toNum(r.selisih), 0);
+    const openingBalance = masterStokAwal + inBefore - outBefore + opnameBefore;
 
     // Replay FIFO seluruh histori s.d. akhir periode.
     const fifo = computeFifoLayers({
@@ -126,7 +137,7 @@ export async function GET(
       id: string;
       tanggal: string;
       noDokumen: string;
-      jenis: 'INBOUND' | 'OUTBOUND';
+      jenis: 'INBOUND' | 'OUTBOUND' | 'PENYESUAIAN';
       keterangan: string;
       qtyMasuk: number;
       qtyKeluar: number;
@@ -167,6 +178,23 @@ export async function GET(
         sortKey: `${r.tanggal}|2|${String(r.id).padStart(10, '0')}`,
       });
     }
+    for (const r of opnameRows) {
+      if (r.tanggal < from || r.tanggal > to) continue;
+      const selisih = toNum(r.selisih);
+      if (selisih === 0) continue;
+      events.push({
+        id: `ADJ-${r.id}`,
+        tanggal: r.tanggal,
+        noDokumen: `Opname #${r.id}`,
+        jenis: 'PENYESUAIAN',
+        keterangan: r.alasanSelisih || 'Penyesuaian stock opname (APPROVED)',
+        qtyMasuk: selisih > 0 ? selisih : 0,
+        qtyKeluar: selisih < 0 ? -selisih : 0,
+        status: 'APPROVED',
+        pic: r.pic ?? null,
+        sortKey: `${r.tanggal}|1.5|${String(r.id).padStart(10, '0')}`,
+      });
+    }
     events.sort((a, b) => a.sortKey.localeCompare(b.sortKey));
 
     let running = openingBalance;
@@ -197,6 +225,7 @@ export async function GET(
       openingBalance,
       totalMasuk,
       totalKeluar,
+      penyesuaianOpname: opnameRows.reduce((acc, r) => acc + toNum(r.selisih), 0),
       sisa,
       status: getStockStatus(sisa, toNum(sku.minStok)),
       fifo: {

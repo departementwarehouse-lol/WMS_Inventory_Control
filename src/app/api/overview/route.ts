@@ -5,6 +5,7 @@ import { dbEpic, dbGea, dbMaster } from '@/db';
 import { leadTimeOutlet } from '@/db/schema/master';
 import { outboundLog } from '@/db/schema/warehouse';
 import { WITA_TIME_ZONE } from '@/lib/normalize';
+import { canAccessOverview } from '@/lib/auth';
 import { getSessionFromCookies } from '@/lib/server-auth';
 
 type EntityKey = 'epic' | 'gea';
@@ -280,6 +281,9 @@ export async function GET(request: Request) {
     const session = await getSessionFromCookies();
     if (!session) {
       return NextResponse.json({ ok: false, error: 'Belum login.' }, { status: 401 });
+    }
+    if (!canAccessOverview(session)) {
+      return NextResponse.json({ ok: false, error: 'Akses ditolak. Executive Overview hanya untuk user dengan warehouse scope ALL.' }, { status: 403 });
     }
 
     const url = new URL(request.url);

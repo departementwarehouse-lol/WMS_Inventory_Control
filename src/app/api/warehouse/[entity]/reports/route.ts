@@ -188,16 +188,18 @@ export async function GET(
           const beforeIn = start ? [lt(inboundLog.tanggal, start)] : [sql`false`];
           const beforeOut = start ? [lt(outboundLog.tanggalOrder, start)] : [sql`false`];
 
-          const [inBeforeRows, outBeforeRows, inboundRows, outboundRows] = await Promise.all([
+          const [inBeforeRows, outBeforeRows, inboundRows, outboundRows, opnameAdjRows] = await Promise.all([
             db.select({ total: sql<string>`coalesce(sum(${inboundLog.qtyLolosQc}), 0)` }).from(inboundLog).where(and(eq(inboundLog.kodeBarang, kodeBarang), INBOUND_ACCEPTED_SQL, ...beforeIn)),
             db.select({ total: sql<string>`coalesce(sum(${outboundLog.qty}), 0)` }).from(outboundLog).where(and(eq(outboundLog.kodeBarang, kodeBarang), OUTBOUND_DEDUCTED_SQL, ...beforeOut)),
             db.select({ id: inboundLog.id, tanggal: inboundLog.tanggal, noDokumen: inboundLog.noDokumen, supplier: inboundLog.supplier, qty: inboundLog.qtyLolosQc, catatan: inboundLog.catatan }).from(inboundLog).where(and(eq(inboundLog.kodeBarang, kodeBarang), INBOUND_ACCEPTED_SQL, ...rangeIn)).orderBy(asc(inboundLog.tanggal), asc(inboundLog.id)),
             db.select({ id: outboundLog.id, tanggal: outboundLog.tanggalOrder, noDo: outboundLog.noDo, namaOutlet: outboundLog.namaOutlet, kodeOutlet: outboundLog.kodeOutlet, qty: outboundLog.qty }).from(outboundLog).where(and(eq(outboundLog.kodeBarang, kodeBarang), OUTBOUND_DEDUCTED_SQL, ...rangeOut)).orderBy(asc(outboundLog.tanggalOrder), asc(outboundLog.id)),
+            db.select({ id: stockOpname.id, tanggal: stockOpname.tanggalSo, selisih: stockOpname.selisih, alasanSelisih: stockOpname.alasanSelisih }).from(stockOpname).where(and(eq(stockOpname.kodeBarang, kodeBarang), sql`upper(trim(${stockOpname.statusRekonsiliasi})) = 'APPROVED'`, ...(end ? [lte(stockOpname.tanggalSo, end)] : []))).orderBy(asc(stockOpname.tanggalSo), asc(stockOpname.id)),
           ]);
 
-          const saldoAwal = toNum(sku.stokAwal) + toNum(inBeforeRows[0]?.total) - toNum(outBeforeRows[0]?.total);
+          const opnameBefore = opnameAdjRows.filter((r) => (start ? r.tanggal < start : false)).reduce((acc, r) => acc + toNum(r.selisih), 0);
+          const saldoAwal = toNum(sku.stokAwal) + toNum(inBeforeRows[0]?.total) - toNum(outBeforeRows[0]?.total) + opnameBefore;
 
-          type KartuEvent = { tanggal: string; tipe: 'INBOUND' | 'OUTBOUND'; refId: number; referensi: string; keterangan: string; masuk: number; keluar: number };
+          type KartuEvent = { tanggal: string; tipe: 'INBOUND' | 'OUTBOUND' | 'PENYESUAIAN'; refId: number; referensi: string; keterangan: string; masuk: number; keluar: number };
           const events: KartuEvent[] = [];
           for (const r of inboundRows) {
             events.push({
@@ -221,7 +223,25 @@ export async function GET(
               keluar: toNum(r.qty),
             });
           }
-          events.sort((a, b) => a.tanggal.localeCompare(b.tanggal) || (a.tipe === b.tipe ? 0 : a.tipe === 'INBOUND' ? -1 : 1) || a.refId - b.refId);
+          for (const r of opnameAdjRows) {
+            if (start && r.tanggal < start) continue;
+            if (end && r.tanggal > end) continue;
+            const selisih = toNum(r.selisih);
+            if (selisih === 0) continue;
+            events.push({
+              tanggal: r.tanggal,
+              tipe: 'PENYESUAIAN',
+              refId: r.id,
+              referensi: `Opname #${r.id}`,
+              keterangan: r.alasanSelisih || 'Penyesuaian stock opname (APPROVED)',
+              masuk: selisih > 0 ? selisih : 0,
+              keluar: selisih < 0 ? -selisih : 0,
+            });
+          }
+          events.sort((a, b) => {
+            const rank = (t: string) => (t === 'INBOUND' ? 0 : t === 'PENYESUAIAN' ? 1 : 2);
+            return a.tanggal.localeCompare(b.tanggal) || rank(a.tipe) - rank(b.tipe) || a.refId - b.refId;
+          });
 
           let running = saldoAwal;
           let totalMasuk = 0;
@@ -251,7 +271,7 @@ export async function GET(
         }
 
         case 'rincian_stok': {
-          const [barangRows, inBefore, outBefore, inRange, outRange, inToEnd, outToEnd, fifoInboundRows, fifoOutboundRows] = await Promise.all([
+          const [barangRows, inBefore, outBefore, inRange, outRange, inToEnd, outToEnd, opnameAdj, fifoInboundRows, fifoOutboundRows] = await Promise.all([
             db.select({ kodeBarang: masterBarang.kodeBarang, namaBarang: masterBarang.namaBarang, satuan: masterBarang.satuan, hppSatuan: masterBarang.hppSatuan, stokAwal: masterBarang.stokAwal, aktif: masterBarang.aktif }).from(masterBarang),
             db.select({ kodeBarang: inboundLog.kodeBarang, total: sql<string>`coalesce(sum(${inboundLog.qtyLolosQc}), 0)` }).from(inboundLog).where(and(INBOUND_ACCEPTED_SQL, ...(start ? [lt(inboundLog.tanggal, start)] : [sql`false`]))).groupBy(inboundLog.kodeBarang),
             db.select({ kodeBarang: outboundLog.kodeBarang, total: sql<string>`coalesce(sum(${outboundLog.qty}), 0)` }).from(outboundLog).where(and(OUTBOUND_DEDUCTED_SQL, ...(start ? [lt(outboundLog.tanggalOrder, start)] : [sql`false`]))).groupBy(outboundLog.kodeBarang),
@@ -259,6 +279,7 @@ export async function GET(
             db.select({ kodeBarang: outboundLog.kodeBarang, total: sql<string>`coalesce(sum(${outboundLog.qty}), 0)` }).from(outboundLog).where(and(OUTBOUND_DEDUCTED_SQL, ...dateConds(outboundLog.tanggalOrder))).groupBy(outboundLog.kodeBarang),
             db.select({ kodeBarang: inboundLog.kodeBarang, total: sql<string>`coalesce(sum(${inboundLog.qtyLolosQc}), 0)` }).from(inboundLog).where(and(INBOUND_ACCEPTED_SQL, ...(end ? [lte(inboundLog.tanggal, end)] : []))).groupBy(inboundLog.kodeBarang),
             db.select({ kodeBarang: outboundLog.kodeBarang, total: sql<string>`coalesce(sum(${outboundLog.qty}), 0)` }).from(outboundLog).where(and(OUTBOUND_DEDUCTED_SQL, ...(end ? [lte(outboundLog.tanggalOrder, end)] : []))).groupBy(outboundLog.kodeBarang),
+            db.select({ kodeBarang: stockOpname.kodeBarang, total: sql<string>`coalesce(sum(${stockOpname.selisih}), 0)` }).from(stockOpname).where(and(sql`upper(trim(${stockOpname.statusRekonsiliasi})) = 'APPROVED'`, ...(end ? [lte(stockOpname.tanggalSo, end)] : []))).groupBy(stockOpname.kodeBarang),
             db.select({ kodeBarang: inboundLog.kodeBarang, id: inboundLog.id, tanggal: inboundLog.tanggal, noDokumen: inboundLog.noDokumen, qtyLolosQc: inboundLog.qtyLolosQc, hargaSatuan: inboundLog.hargaSatuan }).from(inboundLog).where(and(INBOUND_ACCEPTED_SQL, lte(inboundLog.tanggal, cutoff))).orderBy(asc(inboundLog.tanggal), asc(inboundLog.id)),
             db.select({ kodeBarang: outboundLog.kodeBarang, id: outboundLog.id, tanggal: outboundLog.tanggalOrder, qty: outboundLog.qty }).from(outboundLog).where(and(OUTBOUND_DEDUCTED_SQL, lte(outboundLog.tanggalOrder, cutoff))).orderBy(asc(outboundLog.tanggalOrder), asc(outboundLog.id)),
           ]);
@@ -270,6 +291,7 @@ export async function GET(
           const outRangeMap = mapOf(outRange);
           const inToEndMap = mapOf(inToEnd);
           const outToEndMap = mapOf(outToEnd);
+          const opnameAdjMap = mapOf(opnameAdj);
 
           const fifoInboundBySku = new Map<string, Array<{ id: number; tanggal: string; noDokumen: string; qtyLolosQc: number; hargaSatuan: number }>>();
           for (const r of fifoInboundRows) {
@@ -296,6 +318,7 @@ export async function GET(
                 outboundEvents: fifoOutboundBySku.get(b.kodeBarang) || [],
               });
               const stokAwal = toNum(b.stokAwal);
+              const penyesuaianOpname = opnameAdjMap.get(b.kodeBarang) || 0;
               return {
                 kodeBarang: b.kodeBarang,
                 namaBarang: b.namaBarang,
@@ -303,7 +326,8 @@ export async function GET(
                 saldoAwal: stokAwal + (inBeforeMap.get(b.kodeBarang) || 0) - (outBeforeMap.get(b.kodeBarang) || 0),
                 masuk: inRangeMap.get(b.kodeBarang) || 0,
                 keluar: outRangeMap.get(b.kodeBarang) || 0,
-                saldoAkhir: stokAwal + (inToEndMap.get(b.kodeBarang) || 0) - (outToEndMap.get(b.kodeBarang) || 0),
+                saldoAkhir: stokAwal + (inToEndMap.get(b.kodeBarang) || 0) - (outToEndMap.get(b.kodeBarang) || 0) + penyesuaianOpname,
+                penyesuaianOpname,
                 nilaiFifo: fifo.totalNilaiSisaFifo,
                 rataRataBiaya: fifo.avgCostFifo,
               };
@@ -317,6 +341,7 @@ export async function GET(
             totalKeluar: rows.reduce((acc, r) => acc + r.keluar, 0),
             totalSaldoAkhir: rows.reduce((acc, r) => acc + r.saldoAkhir, 0),
             totalNilaiFifo: rows.reduce((acc, r) => acc + r.nilaiFifo, 0),
+            totalPenyesuaianOpname: rows.reduce((acc, r) => acc + r.penyesuaianOpname, 0),
           };
           return NextResponse.json({ ok: true, entity, report, filters: baseFilters, rows: rows.slice(0, limit), summary });
         }

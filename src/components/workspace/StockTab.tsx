@@ -473,7 +473,7 @@ export default function StockTab({
           <TablePagination total={filteredStock.length} page={page} pageSize={10} onPageChange={setPage} />
         </div>
         <p style={{ margin: '10px 0 0', fontSize: 11, color: '#94a3b8' }}>
-          * Sisa = Stok Awal (s.d. sebelum periode) + Masuk - Keluar pada rentang tanggal. Outbound dihitung saat status PICKED/DISPATCHED/DELIVERED. Adjustment Stock Opname dipisah di modul Opname.
+          * Sisa = Stok Awal (s.d. sebelum periode) + Masuk - Keluar + Penyesuaian Opname (APPROVED) pada rentang tanggal. Outbound dihitung saat status PICKED/DISPATCHED/DELIVERED.
         </p>
       </div>
 
@@ -501,6 +501,7 @@ export default function StockTab({
           <span>Saldo Awal: <strong style={{ color: '#0f172a' }}>{fmtNum(Number(ledger?.openingBalance ?? 0))}</strong></span>
           <span>Masuk: <strong style={{ color: '#047857' }}>{fmtNum(Number(ledger?.totalMasuk ?? 0))}</strong></span>
           <span>Keluar: <strong style={{ color: '#b45309' }}>{fmtNum(Number(ledger?.totalKeluar ?? 0))}</strong></span>
+          <span>Penyesuaian Opname: <strong style={{ color: '#7C3AED' }}>{fmtNum(Number(ledger?.penyesuaianOpname ?? 0))}</strong></span>
         </div>
         <div style={{ overflowX: 'auto', border: '1px solid #e5e7eb', borderRadius: 10 }}>
           <table style={{ ...tableStyle, minWidth: 760 }}>
@@ -519,22 +520,30 @@ export default function StockTab({
                 <tr><td style={td} colSpan={6}><span style={{ color: '#6b7280' }}>Memuat kartu stok...</span></td></tr>
               ) : ledgerPaged.length === 0 ? (
                 <tr><td style={td} colSpan={6}><span style={{ color: '#6b7280' }}>Tidak ada mutasi pada rentang tanggal ini.</span></td></tr>
-              ) : ledgerPaged.map((r) => (
-                <tr key={r.id}>
-                  <td style={td}>{r.tanggal}</td>
-                  <td style={{ ...td, fontWeight: 600 }}>{r.noDokumen}</td>
-                  <td style={td}>
-                    <span style={{ fontSize: 11, fontWeight: 700, color: r.jenis === 'INBOUND' ? '#047857' : '#b45309' }}>{r.jenis === 'INBOUND' ? 'Masuk' : 'Keluar'}</span>
-                    <span style={{ marginLeft: 6, fontSize: 10, color: '#94a3b8' }}>{r.status}</span>
-                  </td>
-                  <td style={{ ...td, whiteSpace: 'normal', minWidth: 180 }}>{r.keterangan}</td>
-                  <td style={{ ...numTd, color: r.jenis === 'INBOUND' ? '#047857' : '#b45309', fontWeight: 700 }}>
-                    {r.jenis === 'INBOUND' ? `+${fmtNum(r.qtyMasuk)}` : `-${fmtNum(r.qtyKeluar)}`}
-                    {r.nilaiFifo !== undefined ? <div style={{ fontSize: 10, fontWeight: 600, color: '#94a3b8' }}>FIFO: {fmtRupiah(r.nilaiFifo)}</div> : null}
-                  </td>
-                  <td style={{ ...numTd, fontWeight: 700, color: r.saldoBerjalan < 0 ? '#DC2626' : '#0f172a' }}>{fmtNum(r.saldoBerjalan)}</td>
-                </tr>
-              ))}
+              ) : ledgerPaged.map((r) => {
+                const isAdj = r.jenis === 'PENYESUAIAN';
+                const rowColor = isAdj ? '#7C3AED' : r.jenis === 'INBOUND' ? '#047857' : '#b45309';
+                const jenisLabel = isAdj ? 'Penyesuaian' : r.jenis === 'INBOUND' ? 'Masuk' : 'Keluar';
+                const qtyLabel = isAdj
+                  ? r.qtyMasuk > 0 ? `+${fmtNum(r.qtyMasuk)}` : r.qtyKeluar > 0 ? `-${fmtNum(r.qtyKeluar)}` : '0'
+                  : r.jenis === 'INBOUND' ? `+${fmtNum(r.qtyMasuk)}` : `-${fmtNum(r.qtyKeluar)}`;
+                return (
+                  <tr key={r.id}>
+                    <td style={td}>{r.tanggal}</td>
+                    <td style={{ ...td, fontWeight: 600 }}>{r.noDokumen}</td>
+                    <td style={td}>
+                      <span style={{ fontSize: 11, fontWeight: 700, color: rowColor }}>{jenisLabel}</span>
+                      <span style={{ marginLeft: 6, fontSize: 10, color: '#94a3b8' }}>{r.status}</span>
+                    </td>
+                    <td style={{ ...td, whiteSpace: 'normal', minWidth: 180 }}>{r.keterangan}</td>
+                    <td style={{ ...numTd, color: rowColor, fontWeight: 700 }}>
+                      {qtyLabel}
+                      {r.nilaiFifo !== undefined ? <div style={{ fontSize: 10, fontWeight: 600, color: '#94a3b8' }}>FIFO: {fmtRupiah(r.nilaiFifo)}</div> : null}
+                    </td>
+                    <td style={{ ...numTd, fontWeight: 700, color: r.saldoBerjalan < 0 ? '#DC2626' : '#0f172a' }}>{fmtNum(r.saldoBerjalan)}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
