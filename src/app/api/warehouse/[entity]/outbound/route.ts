@@ -109,7 +109,18 @@ export async function GET(
     }
     const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
 
-    const [totalRows, pageGroups, statusGroups, kpiRows] = await Promise.all([
+    // Subquery per No DO untuk OTD: MAX(selisih_hari) tiap DO berstatus DELIVERED.
+    const deliveredGroup = db
+      .select({
+        noDo: outboundLog.noDo,
+        maxSelisih: sql<number | null>`max(${outboundLog.selisihHari})`.as('max_selisih'),
+      })
+      .from(outboundLog)
+      .where(and(dateWhere, sql`upper(trim(${outboundLog.status})) = 'DELIVERED'`))
+      .groupBy(outboundLog.noDo)
+      .as('delivered_group');
+
+    const [totalRows, pageGroups, statusGroups, kpiRows, otdRows] = await Promise.all([
       // Total grup No DO unik yang cocok dengan seluruh filter.
       db.select({ total: sql<number>`count(distinct ${outboundLog.noDo})::int` }).from(outboundLog).where(whereClause),
       // Daftar No DO untuk halaman ini (distinct, urut MAX(tanggal_order) DESC, no_do DESC).
@@ -120,20 +131,22 @@ export async function GET(
         .orderBy(sql`max(${outboundLog.tanggalOrder}) desc`, desc(outboundLog.noDo))
         .limit(pageSize)
         .offset((page - 1) * pageSize),
-      // Counts lintas status (tanpa status/q/otd) agar badge semua tab akurat.
+      // Counts per status dalam No DO unik (tanpa status/q/otd) agar badge semua tab akurat.
       db
-        .select({ status: outboundLog.status, total: sql<number>`count(*)::int` })
+        .select({ status: outboundLog.status, total: sql<number>`count(distinct ${outboundLog.noDo})::int` })
         .from(outboundLog)
         .where(dateWhere)
         .groupBy(outboundLog.status),
       db
-        .select({
-          totalOrder: sql<number>`count(distinct ${outboundLog.noDo})::int`,
-          otdOnTime: sql<number>`(count(*) filter (where upper(trim(${outboundLog.status})) = 'DELIVERED' and ${outboundLog.selisihHari} <= 0))::int`,
-          otdDelay: sql<number>`(count(*) filter (where upper(trim(${outboundLog.status})) = 'DELIVERED' and ${outboundLog.selisihHari} > 0))::int`,
-        })
+        .select({ totalOrder: sql<number>`count(distinct ${outboundLog.noDo})::int` })
         .from(outboundLog)
         .where(dateWhere),
+      db
+        .select({
+          otdOnTime: sql<number>`(count(*) filter (where ${deliveredGroup.maxSelisih} <= 0))::int`,
+          otdDelay: sql<number>`(count(*) filter (where ${deliveredGroup.maxSelisih} > 0))::int`,
+        })
+        .from(deliveredGroup),
     ]);
 
     // Ambil SELURUH line item untuk No DO di halaman ini agar tidak ada DO terpotong.
@@ -168,17 +181,21 @@ export async function GET(
     for (const g of statusGroups) {
       const key = String(g.status || '').toUpperCase();
       const total = toNum(g.total);
-      counts.ALL += total;
       if (key === 'DRAFT' || key === 'PICKED' || key === 'DISPATCHED' || key === 'DELIVERED' || key === 'CANCELLED') {
         counts[key] += total;
       }
     }
-    const kpiRow = kpiRows[0];
-    const otdOnTime = toNum(kpiRow?.otdOnTime);
-    const otdDelay = toNum(kpiRow?.otdDelay);
-    const otdPercent = counts.DELIVERED > 0 ? Math.round(((otdOnTime / counts.DELIVERED) * 100 + Number.EPSILON) * 100) / 100 : 0;
+    // ALL = No DO unik total (bukan penjumlahan per status, karena 1 DO bisa punya status campuran).
+    const totalOrderUnique = toNum(kpiRows[0]?.totalOrder);
+    counts.ALL = totalOrderUnique;
+
+    const otdRow = otdRows[0];
+    const otdOnTime = toNum(otdRow?.otdOnTime);
+    const otdDelay = toNum(otdRow?.otdDelay);
+    const otdDenom = otdOnTime + otdDelay;
+    const otdPercent = otdDenom > 0 ? Math.round((otdOnTime / otdDenom) * 100) : 0;
     const kpi = {
-      totalOrder: toNum(kpiRow?.totalOrder),
+      totalOrder: totalOrderUnique,
       dalamProses: counts.PICKED + counts.DISPATCHED,
       sudahTerkirim: counts.DELIVERED,
       otdOnTime,

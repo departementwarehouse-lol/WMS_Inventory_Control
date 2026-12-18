@@ -169,6 +169,12 @@ export default function OutboundTab({
   const pagedGroups = groups;
   const outboundPaginationInfo = pagination ?? { page: 1, pageSize: 10, totalGroups: groups.length, totalPages: 1 };
 
+  const otdOnTimeCount = kpi?.otdOnTime ?? 0;
+  const otdDelayCount = kpi?.otdDelay ?? 0;
+  const otdSub = otdOnTimeCount + otdDelayCount === 0 && (kpi?.sudahTerkirim ?? 0) > 0
+    ? 'Belum ada data SLA/selisih hari'
+    : `${fmtNum(otdOnTimeCount)} on-time · ${fmtNum(otdDelayCount)} delay dari ${fmtNum(kpi?.sudahTerkirim ?? 0)} order terkirim`;
+
   const statusTabs: Array<{ value: string; label: string; count: number }> = [
     { value: 'PICKED', label: 'Perlu Dispatch', count: counts?.PICKED ?? 0 },
     { value: 'DISPATCHED', label: 'Dalam Pengiriman', count: counts?.DISPATCHED ?? 0 },
@@ -361,13 +367,13 @@ export default function OutboundTab({
     <section style={{ marginTop: 14 }}>
       <div style={{ ...kpiGrid, gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 12, marginBottom: 12 }}>
         <KpiCard label="TOTAL ORDER" value={fmtNum(kpi?.totalOrder ?? 0)} accent={color} sub="No. DO unik" />
-        <KpiCard label="DALAM PROSES" value={fmtNum(kpi?.dalamProses ?? 0)} accent="#C2410C" sub="PICKED + DISPATCHED" />
-        <KpiCard label="SUDAH TERKIRIM" value={fmtNum(kpi?.sudahTerkirim ?? 0)} accent="#047857" sub="DELIVERED" />
+        <KpiCard label="DALAM PROSES" value={fmtNum(kpi?.dalamProses ?? 0)} accent="#C2410C" sub="PICKED + DISPATCHED · No. DO unik" />
+        <KpiCard label="SUDAH TERKIRIM" value={fmtNum(kpi?.sudahTerkirim ?? 0)} accent="#047857" sub="DELIVERED · No. DO unik" />
         <KpiCard
           label="KPI OTD"
           value={`${(kpi?.otdPercent ?? 0).toLocaleString('id-ID', { maximumFractionDigits: 2 })}%`}
           accent="#1D4ED8"
-          sub={`${fmtNum(kpi?.otdOnTime ?? 0)} on-time · ${fmtNum(kpi?.otdDelay ?? 0)} delay dari ${fmtNum(kpi?.sudahTerkirim ?? 0)} terkirim`}
+          sub={otdSub}
         />
       </div>
 
@@ -454,11 +460,9 @@ export default function OutboundTab({
                     <tr>
                       <td style={td}>
                         <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
-                          {g.itemCount > 1 ? (
-                            <button type="button" onClick={() => toggleExpand(g.noDo)} style={{ border: '1px solid #e2e8f0', background: '#fff', borderRadius: 6, width: 24, height: 24, cursor: 'pointer', color: '#475569', lineHeight: 1 }}>
-                              {expanded[g.noDo] ? '▾' : '▸'}
-                            </button>
-                          ) : null}
+                          <button type="button" onClick={() => toggleExpand(g.noDo)} style={{ border: '1px solid #e2e8f0', background: '#fff', borderRadius: 6, width: 24, height: 24, cursor: 'pointer', color: '#475569', lineHeight: 1 }}>
+                            {expanded[g.noDo] ? '▾' : '▸'}
+                          </button>
                           <div>
                             <div style={{ fontWeight: 700, color: '#0f172a' }}>{g.noDo}</div>
                             <div style={{ fontSize: 11, color: '#64748b' }}>{g.outlet}</div>
@@ -500,7 +504,7 @@ export default function OutboundTab({
                         </div>
                       </td>
                     </tr>
-                    {expanded[g.noDo] && g.items.length > 1 ? (
+                    {expanded[g.noDo] && g.items.length > 0 ? (
                       <tr>
                         <td colSpan={7} style={{ ...td, background: '#F8FAFC', whiteSpace: 'normal' }}>
                           <div style={{ display: 'grid', gap: 6 }}>

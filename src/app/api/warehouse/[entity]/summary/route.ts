@@ -139,9 +139,9 @@ export async function GET(
         .select({ total: sql<number>`count(*)::int` })
         .from(inboundLog)
         .where(eq(inboundLog.statusQc, 'PENDING_QC')),
-      // Badge sidebar Outbound: seluruh DO aktif entity, tanpa filter bulan/status.
+      // Badge sidebar Outbound: No DO unik aktif, tanpa filter bulan/status.
       db
-        .select({ total: sql<number>`count(*)::int` })
+        .select({ total: sql<number>`count(distinct ${outboundLog.noDo})::int` })
         .from(outboundLog)
         .where(sql`${outboundLog.status} in ('DRAFT', 'PICKED', 'DISPATCHED')`),
     ]);
