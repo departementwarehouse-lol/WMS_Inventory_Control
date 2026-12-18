@@ -1,7 +1,8 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import type { ReportsDetailPayload, ReportsPayload, WarehouseEntity } from './types';
+import SearchableSelect, { type SearchableOption } from '@/components/ui/SearchableSelect';
+import type { ReportsDetailPayload, ReportsPayload, StockItem, WarehouseEntity } from './types';
 import { buttonGhost, buttonPrimary, inputStyle, kpiGrid, panel, tableStyle, td, th } from './shared';
 
 type ReportItem = { key: string; label: string; desc: string };
@@ -181,7 +182,7 @@ function downloadCsv(filename: string, headers: string[], rows: Array<Array<stri
 export default function ReportsTab({
   entity, color, busy, summaryData, detailData, activeReport, onReportChange,
   month, fromDate, toDate, allDates, onMonthChange, onFromDateChange, onToDateChange, onAllDates,
-  statusFilter, onStatusChange, query, onQueryChange, kodeBarang, onKodeBarangChange, onShow, pushToast,
+  statusFilter, onStatusChange, query, onQueryChange, kodeBarang, onKodeBarangChange, onShow, pushToast, stockOptions,
 }: {
   entity: WarehouseEntity;
   color: string;
@@ -206,8 +207,19 @@ export default function ReportsTab({
   onKodeBarangChange: (v: string) => void;
   onShow: () => void;
   pushToast: (tone: 'success' | 'error' | 'info' | 'warning', message: string) => void;
+  stockOptions?: StockItem[];
 }) {
   const [menuQ, setMenuQ] = useState('');
+
+  const skuOptions = useMemo<SearchableOption[]>(
+    () => (stockOptions ?? []).map((s) => ({
+      value: s.kodeBarang,
+      label: `${s.kodeBarang} — ${s.namaBarang}`,
+      subLabel: `Stok: ${s.saldo} ${s.satuan}`,
+      keywords: `${s.kodeBarang} ${s.namaBarang}`,
+    })),
+    [stockOptions]
+  );
 
   const activeItem = useMemo(() => {
     for (const group of REPORT_MENU) {
@@ -415,9 +427,9 @@ export default function ReportsTab({
                 </label>
               )}
               {activeReport === 'kartu_stok' && (
-                <label style={{ ...filterLabel, flex: 1, minWidth: 180 }}>
+                <label style={{ ...filterLabel, flex: 1, minWidth: 220 }}>
                   Kode Barang
-                  <input style={inputStyle} value={kodeBarang} onChange={(e) => onKodeBarangChange(e.target.value)} placeholder="Contoh: SKU-001" />
+                  <SearchableSelect value={kodeBarang} onChange={onKodeBarangChange} options={skuOptions} placeholder="Cari kode / nama barang..." allowManual />
                 </label>
               )}
               {activeReport !== 'summary' && activeReport !== 'kartu_stok' && (

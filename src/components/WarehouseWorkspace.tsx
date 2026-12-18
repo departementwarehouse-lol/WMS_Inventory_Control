@@ -348,6 +348,7 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
           onKodeBarangChange={setReportKodeBarang}
           onShow={() => void loadReports()}
           pushToast={pushToast}
+          stockOptions={stock}
         />
       )}
     </AppShell>
