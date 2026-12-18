@@ -103,6 +103,8 @@ export default function FatTab({
   const [journalImportOpen, setJournalImportOpen] = useState(false);
   const [coaImportOpen, setCoaImportOpen] = useState(false);
   const [invoiceImportOpen, setInvoiceImportOpen] = useState(false);
+  const [paymentImportOpen, setPaymentImportOpen] = useState(false);
+  const [taxImportOpen, setTaxImportOpen] = useState(false);
   const [journalHeader, setJournalHeader] = useState({ date: todayWitaIso(), description: '', sourceType: '', sourceId: '' });
   const [journalLines, setJournalLines] = useState<JournalLineDraft[]>([emptyJournalLine(), emptyJournalLine()]);
   const [journalSaving, setJournalSaving] = useState(false);
@@ -735,6 +737,7 @@ export default function FatTab({
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <button type="button" style={buttonGhost} onClick={() => { setInvoiceFilterDraft(invoiceFilters); setInvoiceFilterOpen(true); }}>Filter</button>
               <button type="button" style={buttonGhost} onClick={() => setInvoiceImportOpen(true)}>Import Faktur</button>
+              <button type="button" style={buttonGhost} onClick={() => setPaymentImportOpen(true)}>Import Pelunasan</button>
               <button type="button" style={buttonPrimary(color)} onClick={() => openCreateInvoice(view === 'ar' ? 'AR' : 'AP')}>+ Buat Faktur</button>
             </div>
           </div>
@@ -795,6 +798,7 @@ export default function FatTab({
             <div style={{ fontSize: 13, fontWeight: 800, color: '#0f172a' }}>Perpajakan (PPN &amp; PPh)</div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <button type="button" style={buttonGhost} onClick={() => { setTaxFilterDraft(taxFilters); setTaxFilterOpen(true); }}>Filter</button>
+              <button type="button" style={buttonGhost} onClick={() => setTaxImportOpen(true)}>Import Pajak / NSFP</button>
               <button type="button" style={buttonGhost} onClick={exportTaxCsv} disabled={taxRecords.length === 0}>Export CSV (Format e-Faktur)</button>
             </div>
           </div>
@@ -1204,6 +1208,48 @@ export default function FatTab({
             success: Number(s.invoices) || 0,
             failed: Number(s.failedGroups) || 0,
             errors: Array.isArray(json.errors) ? json.errors.map((e: any) => `${e.group || `Baris ${e.row}`}: ${e.error}`) : [],
+          };
+        }}
+      />
+
+      <ImportModal
+        open={paymentImportOpen}
+        title="Import Pelunasan Kas/Bank"
+        description="Cocokkan invoice_no, validasi sisa tagihan, lalu buat pembayaran + jurnal otomatis."
+        templateName="template_import_pelunasan"
+        templateHeaders={['invoice_no', 'date', 'method', 'kode_akun_kas', 'amount', 'notes']}
+        templateRows={[['INV/AR/EPIC/2026-12/001', todayWitaIso(), 'TRANSFER', '1-1100', 100000, 'Contoh pelunasan']]}
+        onClose={() => setPaymentImportOpen(false)}
+        onImport={async (rows) => {
+          const json = await postJson(`${apiBase}/payments/import`, 'POST', { rows });
+          const s = json.summary ?? {};
+          pushToast(s.failed > 0 ? 'warning' : 'success', `Import pelunasan: ${s.success || 0} berhasil, ${s.failed || 0} gagal.`);
+          await loadInvoices();
+          return {
+            success: Number(s.success) || 0,
+            failed: Number(s.failed) || 0,
+            errors: Array.isArray(json.errors) ? json.errors.map((e: any) => `Baris ${e.row} (${e.invoiceNo || '-'}): ${e.error}`) : [],
+          };
+        }}
+      />
+
+      <ImportModal
+        open={taxImportOpen}
+        title="Import Pajak / NSFP"
+        description="Cocokkan invoice_no; PPN/NSFP yang sudah ada akan diperbarui, selain itu dibuat baru."
+        templateName="template_import_pajak"
+        templateHeaders={['invoice_no', 'tax_type', 'nsfp', 'tax_date', 'dpp_amount', 'tax_rate', 'tax_amount', 'status', 'notes']}
+        templateRows={[['INV/AR/EPIC/2026-12/001', 'PPN_KELUARAN', '000.000-00.00000000', todayWitaIso(), 100000, 11, 11000, 'DRAFT', 'Contoh']]}
+        onClose={() => setTaxImportOpen(false)}
+        onImport={async (rows) => {
+          const json = await postJson(`${apiBase}/tax/import`, 'POST', { rows });
+          const s = json.summary ?? {};
+          pushToast(s.failed > 0 ? 'warning' : 'success', `Import pajak: ${s.created || 0} baru, ${s.updated || 0} diperbarui, ${s.failed || 0} gagal.`);
+          await loadTax();
+          return {
+            success: (Number(s.created) || 0) + (Number(s.updated) || 0),
+            failed: Number(s.failed) || 0,
+            errors: Array.isArray(json.errors) ? json.errors.map((e: any) => `Baris ${e.row} (${e.invoiceNo || '-'}): ${e.error}`) : [],
           };
         }}
       />

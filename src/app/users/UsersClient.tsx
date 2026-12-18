@@ -6,6 +6,7 @@ import AppShell from '@/components/AppShell';
 import DialogModal from '@/components/ui/DialogModal';
 import { ToastBanner } from '@/components/ui/ToastBanner';
 import TablePagination, { paginate } from '@/components/ui/TablePagination';
+import ImportModal from '@/components/workspace/ImportModal';
 
 type SessionUser = { id: number; username: string; namaLengkap: string; role: string; warehouseScope: string };
 type UserRow = {
@@ -18,7 +19,7 @@ type UserRow = {
   createdAt: string;
 };
 
-const ROLE_OPTIONS = ['SPV', 'SUPERVISOR', 'STAFF', 'HOD', 'FINANCE', 'VIEWER'] as const;
+const ROLE_OPTIONS = ['SPV', 'SUPERVISOR', 'STAFF', 'HOD', 'FINANCE', 'ACCOUNTING', 'TAX', 'SUPER_ADMIN', 'VIEWER'] as const;
 const SCOPE_OPTIONS = [
   { value: 'ALL', label: 'ALL (EPIC + GEA)' },
   { value: 'EPIC', label: 'CV. EPIC' },
@@ -50,6 +51,7 @@ export default function UsersClient({ user }: { user: SessionUser }) {
   const [editScope, setEditScope] = useState<'ALL' | 'EPIC' | 'GEA'>('ALL');
   const [editPassword, setEditPassword] = useState('');
   const [statusConfirm, setStatusConfirm] = useState<UserRow | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
   const [page, setPage] = useState(1);
 
   const load = useCallback(async () => {
@@ -206,7 +208,10 @@ export default function UsersClient({ user }: { user: SessionUser }) {
       </section>
 
       <section style={{ ...panel, marginTop: 16 }}>
-        <h2 style={sectionTitle}>Tambah User Baru</h2>
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10 }}>
+          <h2 style={{ ...sectionTitle, margin: 0 }}>Tambah User Baru</h2>
+          <button type="button" style={ghostBtn} onClick={() => setImportOpen(true)} disabled={busy}>Import User</button>
+        </div>
         <form onSubmit={handleCreate} style={formGrid}>
           <Field label="Username">
             <input style={input} value={username} onChange={(e) => setUsername(e.target.value)} placeholder="contoh: staff.epic" required />
@@ -233,6 +238,33 @@ export default function UsersClient({ user }: { user: SessionUser }) {
         </form>
         <p style={{ margin: '10px 0 0', fontSize: 12, color: '#6b7280' }}>Username akan disimpan huruf kecil (tanpa spasi). Password di-hash (bcrypt).</p>
       </section>
+
+      <ImportModal
+        open={importOpen}
+        title="Import User"
+        description="Email dipetakan ke username (bagian sebelum @). Password awal di-hash bcrypt."
+        templateName="template_import_user"
+        templateHeaders={['email', 'nama', 'role', 'warehouse_scope', 'password_awal']}
+        templateRows={[['staff.epic@contoh.com', 'Staff EPIC', 'STAFF', 'EPIC', 'rahasia123']]}
+        onClose={() => setImportOpen(false)}
+        onImport={async (rows) => {
+          const res = await fetch('/api/users/import', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ rows }),
+          });
+          const json = await res.json().catch(() => null);
+          if (!res.ok || !json?.ok) throw new Error(json?.error || `Gagal import user (${res.status}).`);
+          const s = json.summary ?? {};
+          setNotice(`Import user: ${s.success || 0} berhasil, ${s.failed || 0} gagal.`);
+          await load();
+          return {
+            success: Number(s.success) || 0,
+            failed: Number(s.failed) || 0,
+            errors: Array.isArray(json.errors) ? json.errors.map((e: any) => `Baris ${e.row} (${e.email || '-'}): ${e.error}`) : [],
+          };
+        }}
+      />
 
       <section style={{ ...panel, marginTop: 16 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10 }}>

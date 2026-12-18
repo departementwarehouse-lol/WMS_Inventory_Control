@@ -5,7 +5,8 @@ import TablePagination from '@/components/ui/TablePagination';
 import DialogModal from '@/components/ui/DialogModal';
 import SearchableSelect, { type SearchableOption } from '@/components/ui/SearchableSelect';
 import type { OutboundCounts, OutboundItem, OutboundKpi, OutboundPagination, StockItem, WarehouseEntity, WorkspaceUser } from './types';
-import { Field, StatusPill, buttonGhost, buttonPrimary, formGrid, inputStyle, kpiGrid, panel, smallBtn, tableStyle, td, th, todayWitaIso } from './shared';
+import { StatusPill, Field, buttonGhost, buttonPrimary, formGrid, inputStyle, kpiGrid, panel, smallBtn, tableStyle, td, th, todayWitaIso } from './shared';
+import ImportModal from './ImportModal';
 
 type OutletOption = { kodeOutlet: string; namaOutlet: string; kotaKab: string | null; leadTimeHari: number | null };
 
@@ -107,6 +108,8 @@ export default function OutboundTab({
   const [deliverModal, setDeliverModal] = useState<DeliverModalState | null>(null);
   const [cancelModal, setCancelModal] = useState<CancelModalState | null>(null);
   const [leadOpen, setLeadOpen] = useState(false);
+  const [outboundImportOpen, setOutboundImportOpen] = useState(false);
+  const [leadImportOpen, setLeadImportOpen] = useState(false);
   const [leadLoading, setLeadLoading] = useState(false);
   const [leadSaving, setLeadSaving] = useState(false);
   const [leadQ, setLeadQ] = useState('');
@@ -406,6 +409,7 @@ export default function OutboundTab({
           {!viewer && (
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <button style={buttonGhost} onClick={() => void openLeadTime()} disabled={busy} type="button">Atur Lead Time Outlet</button>
+              <button style={buttonGhost} onClick={() => setOutboundImportOpen(true)} disabled={busy} type="button">Import Outbound</button>
               <button style={buttonPrimary(color)} onClick={() => setOpenCreate(true)} disabled={busy} type="button">+ Buat Picking Order</button>
             </div>
           )}
@@ -638,6 +642,7 @@ export default function OutboundTab({
                   <input style={{ ...inputStyle, width: 120 }} type="number" min={0} max={90} step={1} value={bulkLead} onChange={(e) => setBulkLead(e.target.value)} />
                 </label>
                 <button type="button" style={buttonGhost} onClick={applyBulkLead} disabled={leadLoading}>Isi ke yang kosong</button>
+                <button type="button" style={buttonGhost} onClick={() => setLeadImportOpen(true)} disabled={leadLoading}>Import Lead Time</button>
               </>
             )}
           </div>
@@ -679,6 +684,54 @@ export default function OutboundTab({
           </div>
         </div>
       </DialogModal>
+
+      <ImportModal
+        open={outboundImportOpen}
+        title="Import Outbound DO"
+        description="Upload CSV/XLSX DO. Baris dibuat dengan status awal DRAFT."
+        templateName="template_import_outbound"
+        templateHeaders={['tanggal', 'no_do', 'outlet', 'ekspedisi', 'kode_barang', 'qty', 'catatan']}
+        templateRows={[[todayWitaIso(), 'DO-001', 'OUTLET-001', 'JNE', 'SKU-001', 10, 'Contoh']]}
+        onClose={() => setOutboundImportOpen(false)}
+        onImport={async (rows) => {
+          const json = await postJson(`/api/warehouse/${entity.toLowerCase()}/outbound/import`, 'POST', { rows });
+          const s = json.summary ?? {};
+          pushToast(s.failed > 0 ? 'warning' : 'success', `Import outbound: ${s.success || 0} berhasil, ${s.failed || 0} gagal.`);
+          await onReload();
+          return {
+            success: Number(s.success) || 0,
+            failed: Number(s.failed) || 0,
+            errors: Array.isArray(json.errors) ? json.errors.map((e: any) => `Baris ${e.row} (${e.noDo || '-'}): ${e.error}`) : [],
+          };
+        }}
+      />
+
+      <ImportModal
+        open={leadImportOpen}
+        title="Import Lead Time Outlet"
+        description="Upsert lead time per kode outlet (master global)."
+        templateName="template_import_lead_time"
+        templateHeaders={['outlet', 'lead_time_hari']}
+        templateRows={[['OUTLET-001', 3]]}
+        onClose={() => setLeadImportOpen(false)}
+        onImport={async (rows) => {
+          const res = await fetch('/api/master-outlet/lead-time/import', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ rows }),
+          });
+          const json = await res.json().catch(() => null);
+          if (!res.ok || !json?.ok) throw new Error(json?.error || `Gagal import lead time (${res.status}).`);
+          const s = json.summary ?? {};
+          pushToast(s.failed > 0 ? 'warning' : 'success', `Import lead time: ${s.success || 0} berhasil, ${s.failed || 0} gagal.`);
+          await onRefreshOutlets();
+          return {
+            success: Number(s.success) || 0,
+            failed: Number(s.failed) || 0,
+            errors: Array.isArray(json.errors) ? json.errors.map((e: any) => `Baris ${e.row} (${e.outlet || '-'}): ${e.error}`) : [],
+          };
+        }}
+      />
     </section>
   );
 }
