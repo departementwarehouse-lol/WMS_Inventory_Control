@@ -182,6 +182,19 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
   }, [api, entity, opnamePeriode, opnameStatus, opnameQ, opnameAllDates, opnamePage, router, pushToast]);
 
   const loadReports = useCallback(async (opts?: { silent?: boolean }) => {
+    // Kartu Stok tanpa kode barang: jangan panggil API (hindari 404/toast spam).
+    if (reportName === 'kartu_stok' && !reportKodeBarang) {
+      setReportDetail({
+        ok: true,
+        entity,
+        report: 'kartu_stok',
+        filters: { month: reportMonth, from: reportFrom || null, to: reportTo || null, allDates: reportAllDates, status: reportStatus || null, q: reportQ },
+        rows: [],
+        summary: {},
+        message: 'Pilih atau masukkan kode barang',
+      });
+      return;
+    }
     if (!opts?.silent) setBusy(true);
     try {
       const qs = new URLSearchParams({ month: reportMonth, report: reportName });
@@ -331,7 +344,7 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
           summaryData={reportData}
           detailData={reportDetail}
           activeReport={reportName}
-          onReportChange={(key) => { setReportName(key); setReportStatus(''); setReportQ(''); setReportKodeBarang(''); }}
+          onReportChange={(key) => { setReportName(key); setReportStatus(''); setReportQ(''); setReportKodeBarang(''); setReportDetail(null); }}
           month={reportMonth}
           fromDate={reportFrom}
           toDate={reportTo}
@@ -346,6 +359,15 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
           onQueryChange={setReportQ}
           kodeBarang={reportKodeBarang}
           onKodeBarangChange={setReportKodeBarang}
+          onApplyFilters={(f) => {
+            setReportMonth(f.month);
+            setReportFrom(f.from);
+            setReportTo(f.to);
+            setReportAllDates(f.allDates);
+            setReportStatus(f.status);
+            setReportQ(f.q);
+            setReportKodeBarang(f.kodeBarang);
+          }}
           onShow={() => void loadReports()}
           pushToast={pushToast}
           stockOptions={stock}

@@ -228,7 +228,7 @@ function downloadCsv(filename: string, headers: string[], rows: Array<Array<stri
 export default function ReportsTab({
   entity, color, busy, summaryData, detailData, activeReport, onReportChange,
   month, fromDate, toDate, allDates, onMonthChange, onFromDateChange, onToDateChange, onAllDates,
-  statusFilter, onStatusChange, query, onQueryChange, kodeBarang, onKodeBarangChange, onShow, pushToast, stockOptions,
+  statusFilter, onStatusChange, query, onQueryChange, kodeBarang, onKodeBarangChange, onApplyFilters, onShow, pushToast, stockOptions,
 }: {
   entity: WarehouseEntity;
   color: string;
@@ -251,6 +251,7 @@ export default function ReportsTab({
   onQueryChange: (v: string) => void;
   kodeBarang: string;
   onKodeBarangChange: (v: string) => void;
+  onApplyFilters: (filters: { month: string; from: string; to: string; allDates: boolean; status: string; q: string; kodeBarang: string }) => void;
   onShow: () => void;
   pushToast: (tone: 'success' | 'error' | 'info' | 'warning', message: string) => void;
   stockOptions?: StockItem[];
@@ -260,6 +261,13 @@ export default function ReportsTab({
   const [activeCategory, setActiveCategory] = useState<string | null>(null);
   const [filterModalOpen, setFilterModalOpen] = useState(false);
   const [pendingReport, setPendingReport] = useState<(ReportItem & { category: string }) | null>(null);
+  const [draftMonth, setDraftMonth] = useState(month);
+  const [draftFrom, setDraftFrom] = useState(fromDate);
+  const [draftTo, setDraftTo] = useState(toDate);
+  const [draftAllDates, setDraftAllDates] = useState(allDates);
+  const [draftStatus, setDraftStatus] = useState(statusFilter);
+  const [draftQ, setDraftQ] = useState(query);
+  const [draftKodeBarang, setDraftKodeBarang] = useState(kodeBarang);
 
   const skuOptions = useMemo<SearchableOption[]>(
     () => (stockOptions ?? []).map((s) => ({
@@ -351,22 +359,44 @@ export default function ReportsTab({
     query ? `Cari: ${query}` : null,
   ].filter((c): c is string => Boolean(c));
 
+  function initDrafts() {
+    setDraftMonth(month);
+    setDraftFrom(fromDate);
+    setDraftTo(toDate);
+    setDraftAllDates(allDates);
+    setDraftStatus(statusFilter);
+    setDraftQ(query);
+    setDraftKodeBarang(kodeBarang);
+  }
+
   function openFilterForReport(item: ReportItem, category: string) {
-    onReportChange(item.key);
+    initDrafts();
     setPendingReport({ ...item, category });
     setFilterModalOpen(true);
   }
 
   function openFilterForActive() {
+    initDrafts();
     setPendingReport({ ...activeItem, category: effectiveCategory || '' });
     setFilterModalOpen(true);
   }
 
   function confirmFilterModal() {
+    if (!pendingReport) return;
+    // Ganti laporan dulu (reset default), lalu terapkan draft filter sebagai nilai final.
+    if (pendingReport.key !== activeReport) onReportChange(pendingReport.key);
+    onApplyFilters({
+      month: draftMonth,
+      from: draftFrom,
+      to: draftTo,
+      allDates: draftAllDates,
+      status: draftStatus,
+      q: draftQ,
+      kodeBarang: draftKodeBarang,
+    });
+    setActiveCategory(pendingReport.category);
     setFilterModalOpen(false);
-    if (pendingReport) setActiveCategory(pendingReport.category);
     setView('detail');
-    onShow();
   }
 
   function exportSummaryCsv() {
@@ -548,6 +578,7 @@ export default function ReportsTab({
             <div className="reports-actions" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
               <button type="button" style={buttonGhost} onClick={activeReport === 'summary' ? exportSummaryCsv : exportDetailCsv} disabled={busy || (activeReport === 'summary' ? !summaryData : !detailData)}>Export CSV</button>
               <button type="button" style={buttonGhost} onClick={() => window.print()} disabled={busy}>Cetak / PDF</button>
+              <button type="button" style={buttonGhost} onClick={onShow} disabled={busy}>Muat Ulang</button>
               {activeReport === 'summary' && (
                 <button type="button" style={buttonGhost} onClick={() => void copyWhatsApp()} disabled={busy || !summaryData}>Salin WhatsApp</button>
               )}
@@ -623,30 +654,30 @@ export default function ReportsTab({
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
             <label style={filterLabel}>
               Bulan
-              <input style={{ ...inputStyle, width: 150 }} type="month" value={month} onChange={(e) => onMonthChange(e.target.value)} />
+              <input style={{ ...inputStyle, width: 150 }} type="month" value={draftMonth} onChange={(e) => { setDraftMonth(e.target.value); setDraftAllDates(false); }} />
             </label>
             <label style={filterLabel}>
               Dari
-              <input style={{ ...inputStyle, width: 145 }} type="date" value={fromDate} onChange={(e) => onFromDateChange(e.target.value)} />
+              <input style={{ ...inputStyle, width: 145 }} type="date" value={draftFrom} onChange={(e) => { setDraftFrom(e.target.value); setDraftAllDates(false); }} />
             </label>
             <label style={filterLabel}>
               Sampai
-              <input style={{ ...inputStyle, width: 145 }} type="date" value={toDate} onChange={(e) => onToDateChange(e.target.value)} />
+              <input style={{ ...inputStyle, width: 145 }} type="date" value={draftTo} onChange={(e) => { setDraftTo(e.target.value); setDraftAllDates(false); }} />
             </label>
-            <button type="button" style={{ ...buttonGhost, ...(allDates ? { borderColor: color, color, background: '#fff7ed' } : {}) }} onClick={onAllDates} disabled={busy}>Semua Periode</button>
+            <button type="button" style={{ ...buttonGhost, ...(draftAllDates ? { borderColor: color, color, background: '#fff7ed' } : {}) }} onClick={() => setDraftAllDates(true)} disabled={busy}>Semua Periode</button>
           </div>
 
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
             {pendingKey === 'kartu_stok' && (
               <label style={{ ...filterLabel, flex: 1, minWidth: 220 }}>
                 Kode Barang
-                <SearchableSelect value={kodeBarang} onChange={onKodeBarangChange} options={skuOptions} placeholder="Cari kode / nama barang..." allowManual />
+                <SearchableSelect value={draftKodeBarang} onChange={setDraftKodeBarang} options={skuOptions} placeholder="Cari kode / nama barang..." allowManual={false} emptyText="Produk tidak ditemukan" />
               </label>
             )}
             {pendingStatusOptions.length > 0 && (
               <label style={filterLabel}>
                 Status
-                <select style={{ ...inputStyle, width: 170 }} value={statusFilter} onChange={(e) => onStatusChange(e.target.value)}>
+                <select style={{ ...inputStyle, width: 170 }} value={draftStatus} onChange={(e) => setDraftStatus(e.target.value)}>
                   <option value="">Semua Status</option>
                   {pendingStatusOptions.map((s) => <option key={s} value={s}>{s}</option>)}
                 </select>
@@ -655,7 +686,7 @@ export default function ReportsTab({
             {pendingKey && pendingKey !== 'summary' && pendingKey !== 'kartu_stok' && (
               <label style={{ ...filterLabel, flex: 1, minWidth: 180 }}>
                 Pencarian
-                <input style={inputStyle} value={query} onChange={(e) => onQueryChange(e.target.value)} placeholder="Cari kode / nama / outlet..." />
+                <input style={inputStyle} value={draftQ} onChange={(e) => setDraftQ(e.target.value)} placeholder="Cari kode / nama / outlet..." />
               </label>
             )}
           </div>
