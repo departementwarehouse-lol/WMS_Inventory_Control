@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import DialogModal from '@/components/ui/DialogModal';
 import TablePagination, { paginate } from '@/components/ui/TablePagination';
+import { downloadCsv } from '@/lib/import-export';
+import ImportModal from './ImportModal';
 import type { LedgerPayload, LedgerRow, StockItem, WorkspaceSummary, WorkspaceUser, WarehouseEntity } from './types';
 import { StatusPill, buttonGhost, inputStyle, kpiGrid, panel, tableStyle, td, th } from './shared';
 
@@ -62,24 +64,6 @@ function parseCsv(text: string): Array<Record<string, string>> {
   });
 }
 
-function downloadCsv(filename: string, headers: string[], rows: Array<Array<string | number>>) {
-  const esc = (v: unknown) => {
-    const s = String(v ?? '');
-    if (/[",\n;]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
-    return s;
-  };
-  const lines = [headers.map(esc).join(','), ...rows.map((r) => r.map(esc).join(','))];
-  const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
-}
-
 export default function StockTab({
   color,
   summary,
@@ -133,10 +117,6 @@ export default function StockTab({
   const [editBusy, setEditBusy] = useState(false);
 
   const [importOpen, setImportOpen] = useState(false);
-  const [importBusy, setImportBusy] = useState(false);
-  const [importName, setImportName] = useState('');
-  const [importRows, setImportRows] = useState<Array<Record<string, string>>>([]);
-  const [importErr, setImportErr] = useState<string | null>(null);
 
   const [hppOpen, setHppOpen] = useState(false);
   const [hppQ, setHppQ] = useState('');
@@ -312,59 +292,6 @@ export default function StockTab({
     ]);
   }
 
-  async function onImportFile(file: File | null) {
-    setImportErr(null);
-    setImportRows([]);
-    setImportName(file?.name || '');
-    if (!file) return;
-    try {
-      const text = await file.text();
-      const rows = parseCsv(text);
-      if (rows.length === 0) { setImportErr('File CSV kosong atau format header tidak dikenali.'); return; }
-      setImportRows(rows);
-    } catch {
-      setImportErr('Gagal membaca file CSV.');
-    }
-  }
-
-  async function submitImport() {
-    if (importRows.length === 0) { setImportErr('Pilih file CSV yang valid terlebih dahulu.'); return; }
-    setImportBusy(true);
-    setImportErr(null);
-    try {
-      const payload = { rows: importRows.map((r) => ({
-        kode_barang: r.kode_barang ?? r.kode ?? '',
-        nama_barang: r.nama_barang ?? r.nama ?? '',
-        satuan: r.satuan ?? 'PCS',
-        kategori: r.kategori ?? '',
-        stok_awal: r.stok_awal ?? r.awal ?? '0',
-        min_stok: r.min_stok ?? r.min ?? '0',
-        hpp_satuan: r.hpp_satuan ?? r.hpp ?? '',
-        aktif: r.aktif ?? '',
-      })) };
-      const res = await fetch(`/api/warehouse/${entity.toLowerCase()}/stock/import`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok || !json.ok) throw new Error(json.error || 'Gagal import data stok.');
-      const s = json.summary || {};
-      pushToast(s.failed > 0 ? 'warning' : 'success', `Import selesai: ${s.success || 0} berhasil, ${s.failed || 0} gagal.`);
-      if (s.failed > 0 && Array.isArray(json.errors) && json.errors.length > 0) {
-        setImportErr(`Sebagian baris gagal: ${json.errors.slice(0, 3).map((e: any) => `Baris ${e.row} (${e.kodeBarang || '-'}): ${e.error}`).join(' | ')}`);
-      } else {
-        setImportOpen(false);
-        setImportRows([]);
-        setImportName('');
-      }
-      onReload();
-    } catch (e: any) {
-      setImportErr(e?.message || 'Gagal import data stok.');
-    } finally {
-      setImportBusy(false);
-    }
-  }
 
   const ledgerRows = ledger?.rows ?? [];
   const ledgerPaged = paginate(ledgerRows, ledgerPage, 10);
@@ -414,7 +341,7 @@ export default function StockTab({
               {aksiOpen && (
                 <div style={menuBox}>
                   <button type="button" style={menuItem} onClick={onExportCsv}>Export Data Stok (CSV)</button>
-                  {manager && <button type="button" style={menuItem} onClick={() => { setAksiOpen(false); setImportOpen(true); setImportErr(null); }}>Import Data Stok (CSV)</button>}
+                  {manager && <button type="button" style={menuItem} onClick={() => { setAksiOpen(false); setImportOpen(true); }}>Import Data Stok (CSV/XLSX)</button>}
                   {manager && <button type="button" style={menuItem} onClick={() => { setAksiOpen(false); openHppModal(); }}>Set HPP Satuan</button>}
                 </div>
               )}
@@ -621,46 +548,33 @@ export default function StockTab({
         <p style={{ margin: '10px 0 0', fontSize: 12, color: '#64748b' }}>Perubahan min stok memengaruhi status AMAN/MENIPIS/HABIS; HPP satuan dipakai untuk perhitungan nilai rupiah stok.</p>
       </DialogModal>
 
-      {/* Import CSV */}
-      <DialogModal
+      {/* Import CSV/XLSX */}
+      <ImportModal
         open={importOpen}
-        title="Import Data Stok (CSV)"
-        description="Upload CSV untuk upsert master barang (kode_barang, nama_barang, satuan, kategori, stok_awal, min_stok, hpp_satuan)."
-        confirmLabel={importBusy ? 'Mengimport...' : 'Import'}
-        cancelLabel="Tutup"
-        busy={importBusy}
-        onClose={() => { if (!importBusy) { setImportOpen(false); setImportErr(null); } }}
-        onConfirm={() => void submitImport()}
-        maxWidth={720}
-      >
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10 }}>
-          <button type="button" className="wms-btn" style={{ minHeight: 36, padding: '8px 12px' }} onClick={onDownloadTemplate}>Download Template CSV</button>
-          <span style={{ fontSize: 12, color: '#64748b' }}>Kolom: kode_barang, nama_barang, satuan, kategori, stok_awal, min_stok, hpp_satuan (opsional)</span>
-        </div>
-        <input type="file" accept=".csv,text/csv" onChange={(e) => void onImportFile(e.target.files?.[0] || null)} style={{ fontSize: 13 }} />
-        {importName && <p style={{ margin: '8px 0 0', fontSize: 12, color: '#475569' }}>File: <strong>{importName}</strong> {importRows.length > 0 ? `(${importRows.length} baris terbaca)` : ''}</p>}
-        {importErr && <div style={{ marginTop: 10, padding: '10px 12px', borderRadius: 10, background: '#FEF2F2', color: '#B91C1C', border: '1px solid #FECACA', fontSize: 12 }}>{importErr}</div>}
-        {importRows.length > 0 && (
-          <div style={{ marginTop: 10, overflowX: 'auto', border: '1px solid #e5e7eb', borderRadius: 10 }}>
-            <table style={{ ...tableStyle, minWidth: 520 }}>
-              <thead><tr><th style={th}>Kode</th><th style={th}>Nama</th><th style={th}>Satuan</th><th style={{ ...th, textAlign: 'right' }}>Stok Awal</th><th style={{ ...th, textAlign: 'right' }}>Min</th><th style={{ ...th, textAlign: 'right' }}>HPP Satuan</th></tr></thead>
-              <tbody>
-                {importRows.slice(0, 5).map((r, idx) => (
-                  <tr key={idx}>
-                    <td style={td}>{r.kode_barang || r.kode || '-'}</td>
-                    <td style={td}>{r.nama_barang || r.nama || '-'}</td>
-                    <td style={td}>{r.satuan || 'PCS'}</td>
-                    <td style={numTd}>{r.stok_awal || r.awal || '0'}</td>
-                    <td style={numTd}>{r.min_stok || r.min || '0'}</td>
-                    <td style={numTd}>{r.hpp_satuan || r.hpp || '-'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {importRows.length > 5 && <div style={{ padding: '8px 10px', fontSize: 11, color: '#64748b' }}>Menampilkan 5 dari {importRows.length} baris.</div>}
-          </div>
-        )}
-      </DialogModal>
+        title="Import Data Stok"
+        description="Upload CSV/XLSX untuk upsert master barang (kode_barang, nama_barang, satuan, kategori, stok_awal, min_stok, hpp_satuan)."
+        templateName="template_import_stok"
+        templateHeaders={['kode_barang', 'nama_barang', 'satuan', 'kategori', 'stok_awal', 'min_stok', 'hpp_satuan']}
+        templateRows={[['SKU-001', 'Contoh Barang', 'PCS', 'Umum', 0, 5, 1000]]}
+        onClose={() => setImportOpen(false)}
+        onImport={async (rows) => {
+          const res = await fetch(`/api/warehouse/${entity.toLowerCase()}/stock/import`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ rows }),
+          });
+          const json = await res.json().catch(() => ({}));
+          if (!res.ok || !json.ok) throw new Error(json.error || `Gagal import data stok (${res.status}).`);
+          const s = json.summary || {};
+          pushToast(s.failed > 0 ? 'warning' : 'success', `Import selesai: ${s.success || 0} berhasil, ${s.failed || 0} gagal.`);
+          await onReload();
+          return {
+            success: Number(s.success) || 0,
+            failed: Number(s.failed) || 0,
+            errors: Array.isArray(json.errors) ? json.errors.map((e: any) => `Baris ${e.row} (${e.kodeBarang || '-'}): ${e.error}`) : [],
+          };
+        }}
+      />
 
       {/* Set HPP Satuan (Bulk) */}
       <DialogModal

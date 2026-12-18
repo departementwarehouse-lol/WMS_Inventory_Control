@@ -5,6 +5,8 @@ import DialogModal from '@/components/ui/DialogModal';
 import SearchableSelect, { type SearchableOption } from '@/components/ui/SearchableSelect';
 import TablePagination, { paginate } from '@/components/ui/TablePagination';
 import type { InboundCounts, InboundItem, InboundKpi, StockItem, WarehouseEntity, WorkspaceUser } from './types';
+import type { TabularRow } from '@/lib/import-export';
+import ImportModal from './ImportModal';
 import { Field, StatusPill, buttonGhost, buttonPrimary, formGrid, inputStyle, kpiGrid, panel, tableStyle, td, th, todayWitaIso } from './shared';
 
 type InboundForm = {
@@ -54,7 +56,7 @@ function QcStatusPill({ status }: { status: string }) {
 
 export default function InboundTab({
   color, busy, rows, query, onQueryChange, onSearch, onSubmit, onQcSubmit, stockOptions, user,
-  kpi, counts, statusFilter, onStatusChange, fromDate, toDate, onFromDateChange, onToDateChange, onResetDate,
+  kpi, counts, statusFilter, onStatusChange, fromDate, toDate, onFromDateChange, onToDateChange, onResetDate, onImport,
 }: {
   entity: WarehouseEntity;
   color: string;
@@ -76,9 +78,11 @@ export default function InboundTab({
   onFromDateChange: (v: string) => void;
   onToDateChange: (v: string) => void;
   onResetDate: () => void;
+  onImport: (rows: TabularRow[]) => Promise<{ success: number; failed: number; errors?: string[] }>;
 }) {
   const viewer = String(user?.role || '').toUpperCase() === 'VIEWER';
   const [open, setOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [form, setForm] = useState<InboundForm>(makeEmptyForm);
   const [page, setPage] = useState(1);
   const [qcRow, setQcRow] = useState<InboundItem | null>(null);
@@ -181,7 +185,12 @@ export default function InboundTab({
             <button style={buttonGhost} onClick={onSearch} disabled={busy} type="button">Cari</button>
             <button style={buttonGhost} onClick={onResetDate} disabled={busy} type="button">Semua</button>
           </div>
-          {!viewer && <button style={buttonPrimary(color)} onClick={() => setOpen(true)} disabled={busy} type="button">+ Input Inbound</button>}
+          {!viewer && (
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button style={buttonGhost} onClick={() => setImportOpen(true)} disabled={busy} type="button">Import Data</button>
+              <button style={buttonPrimary(color)} onClick={() => setOpen(true)} disabled={busy} type="button">+ Input Inbound</button>
+            </div>
+          )}
         </div>
 
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
@@ -346,6 +355,17 @@ export default function InboundTab({
           </div>
         )}
       </DialogModal>
+
+      <ImportModal
+        open={importOpen}
+        title="Import Penerimaan Barang"
+        description="Upload CSV/XLSX penerimaan barang. Semua baris dibuat dengan status PENDING_QC (belum menambah stok)."
+        templateName="template_import_inbound"
+        templateHeaders={['tanggal_terima', 'no_po', 'supplier', 'kode_barang', 'qty_terima', 'catatan']}
+        templateRows={[[todayWitaIso(), 'PO-001', 'Supplier A', 'SKU-001', 10, 'Contoh']]}
+        onClose={() => setImportOpen(false)}
+        onImport={onImport}
+      />
     </section>
   );
 }

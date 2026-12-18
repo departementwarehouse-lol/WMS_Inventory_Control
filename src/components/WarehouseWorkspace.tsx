@@ -331,7 +331,27 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
           fromDate={inboundFrom} toDate={inboundTo} onFromDateChange={setInboundFrom} onToDateChange={setInboundTo}
           onResetDate={() => { setInboundFrom(''); setInboundTo(''); }}
           onSubmit={async (form) => { setBusy(true); try { await postJson(`/api/warehouse/${entity.toLowerCase()}/inbound`, 'POST', { ...form, qtyDiterima: Number(form.qtyDiterima), qtyLolosQc: Number(form.qtyLolosQc), qtyReject: Number(form.qtyReject || 0) }); pushToast('success', 'Inbound berhasil disimpan.'); await loadInbound({ silent: true }); await loadSummary({ silent: true }); return true; } catch (e: any) { pushToast('error', e.message || 'Terjadi kesalahan.'); return false; } finally { setBusy(false); } }}
-          onQcSubmit={async (payload) => { setBusy(true); try { await postJson(`/api/warehouse/${entity.toLowerCase()}/inbound`, 'PATCH', payload); pushToast('success', 'Terima & QC inbound berhasil disimpan.'); await loadInbound({ silent: true }); await loadSummary({ silent: true }); return true; } catch (e: any) { pushToast('error', e.message || 'Terjadi kesalahan.'); return false; } finally { setBusy(false); } }} />
+          onQcSubmit={async (payload) => { setBusy(true); try { await postJson(`/api/warehouse/${entity.toLowerCase()}/inbound`, 'PATCH', payload); pushToast('success', 'Terima & QC inbound berhasil disimpan.'); await loadInbound({ silent: true }); await loadSummary({ silent: true }); return true; } catch (e: any) { pushToast('error', e.message || 'Terjadi kesalahan.'); return false; } finally { setBusy(false); } }}
+          onImport={async (rows) => {
+            setBusy(true);
+            try {
+              const json = await postJson(`/api/warehouse/${entity.toLowerCase()}/inbound/import`, 'POST', { rows });
+              const s = json.summary ?? {};
+              pushToast(s.failed > 0 ? 'warning' : 'success', `Import inbound: ${s.success || 0} berhasil, ${s.failed || 0} gagal.`);
+              await loadInbound({ silent: true });
+              await loadSummary({ silent: true });
+              return {
+                success: Number(s.success) || 0,
+                failed: Number(s.failed) || 0,
+                errors: Array.isArray(json.errors) ? json.errors.map((e: any) => `Baris ${e.row} (${e.kodeBarang || '-'}): ${e.error}`) : [],
+              };
+            } catch (e: any) {
+              pushToast('error', e.message || 'Gagal import inbound.');
+              return { success: 0, failed: rows.length, errors: [e.message || 'Gagal import inbound.'] };
+            } finally {
+              setBusy(false);
+            }
+          }} />
       )}
       {tab === 'outbound' && (
         <OutboundTab entity={entity} color={color} busy={busy} rows={outboundRows} query={outboundQ} statusFilter={outboundStatus} onQueryChange={(v) => { setOutboundQ(v); setOutboundPage(1); }} onStatusChange={(v) => { setOutboundStatus(v); setOutboundPage(1); }} onSearch={() => void loadOutbound()} postJson={postJson} pushToast={pushToast} setBusy={setBusy} onReload={async () => { await loadOutbound({ silent: true }); await loadSummary({ silent: true }); }} stockOptions={stock} outletOptions={outletOptions} user={user}

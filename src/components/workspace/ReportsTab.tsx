@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
 import DialogModal from '@/components/ui/DialogModal';
 import SearchableSelect, { type SearchableOption } from '@/components/ui/SearchableSelect';
+import { downloadCsv } from '@/lib/import-export';
 import type { ReportsDetailPayload, ReportsPayload, StockItem, WarehouseEntity } from './types';
 import { buttonGhost, buttonPrimary, inputStyle, kpiGrid, panel, tableStyle, td, th } from './shared';
 
@@ -288,21 +289,6 @@ function findCategoryForReport(key: string, groups: ReportGroup[]): string | nul
   }
   return null;
 }
-function downloadCsv(filename: string, headers: string[], rows: Array<Array<string | number>>) {
-  const esc = (v: string | number) => {
-    const s = String(v ?? '');
-    return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
-  const content = [headers, ...rows].map((r) => r.map(esc).join(',')).join('\n');
-  const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
-}
-
 export default function ReportsTab({
   entity, color, busy, summaryData, detailData, activeReport, onReportChange,
   month, fromDate, toDate, allDates, onMonthChange, onFromDateChange, onToDateChange, onAllDates,

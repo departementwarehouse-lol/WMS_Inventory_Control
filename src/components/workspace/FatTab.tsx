@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import DialogModal from '@/components/ui/DialogModal';
 import SearchableSelect, { type SearchableOption } from '@/components/ui/SearchableSelect';
+import { downloadCsv } from '@/lib/import-export';
+import ImportModal from './ImportModal';
 import type { WarehouseEntity, WorkspaceUser } from './types';
 import { Field, StatusPill, buttonGhost, buttonPrimary, formGrid, inputStyle, panel, smallBtn, tableStyle, td, th, todayWitaIso } from './shared';
 
@@ -98,6 +100,7 @@ export default function FatTab({
   const [journals, setJournals] = useState<FatJournal[]>([]);
   const [journalsLoading, setJournalsLoading] = useState(false);
   const [journalModalOpen, setJournalModalOpen] = useState(false);
+  const [journalImportOpen, setJournalImportOpen] = useState(false);
   const [journalHeader, setJournalHeader] = useState({ date: todayWitaIso(), description: '', sourceType: '', sourceId: '' });
   const [journalLines, setJournalLines] = useState<JournalLineDraft[]>([emptyJournalLine(), emptyJournalLine()]);
   const [journalSaving, setJournalSaving] = useState(false);
@@ -619,7 +622,10 @@ export default function FatTab({
         <div style={panel}>
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
             <div style={{ fontSize: 13, fontWeight: 800, color: '#0f172a' }}>Jurnal Umum</div>
-            <button type="button" style={buttonPrimary(color)} onClick={openCreateJournal}>+ Buat Jurnal</button>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button type="button" style={buttonGhost} onClick={() => setJournalImportOpen(true)}>Import Jurnal</button>
+              <button type="button" style={buttonPrimary(color)} onClick={openCreateJournal}>+ Buat Jurnal</button>
+            </div>
           </div>
           <div style={{ overflowX: 'auto' }}>
             <table style={tableStyle}>
@@ -1131,26 +1137,36 @@ export default function FatTab({
           </div>
         )}
       </DialogModal>
+
+      <ImportModal
+        open={journalImportOpen}
+        title="Import Jurnal Umum"
+        description="Upload CSV/XLSX. Baris dikelompokkan berdasarkan group_key dan setiap grup wajib balance (debit = kredit > 0)."
+        templateName="template_import_jurnal"
+        templateHeaders={['group_key', 'tanggal', 'periode', 'deskripsi', 'kode_akun', 'debit', 'kredit', 'memo']}
+        templateRows={[
+          ['JU-001', todayWitaIso(), thisMonthIso(), 'Saldo awal kas', '1-1000', 1000000, 0, 'Kas awal'],
+          ['JU-001', todayWitaIso(), thisMonthIso(), 'Saldo awal kas', '3-1000', 0, 1000000, 'Modal awal'],
+        ]}
+        onClose={() => setJournalImportOpen(false)}
+        onImport={async (rows) => {
+          const json = await postJson(`${apiBase}/journals/import`, 'POST', { rows });
+          const s = json.summary ?? {};
+          pushToast(s.failedGroups > 0 ? 'warning' : 'success', `Import jurnal: ${s.journals || 0} jurnal, ${s.lines || 0} baris, ${s.failedGroups || 0} grup gagal.`);
+          await loadJournals();
+          return {
+            success: Number(s.journals) || 0,
+            failed: Number(s.failedGroups) || 0,
+            errors: Array.isArray(json.errors) ? json.errors.map((e: any) => `${e.group || `Baris ${e.row}`}: ${e.error}`) : [],
+          };
+        }}
+      />
     </section>
   );
 }
 
 function iconBox(color: string): React.CSSProperties {
   return { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 38, height: 38, borderRadius: 10, background: '#F8FAFC', border: '1px solid #EEF2F7', color };
-}
-function downloadCsv(filename: string, headers: string[], rows: Array<Array<string | number>>) {
-  const esc = (v: string | number) => {
-    const s = String(v ?? '');
-    return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
-  const content = [headers, ...rows].map((r) => r.map(esc).join(',')).join('\n');
-  const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
 }
 const filterLabel: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: '#4b5563', fontWeight: 600 };
 const numTd: React.CSSProperties = { ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' };
