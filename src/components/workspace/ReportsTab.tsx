@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import DialogModal from '@/components/ui/DialogModal';
 import SearchableSelect, { type SearchableOption } from '@/components/ui/SearchableSelect';
 import type { ReportsDetailPayload, ReportsPayload, StockItem, WarehouseEntity } from './types';
 import { buttonGhost, buttonPrimary, inputStyle, kpiGrid, panel, tableStyle, td, th } from './shared';
@@ -8,6 +9,7 @@ import { buttonGhost, buttonPrimary, inputStyle, kpiGrid, panel, tableStyle, td,
 type ReportItem = { key: string; label: string; desc: string };
 type ReportGroup = { category: string; items: ReportItem[] };
 type Col = { key: string; label: string; align?: 'left' | 'right'; format?: 'num' | 'rupiah' | 'percent' };
+type ReportIconName = 'chart' | 'layers' | 'tray' | 'truck' | 'clipboard' | 'cart' | 'arrows' | 'file' | 'clock';
 
 const REPORT_MENU: ReportGroup[] = [
   {
@@ -44,18 +46,18 @@ const REPORT_MENU: ReportGroup[] = [
   },
 ];
 
-const CATEGORY_META: Record<string, { icon: string; description: string }> = {
-  'Ringkasan Eksekutif': { icon: '📊', description: 'Ringkasan KPI operasional lintas modul.' },
-  'Persediaan': { icon: '📦', description: 'Valuasi FIFO, mutasi, kartu stok, dan rincian persediaan.' },
-  'Penerimaan (Inbound & QC)': { icon: '📥', description: 'Daftar penerimaan barang dan status QC.' },
-  'Pengiriman (Outbound DO)': { icon: '🚚', description: 'Pengiriman per No DO dan analisis OTD outlet.' },
-  'Stock Opname': { icon: '🧾', description: 'Selisih dan rekonsiliasi stock opname.' },
-  'Pembelian (Procurement)': { icon: '🛒', description: 'Pengajuan order dan status approval.' },
+const CATEGORY_META: Record<string, { icon: ReportIconName; description: string }> = {
+  'Ringkasan Eksekutif': { icon: 'chart', description: 'Ringkasan KPI operasional lintas modul.' },
+  'Persediaan': { icon: 'layers', description: 'Valuasi FIFO, mutasi, kartu stok, dan rincian persediaan.' },
+  'Penerimaan (Inbound & QC)': { icon: 'tray', description: 'Daftar penerimaan barang dan status QC.' },
+  'Pengiriman (Outbound DO)': { icon: 'truck', description: 'Pengiriman per No DO dan analisis OTD outlet.' },
+  'Stock Opname': { icon: 'clipboard', description: 'Selisih dan rekonsiliasi stock opname.' },
+  'Pembelian (Procurement)': { icon: 'cart', description: 'Pengajuan order dan status approval.' },
 };
 
-const REPORT_ICONS: Record<string, string> = {
-  summary: '📊', valuasi_fifo: '💎', mutasi_stok: '🔁', kartu_stok: '🗂️', rincian_stok: '📋',
-  inbound_list: '📥', outbound_do: '🚚', outbound_otd: '⏱️', opname_list: '🧾', procurement_list: '🛒',
+const REPORT_ICONS: Record<string, ReportIconName> = {
+  summary: 'chart', valuasi_fifo: 'layers', mutasi_stok: 'arrows', kartu_stok: 'file', rincian_stok: 'clipboard',
+  inbound_list: 'tray', outbound_do: 'truck', outbound_otd: 'clock', opname_list: 'clipboard', procurement_list: 'cart',
 };
 
 const REPORT_COLUMNS: Record<string, Col[]> = {
@@ -151,6 +153,30 @@ const STATUS_OPTIONS: Record<string, string[]> = {
   procurement_list: ['PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'ON_PROGRESS', 'PARTIAL', 'COMPLETED', 'CANCELLED'],
 };
 
+function ReportIcon({ name, size = 18 }: { name: ReportIconName; size?: number }) {
+  const common = { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.75, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true };
+  switch (name) {
+    case 'chart':
+      return <svg {...common}><path d="M4 20h16" /><path d="M7 16V9" /><path d="M12 20V5" /><path d="M17 20v-7" /></svg>;
+    case 'layers':
+      return <svg {...common}><path d="m12 3 8 4-8 4-8-4 8-4Z" /><path d="m4 11 8 4 8-4" /><path d="m4 15 8 4 8-4" /></svg>;
+    case 'tray':
+      return <svg {...common}><path d="M4 4h16v12h-5l-1 3h-4l-1-3H4V4Z" /><path d="M12 7v5" /><path d="m9 10 3 3 3-3" /></svg>;
+    case 'truck':
+      return <svg {...common}><path d="M3 7h11v8H3z" /><path d="M14 10h4l3 3v2h-7v-5Z" /><circle cx="8" cy="18" r="2" /><circle cx="18" cy="18" r="2" /></svg>;
+    case 'clipboard':
+      return <svg {...common}><path d="M9 4h6l1 2h2v14H6V6h2l1-2Z" /><path d="m9 13 2 2 4-5" /></svg>;
+    case 'cart':
+      return <svg {...common}><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z" /><path d="M3 6h18" /><path d="M16 10a4 4 0 0 1-8 0" /></svg>;
+    case 'arrows':
+      return <svg {...common}><path d="M7 7 3 12l4 5" /><path d="M3 12h18" /><path d="m17 7 4 5-4 5" /></svg>;
+    case 'file':
+      return <svg {...common}><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z" /><path d="M14 3v5h5" /><path d="M9 13h6M9 17h6" /></svg>;
+    case 'clock':
+      return <svg {...common}><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>;
+  }
+}
+
 function fmtNum(n: number) {
   if (!Number.isFinite(n)) return '0';
   return n.toLocaleString('id-ID', { maximumFractionDigits: 3 });
@@ -232,6 +258,8 @@ export default function ReportsTab({
   const [menuQ, setMenuQ] = useState('');
   const [view, setView] = useState<'categories' | 'submenus' | 'detail'>('categories');
   const [activeCategory, setActiveCategory] = useState<string | null>(null);
+  const [filterModalOpen, setFilterModalOpen] = useState(false);
+  const [pendingReport, setPendingReport] = useState<(ReportItem & { category: string }) | null>(null);
 
   const skuOptions = useMemo<SearchableOption[]>(
     () => (stockOptions ?? []).map((s) => ({
@@ -312,11 +340,33 @@ export default function ReportsTab({
   const detailRows = detailData?.rows ?? [];
   const columns: Col[] = REPORT_COLUMNS[activeReport] ?? (detailRows[0] ? Object.keys(detailRows[0]).map((k) => ({ key: k, label: humanizeKey(k) })) : []);
   const statusOptions = STATUS_OPTIONS[activeReport] ?? [];
+  const pendingKey = pendingReport?.key ?? '';
+  const pendingStatusOptions = STATUS_OPTIONS[pendingKey] ?? [];
 
-  function selectReport(key: string, category: string) {
-    setActiveCategory(category);
-    onReportChange(key);
+  const activeChips = [
+    entityLabel(entity),
+    periodLabel,
+    activeReport === 'kartu_stok' && kodeBarang ? `SKU: ${kodeBarang}` : null,
+    statusFilter ? `Status: ${statusFilter}` : null,
+    query ? `Cari: ${query}` : null,
+  ].filter((c): c is string => Boolean(c));
+
+  function openFilterForReport(item: ReportItem, category: string) {
+    onReportChange(item.key);
+    setPendingReport({ ...item, category });
+    setFilterModalOpen(true);
+  }
+
+  function openFilterForActive() {
+    setPendingReport({ ...activeItem, category: effectiveCategory || '' });
+    setFilterModalOpen(true);
+  }
+
+  function confirmFilterModal() {
+    setFilterModalOpen(false);
+    if (pendingReport) setActiveCategory(pendingReport.category);
     setView('detail');
+    onShow();
   }
 
   function exportSummaryCsv() {
@@ -390,7 +440,7 @@ export default function ReportsTab({
     <section style={{ marginTop: 14 }}>
       <style>{`
         @media print {
-          .no-print, .reports-breadcrumb, .reports-params, .reports-actions { display: none !important; }
+          .no-print, .reports-breadcrumb, .reports-params, .reports-actions, .reports-chips { display: none !important; }
           .wms-shell-sidebar, .wms-shell-topbar { display: none !important; }
           .wms-shell-main { margin-left: 0 !important; }
           .wms-shell-content { padding: 0 !important; }
@@ -423,10 +473,10 @@ export default function ReportsTab({
                 <button
                   key={r.key}
                   type="button"
-                  onClick={() => selectReport(r.key, r.category)}
+                  onClick={() => openFilterForReport(r, r.category)}
                   style={{ ...panel, textAlign: 'left', cursor: 'pointer', display: 'grid', gap: 6, border: '1px solid rgba(226,232,240,0.9)' }}
                 >
-                  <div style={{ fontSize: 22 }}>{REPORT_ICONS[r.key] || '📄'}</div>
+                  <span style={iconBox(color)}><ReportIcon name={REPORT_ICONS[r.key] || 'file'} size={20} /></span>
                   <div style={{ fontSize: 13, fontWeight: 800, color: '#0f172a' }}>{r.label}</div>
                   <div style={{ fontSize: 11, color: '#64748b' }}>{r.desc}</div>
                   <div style={{ fontSize: 10, fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{r.category}</div>
@@ -437,7 +487,7 @@ export default function ReportsTab({
           ) : (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 12 }}>
               {REPORT_MENU.map((group) => {
-                const meta = CATEGORY_META[group.category] ?? { icon: '📄', description: '' };
+                const meta = CATEGORY_META[group.category] ?? { icon: 'file' as ReportIconName, description: '' };
                 return (
                   <button
                     key={group.category}
@@ -446,7 +496,7 @@ export default function ReportsTab({
                     style={{ ...panel, textAlign: 'left', cursor: 'pointer', display: 'grid', gap: 8, border: '1px solid rgba(226,232,240,0.9)' }}
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'flex-start' }}>
-                      <div style={{ fontSize: 24 }}>{meta.icon}</div>
+                      <span style={iconBox(color)}><ReportIcon name={meta.icon} size={20} /></span>
                       <span style={{ fontSize: 10, fontWeight: 800, color: '#475569', background: '#F1F5F9', border: '1px solid #E2E8F0', borderRadius: 999, padding: '2px 8px' }}>{group.items.length} laporan</span>
                     </div>
                     <div style={{ fontSize: 13, fontWeight: 800, color: '#0f172a' }}>{group.category}</div>
@@ -465,10 +515,10 @@ export default function ReportsTab({
             <button
               key={item.key}
               type="button"
-              onClick={() => { onReportChange(item.key); setView('detail'); }}
+              onClick={() => openFilterForReport(item, activeCategory || '')}
               style={{ ...panel, textAlign: 'left', cursor: 'pointer', display: 'grid', gap: 6, border: '1px solid rgba(226,232,240,0.9)' }}
             >
-              <div style={{ fontSize: 22 }}>{REPORT_ICONS[item.key] || '📄'}</div>
+              <span style={iconBox(color)}><ReportIcon name={REPORT_ICONS[item.key] || 'file'} size={20} /></span>
               <div style={{ fontSize: 13, fontWeight: 800, color: '#0f172a' }}>{item.label}</div>
               <div style={{ fontSize: 11, color: '#64748b' }}>{item.desc}</div>
             </button>
@@ -488,42 +538,11 @@ export default function ReportsTab({
               <div style={{ fontSize: 11, color: '#64748b', fontWeight: 600 }}>{entityLabel(entity)} · {periodLabel}</div>
             </div>
 
-            <div className="reports-params" style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end', marginTop: 14 }}>
-              <label style={filterLabel}>
-                Bulan
-                <input style={{ ...inputStyle, width: 150 }} type="month" value={month} onChange={(e) => onMonthChange(e.target.value)} />
-              </label>
-              <label style={filterLabel}>
-                Dari
-                <input style={{ ...inputStyle, width: 145 }} type="date" value={fromDate} onChange={(e) => onFromDateChange(e.target.value)} />
-              </label>
-              <label style={filterLabel}>
-                Sampai
-                <input style={{ ...inputStyle, width: 145 }} type="date" value={toDate} onChange={(e) => onToDateChange(e.target.value)} />
-              </label>
-              <button type="button" style={{ ...buttonGhost, ...(allDates ? { borderColor: color, color, background: '#fff7ed' } : {}) }} onClick={onAllDates} disabled={busy}>Semua Periode</button>
-              {activeReport === 'kartu_stok' && (
-                <label style={{ ...filterLabel, flex: 1, minWidth: 220 }}>
-                  Kode Barang
-                  <SearchableSelect value={kodeBarang} onChange={onKodeBarangChange} options={skuOptions} placeholder="Cari kode / nama barang..." allowManual />
-                </label>
-              )}
-              {statusOptions.length > 0 && (
-                <label style={filterLabel}>
-                  Status
-                  <select style={{ ...inputStyle, width: 170 }} value={statusFilter} onChange={(e) => onStatusChange(e.target.value)}>
-                    <option value="">Semua Status</option>
-                    {statusOptions.map((s) => <option key={s} value={s}>{s}</option>)}
-                  </select>
-                </label>
-              )}
-              {activeReport !== 'summary' && activeReport !== 'kartu_stok' && (
-                <label style={{ ...filterLabel, flex: 1, minWidth: 180 }}>
-                  Pencarian
-                  <input style={inputStyle} value={query} onChange={(e) => onQueryChange(e.target.value)} placeholder="Cari kode / nama / outlet..." />
-                </label>
-              )}
-              <button type="button" style={buttonPrimary(color)} onClick={onShow} disabled={busy}>{busy ? 'Memuat...' : 'Tampilkan'}</button>
+            <div className="reports-chips" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginTop: 10 }}>
+              {activeChips.map((c, idx) => (
+                <span key={`${c}-${idx}`} style={chipStyle}>{c}</span>
+              ))}
+              <button type="button" style={{ ...buttonGhost, minHeight: 30, padding: '4px 10px', fontSize: 12 }} onClick={openFilterForActive}>Ubah Filter</button>
             </div>
 
             <div className="reports-actions" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
@@ -588,6 +607,60 @@ export default function ReportsTab({
           </div>
         </div>
       )}
+
+      <DialogModal
+        open={filterModalOpen}
+        title={pendingReport ? `Parameter Laporan: ${pendingReport.label}` : 'Parameter Laporan'}
+        description={pendingReport?.desc}
+        cancelLabel="Batal"
+        confirmLabel="Tampilkan Laporan"
+        onClose={() => setFilterModalOpen(false)}
+        onConfirm={confirmFilterModal}
+        busy={busy}
+        maxWidth={820}
+      >
+        <div style={{ display: 'grid', gap: 14 }}>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+            <label style={filterLabel}>
+              Bulan
+              <input style={{ ...inputStyle, width: 150 }} type="month" value={month} onChange={(e) => onMonthChange(e.target.value)} />
+            </label>
+            <label style={filterLabel}>
+              Dari
+              <input style={{ ...inputStyle, width: 145 }} type="date" value={fromDate} onChange={(e) => onFromDateChange(e.target.value)} />
+            </label>
+            <label style={filterLabel}>
+              Sampai
+              <input style={{ ...inputStyle, width: 145 }} type="date" value={toDate} onChange={(e) => onToDateChange(e.target.value)} />
+            </label>
+            <button type="button" style={{ ...buttonGhost, ...(allDates ? { borderColor: color, color, background: '#fff7ed' } : {}) }} onClick={onAllDates} disabled={busy}>Semua Periode</button>
+          </div>
+
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+            {pendingKey === 'kartu_stok' && (
+              <label style={{ ...filterLabel, flex: 1, minWidth: 220 }}>
+                Kode Barang
+                <SearchableSelect value={kodeBarang} onChange={onKodeBarangChange} options={skuOptions} placeholder="Cari kode / nama barang..." allowManual />
+              </label>
+            )}
+            {pendingStatusOptions.length > 0 && (
+              <label style={filterLabel}>
+                Status
+                <select style={{ ...inputStyle, width: 170 }} value={statusFilter} onChange={(e) => onStatusChange(e.target.value)}>
+                  <option value="">Semua Status</option>
+                  {pendingStatusOptions.map((s) => <option key={s} value={s}>{s}</option>)}
+                </select>
+              </label>
+            )}
+            {pendingKey && pendingKey !== 'summary' && pendingKey !== 'kartu_stok' && (
+              <label style={{ ...filterLabel, flex: 1, minWidth: 180 }}>
+                Pencarian
+                <input style={inputStyle} value={query} onChange={(e) => onQueryChange(e.target.value)} placeholder="Cari kode / nama / outlet..." />
+              </label>
+            )}
+          </div>
+        </div>
+      </DialogModal>
     </section>
   );
 }
@@ -608,3 +681,7 @@ function Empty({ text }: { text: string }) {
 
 const filterLabel: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: '#4b5563', fontWeight: 600 };
 const numTd: React.CSSProperties = { ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' };
+const chipStyle: React.CSSProperties = { display: 'inline-block', padding: '3px 9px', borderRadius: 999, fontSize: 11, fontWeight: 700, color: '#475569', background: '#F1F5F9', border: '1px solid #E2E8F0' };
+function iconBox(color: string): React.CSSProperties {
+  return { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 38, height: 38, borderRadius: 10, background: '#F8FAFC', border: '1px solid #EEF2F7', color };
+}
