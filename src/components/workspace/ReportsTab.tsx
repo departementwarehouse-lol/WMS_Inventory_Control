@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import * as XLSX from 'xlsx';
 import DialogModal from '@/components/ui/DialogModal';
 import SearchableSelect, { type SearchableOption } from '@/components/ui/SearchableSelect';
 import type { ReportsDetailPayload, ReportsPayload, StockItem, WarehouseEntity } from './types';
@@ -228,7 +229,7 @@ function downloadCsv(filename: string, headers: string[], rows: Array<Array<stri
 export default function ReportsTab({
   entity, color, busy, summaryData, detailData, activeReport, onReportChange,
   month, fromDate, toDate, allDates, onMonthChange, onFromDateChange, onToDateChange, onAllDates,
-  statusFilter, onStatusChange, query, onQueryChange, kodeBarang, onKodeBarangChange, onApplyFilters, onShow, pushToast, stockOptions,
+  statusFilter, onStatusChange, query, onQueryChange, kodeBarang, onKodeBarangChange, ekspedisi, onEkspedisiChange, outlet, onOutletChange, onApplyFilters, onShow, pushToast, stockOptions,
 }: {
   entity: WarehouseEntity;
   color: string;
@@ -251,7 +252,11 @@ export default function ReportsTab({
   onQueryChange: (v: string) => void;
   kodeBarang: string;
   onKodeBarangChange: (v: string) => void;
-  onApplyFilters: (filters: { month: string; from: string; to: string; allDates: boolean; status: string; q: string; kodeBarang: string }) => void;
+  ekspedisi: string;
+  onEkspedisiChange: (v: string) => void;
+  outlet: string;
+  onOutletChange: (v: string) => void;
+  onApplyFilters: (filters: { month: string; from: string; to: string; allDates: boolean; status: string; q: string; kodeBarang: string; ekspedisi: string; outlet: string }) => void;
   onShow: () => void;
   pushToast: (tone: 'success' | 'error' | 'info' | 'warning', message: string) => void;
   stockOptions?: StockItem[];
@@ -268,6 +273,8 @@ export default function ReportsTab({
   const [draftStatus, setDraftStatus] = useState(statusFilter);
   const [draftQ, setDraftQ] = useState(query);
   const [draftKodeBarang, setDraftKodeBarang] = useState(kodeBarang);
+  const [draftEkspedisi, setDraftEkspedisi] = useState(ekspedisi);
+  const [draftOutlet, setDraftOutlet] = useState(outlet);
 
   const skuOptions = useMemo<SearchableOption[]>(
     () => (stockOptions ?? []).map((s) => ({
@@ -355,6 +362,8 @@ export default function ReportsTab({
     entityLabel(entity),
     periodLabel,
     activeReport === 'kartu_stok' && kodeBarang ? `SKU: ${kodeBarang}` : null,
+    outlet ? `Outlet: ${outlet}` : null,
+    ekspedisi ? `Ekspedisi: ${ekspedisi}` : null,
     statusFilter ? `Status: ${statusFilter}` : null,
     query ? `Cari: ${query}` : null,
   ].filter((c): c is string => Boolean(c));
@@ -367,6 +376,8 @@ export default function ReportsTab({
     setDraftStatus(statusFilter);
     setDraftQ(query);
     setDraftKodeBarang(kodeBarang);
+    setDraftEkspedisi(ekspedisi);
+    setDraftOutlet(outlet);
   }
 
   function openFilterForReport(item: ReportItem, category: string) {
@@ -393,6 +404,8 @@ export default function ReportsTab({
       status: draftStatus,
       q: draftQ,
       kodeBarang: draftKodeBarang,
+      ekspedisi: draftEkspedisi,
+      outlet: draftOutlet,
     });
     setActiveCategory(pendingReport.category);
     setFilterModalOpen(false);
@@ -446,6 +459,63 @@ export default function ReportsTab({
       detailRows.map((r) => columns.map((c) => formatCell(r[c.key], c.format)))
     );
     pushToast('success', 'Export CSV laporan berhasil diunduh.');
+  }
+
+  function exportExcel() {
+    const wb = XLSX.utils.book_new();
+    if (activeReport === 'summary') {
+      const aoa: Array<Array<string | number>> = [
+        ['LAPORAN OPERASIONAL WMS'],
+        ['Entitas', entityLabel(entity)],
+        ['Periode', periodLabel],
+        [],
+        ['Modul', 'Metrik', 'Nilai'],
+        ['Inbound', 'Total transaksi', inbound.total],
+        ['Inbound', 'Pending QC', inbound.pendingQc],
+        ['Inbound', 'Passed', inbound.passed],
+        ['Inbound', 'Rejected', inbound.rejected],
+        ['Inbound', 'Total qty lolos QC', inbound.totalQty],
+        ['Outbound', 'Total No DO unik', outbound.totalDo],
+        ['Outbound', 'Dalam proses', outbound.dalamProses],
+        ['Outbound', 'Delivered', outbound.delivered],
+        ['Outbound', 'OTD on-time', outbound.otdOnTime],
+        ['Outbound', 'OTD delay', outbound.otdDelay],
+        ['Outbound', 'OTD percent', outbound.otdPercent],
+        ['Opname', 'Total', opname.total],
+        ['Opname', 'Open', opname.open],
+        ['Opname', 'Approved', opname.approved],
+        ['Opname', 'Cancelled', opname.cancelled],
+        ['Opname', 'Total selisih approved', opname.totalSelisihApproved],
+        ['Procurement', 'Total', procurement.total],
+        ['Procurement', 'Pending approval', procurement.pending],
+        ['Procurement', 'Approved', procurement.approved],
+        ['Procurement', 'Ordered', procurement.ordered],
+        ['Procurement', 'Received', procurement.received],
+        ['Procurement', 'Rejected', procurement.rejected],
+        ['Stok FIFO', 'Total SKU', stok.totalSku],
+        ['Stok FIFO', 'Total qty', stok.totalQty],
+        ['Stok FIFO', 'Total nilai FIFO', stok.totalNilaiFifo],
+      ];
+      const ws = XLSX.utils.aoa_to_sheet(aoa);
+      XLSX.utils.book_append_sheet(wb, ws, 'Ringkasan');
+      XLSX.writeFile(wb, `laporan_summary_${entity.toLowerCase()}.xlsx`);
+    } else {
+      if (columns.length === 0) {
+        pushToast('info', 'Belum ada data untuk diekspor.');
+        return;
+      }
+      const header = columns.map((c) => c.label);
+      const data = detailRows.map((r) => columns.map((c) => {
+        const v = r[c.key];
+        if (c.format === 'num' || c.format === 'rupiah' || c.format === 'percent') return Number(v) || 0;
+        return v === null || v === undefined ? '' : String(v);
+      }));
+      const ws = XLSX.utils.aoa_to_sheet([header, ...data]);
+      const sheetName = (activeItem.label.replace(/[\[\]:*?\/\\]/g, ' ').trim() || 'Laporan').slice(0, 31);
+      XLSX.utils.book_append_sheet(wb, ws, sheetName);
+      XLSX.writeFile(wb, `laporan_${activeReport}_${entity.toLowerCase()}.xlsx`);
+    }
+    pushToast('success', 'Export Excel (.xlsx) berhasil diunduh.');
   }
 
   async function copyWhatsApp() {
@@ -577,6 +647,7 @@ export default function ReportsTab({
 
             <div className="reports-actions" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
               <button type="button" style={buttonGhost} onClick={activeReport === 'summary' ? exportSummaryCsv : exportDetailCsv} disabled={busy || (activeReport === 'summary' ? !summaryData : !detailData)}>Export CSV</button>
+              <button type="button" style={buttonGhost} onClick={exportExcel} disabled={busy || (activeReport === 'summary' ? !summaryData : !detailData)}>Export Excel (.xlsx)</button>
               <button type="button" style={buttonGhost} onClick={() => window.print()} disabled={busy}>Cetak / PDF</button>
               <button type="button" style={buttonGhost} onClick={onShow} disabled={busy}>Muat Ulang</button>
               {activeReport === 'summary' && (
@@ -672,6 +743,18 @@ export default function ReportsTab({
               <label style={{ ...filterLabel, flex: 1, minWidth: 220 }}>
                 Kode Barang
                 <SearchableSelect value={draftKodeBarang} onChange={setDraftKodeBarang} options={skuOptions} placeholder="Cari kode / nama barang..." allowManual={false} emptyText="Produk tidak ditemukan" />
+              </label>
+            )}
+            {(pendingKey === 'outbound_do' || pendingKey === 'outbound_otd') && (
+              <label style={{ ...filterLabel, flex: 1, minWidth: 200 }}>
+                Outlet
+                <input style={inputStyle} value={draftOutlet} onChange={(e) => setDraftOutlet(e.target.value)} placeholder="Cari kode / nama outlet..." />
+              </label>
+            )}
+            {pendingKey === 'outbound_do' && (
+              <label style={{ ...filterLabel, minWidth: 180 }}>
+                Ekspedisi
+                <input style={inputStyle} value={draftEkspedisi} onChange={(e) => setDraftEkspedisi(e.target.value)} placeholder="Contoh: JNE" />
               </label>
             )}
             {pendingStatusOptions.length > 0 && (

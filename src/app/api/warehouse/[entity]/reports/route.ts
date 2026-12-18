@@ -51,9 +51,22 @@ export async function GET(
     };
     const whereOf = (arr: any[]) => (arr.length > 0 ? and(...arr) : undefined);
 
+    // Basis tanggal opname: `periode` saat filter bulan dipakai (sinkron tab Opname),
+    // `tanggal_so` hanya bila from/to spesifik, dan tanpa filter saat allDates.
+    const opnameFilterConds = (): any[] => {
+      if (fromRaw || toRaw) {
+        const arr: any[] = [];
+        if (start) arr.push(gte(stockOpname.tanggalSo, start));
+        if (end) arr.push(lte(stockOpname.tanggalSo, end));
+        return arr;
+      }
+      if (!allDates && month) return [eq(stockOpname.periode, month)];
+      return [];
+    };
+
     const inboundWhere = whereOf(dateConds(inboundLog.tanggal));
     const outboundWhere = whereOf(dateConds(outboundLog.tanggalOrder));
-    const opnameWhere = whereOf(dateConds(stockOpname.tanggalSo));
+    const opnameWhere = whereOf(opnameFilterConds());
     const procurementWhere = whereOf(dateConds(pengajuanOrder.tanggalPengajuan));
 
     const deliveredGroup = db
@@ -77,9 +90,11 @@ export async function GET(
     const limit = Math.min(500, Math.max(1, Number(url.searchParams.get('limit') || 500)));
     const like = q ? `%${q}%` : '';
     const kodeBarangParam = (url.searchParams.get('kodeBarang') || '').trim();
+    const ekspedisiParam = (url.searchParams.get('ekspedisi') || '').trim();
+    const outletParam = (url.searchParams.get('outlet') || '').trim();
 
     if (report && report !== 'summary') {
-      const baseFilters = { month, from: start, to: end, allDates, status: statusFilter, q };
+      const baseFilters = { month, from: start, to: end, allDates, status: statusFilter, q, ekspedisi: ekspedisiParam || null, outlet: outletParam || null };
 
       switch (report) {
         case 'valuasi_fifo': {
@@ -379,6 +394,8 @@ export async function GET(
         case 'outbound_do': {
           const conds = [...dateConds(outboundLog.tanggalOrder)];
           if (statusFilter) conds.push(eq(outboundLog.status, statusFilter));
+          if (ekspedisiParam) conds.push(ilike(outboundLog.ekspedisi, `%${ekspedisiParam}%`));
+          if (outletParam) conds.push(or(ilike(outboundLog.namaOutlet, `%${outletParam}%`), ilike(outboundLog.kodeOutlet, `%${outletParam}%`))!);
           if (q) conds.push(or(ilike(outboundLog.noDo, like), ilike(outboundLog.namaOutlet, like), ilike(outboundLog.kodeOutlet, like), ilike(outboundLog.kodeBarang, like), ilike(outboundLog.namaBarang, like))!);
           const where = conds.length ? and(...conds) : undefined;
           const [rows, agg] = await Promise.all([
@@ -406,6 +423,7 @@ export async function GET(
 
         case 'outbound_otd': {
           const conds = [...dateConds(outboundLog.tanggalOrder), sql`upper(trim(${outboundLog.status})) = 'DELIVERED'`];
+          if (outletParam) conds.push(or(ilike(outboundLog.namaOutlet, `%${outletParam}%`), ilike(outboundLog.kodeOutlet, `%${outletParam}%`))!);
           if (q) conds.push(or(ilike(outboundLog.namaOutlet, like), ilike(outboundLog.kodeOutlet, like))!);
           const doGroups = db.select({
             noDo: outboundLog.noDo,
@@ -437,7 +455,7 @@ export async function GET(
         }
 
         case 'opname_list': {
-          const conds = [...dateConds(stockOpname.tanggalSo)];
+          const conds = [...opnameFilterConds()];
           if (statusFilter) conds.push(eq(stockOpname.statusRekonsiliasi, statusFilter));
           if (q) conds.push(or(ilike(stockOpname.kodeBarang, like), ilike(stockOpname.namaBarang, like), ilike(stockOpname.pic, like))!);
           const [rows, agg] = await Promise.all([
@@ -448,7 +466,7 @@ export async function GET(
               approved: sql<number>`(count(*) filter (where upper(trim(${stockOpname.statusRekonsiliasi})) = 'APPROVED'))::int`,
               cancelled: sql<number>`(count(*) filter (where upper(trim(${stockOpname.statusRekonsiliasi})) = 'CANCELLED'))::int`,
               totalSelisihApproved: sql<string>`coalesce(sum(${stockOpname.selisih}) filter (where upper(trim(${stockOpname.statusRekonsiliasi})) = 'APPROVED'), 0)`,
-            }).from(stockOpname).where(whereOf(dateConds(stockOpname.tanggalSo))),
+            }).from(stockOpname).where(whereOf(opnameFilterConds())),
           ]);
           return NextResponse.json({
             ok: true,

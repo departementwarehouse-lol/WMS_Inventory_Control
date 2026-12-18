@@ -86,6 +86,8 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
   const [reportStatus, setReportStatus] = useState('');
   const [reportQ, setReportQ] = useState('');
   const [reportKodeBarang, setReportKodeBarang] = useState('');
+  const [reportEkspedisi, setReportEkspedisi] = useState('');
+  const [reportOutlet, setReportOutlet] = useState('');
   const [reportDetail, setReportDetail] = useState<ReportsDetailPayload | null>(null);
   const [procRows, setProcRows] = useState<ProcurementItem[]>([]);
   const [procQ, setProcQ] = useState('');
@@ -204,6 +206,8 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
       if (reportStatus) qs.set('status', reportStatus);
       if (reportQ) qs.set('q', reportQ);
       if (reportKodeBarang) qs.set('kodeBarang', reportKodeBarang);
+      if (reportEkspedisi) qs.set('ekspedisi', reportEkspedisi);
+      if (reportOutlet) qs.set('outlet', reportOutlet);
       const res = await api(`/api/warehouse/${entity.toLowerCase()}/reports?${qs.toString()}`);
       const json = await res.json();
       if (res.status === 401) return router.replace('/login');
@@ -212,7 +216,7 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
       else setReportDetail(json as ReportsDetailPayload);
     } catch (e: any) { if (!opts?.silent) pushToast('error', e.message || 'Gagal memuat laporan.'); }
     finally { if (!opts?.silent) setBusy(false); }
-  }, [api, entity, reportMonth, reportFrom, reportTo, reportAllDates, reportName, reportStatus, reportQ, reportKodeBarang, router, pushToast]);
+  }, [api, entity, reportMonth, reportFrom, reportTo, reportAllDates, reportName, reportStatus, reportQ, reportKodeBarang, reportEkspedisi, reportOutlet, router, pushToast]);
 
   const loadProc = useCallback(async (opts?: { silent?: boolean }) => {
     if (!opts?.silent) setBusy(true);
@@ -344,7 +348,7 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
           summaryData={reportData}
           detailData={reportDetail}
           activeReport={reportName}
-          onReportChange={(key) => { setReportName(key); setReportStatus(''); setReportQ(''); setReportKodeBarang(''); setReportDetail(null); }}
+          onReportChange={(key) => { setReportName(key); setReportStatus(''); setReportQ(''); setReportKodeBarang(''); setReportEkspedisi(''); setReportOutlet(''); setReportDetail(null); }}
           month={reportMonth}
           fromDate={reportFrom}
           toDate={reportTo}
@@ -359,6 +363,10 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
           onQueryChange={setReportQ}
           kodeBarang={reportKodeBarang}
           onKodeBarangChange={setReportKodeBarang}
+          ekspedisi={reportEkspedisi}
+          onEkspedisiChange={setReportEkspedisi}
+          outlet={reportOutlet}
+          onOutletChange={setReportOutlet}
           onApplyFilters={(f) => {
             setReportMonth(f.month);
             setReportFrom(f.from);
@@ -367,6 +375,8 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
             setReportStatus(f.status);
             setReportQ(f.q);
             setReportKodeBarang(f.kodeBarang);
+            setReportEkspedisi(f.ekspedisi);
+            setReportOutlet(f.outlet);
           }}
           onShow={() => void loadReports()}
           pushToast={pushToast}
