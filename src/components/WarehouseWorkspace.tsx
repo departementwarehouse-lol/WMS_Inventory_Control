@@ -25,7 +25,6 @@ import type {
   OutboundItem,
   OutboundKpi,
   OutboundPagination,
-  ProcurementItem,
   ReportsDetailPayload,
   ReportsPayload,
   StockItem,
@@ -92,9 +91,6 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
   const [reportOutlet, setReportOutlet] = useState('');
   const [reportAccountId, setReportAccountId] = useState('');
   const [reportDetail, setReportDetail] = useState<ReportsDetailPayload | null>(null);
-  const [procRows, setProcRows] = useState<ProcurementItem[]>([]);
-  const [procQ, setProcQ] = useState('');
-  const [procStatus, setProcStatus] = useState('');
   const [outletOptions, setOutletOptions] = useState<OutletLookupRow[]>([]);
 
   const pushToast = useCallback((tone: ToastTone, message: string) => {
@@ -222,19 +218,6 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
     finally { if (!opts?.silent) setBusy(false); }
   }, [api, entity, reportMonth, reportFrom, reportTo, reportAllDates, reportName, reportStatus, reportQ, reportKodeBarang, reportEkspedisi, reportOutlet, reportAccountId, router, pushToast]);
 
-  const loadProc = useCallback(async (opts?: { silent?: boolean }) => {
-    if (!opts?.silent) setBusy(true);
-    try {
-      const qs = new URLSearchParams({ q: procQ });
-      if (procStatus) qs.set('status', procStatus);
-      const res = await api(`/api/warehouse/${entity.toLowerCase()}/procurement?${qs.toString()}`);
-      const json = await res.json();
-      if (res.status === 401) return router.replace('/login');
-      if (!json.ok) throw new Error(json.error || 'Gagal memuat pengajuan order.');
-      setProcRows(json.rows ?? []);
-    } catch (e: any) { if (!opts?.silent) pushToast('error', e.message || 'Gagal memuat pengajuan order.'); }
-    finally { if (!opts?.silent) setBusy(false); }
-  }, [api, entity, procQ, procStatus, router, pushToast]);
 
   const loadOutletOptions = useCallback(async () => {
     try {
@@ -251,9 +234,8 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
     if (tab === 'inbound') void loadInbound();
     if (tab === 'outbound') void loadOutbound();
     if (tab === 'opname') void loadOpname();
-    if (tab === 'procurement') void loadProc();
     if (tab === 'reports') void loadReports();
-  }, [tab, loadSummary, loadInbound, loadOutbound, loadOpname, loadProc, loadReports]);
+  }, [tab, loadSummary, loadInbound, loadOutbound, loadOpname, loadReports]);
 
   useEffect(() => {
     if (tab !== 'outbound') void loadOutbound({ silent: true });
@@ -275,8 +257,8 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
     else if (tab === 'inbound') void loadInbound();
     else if (tab === 'outbound') void loadOutbound();
     else if (tab === 'opname') void loadOpname();
-    else void loadProc();
-  }, [tab, loadSummary, loadInbound, loadOutbound, loadOpname, loadProc]);
+    else if (tab === 'reports') void loadReports();
+  }, [tab, loadSummary, loadInbound, loadOutbound, loadOpname, loadReports]);
 
   const counts = useMemo(() => {
     const activeDo = summary?.activeDoCount ?? 0;
@@ -382,7 +364,7 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
           }} />
       )}
       {tab === 'procurement' && (
-        <ProcurementTab entity={entity} color={color} busy={busy} rows={procRows} query={procQ} statusFilter={procStatus} onQueryChange={setProcQ} onStatusChange={setProcStatus} onSearch={() => void loadProc()} postJson={postJson} pushToast={pushToast} setBusy={setBusy} onReload={async () => { await loadProc({ silent: true }); await loadSummary({ silent: true }); }} stockOptions={stock} user={user} />
+        <ProcurementTab entity={entity} color={color} busy={busy} postJson={postJson} pushToast={pushToast} setBusy={setBusy} onReload={async () => { await loadSummary({ silent: true }); }} stockOptions={stock} user={user} />
       )}
       {tab === 'reports' && (
         <ReportsTab

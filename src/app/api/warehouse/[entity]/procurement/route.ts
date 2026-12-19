@@ -17,7 +17,7 @@ const ALLOWED_STATUS = ['PENDING_APPROVAL','APPROVED','REJECTED','ON_PROGRESS','
 type ProcurementStatus = (typeof ALLOWED_STATUS)[number];
 function normalizeStatus(value: unknown): ProcurementStatus | null { const s = String(value ?? '').trim().toUpperCase(); return (ALLOWED_STATUS as readonly string[]).includes(s) ? (s as ProcurementStatus) : null; }
 function roleUpper(role: unknown): string { return String(role ?? '').trim().toUpperCase(); }
-function canCreateProcurement(role: unknown): boolean { return ['STAFF','FINANCE','SPV','SUPERVISOR','HOD'].includes(roleUpper(role)); }
+function canCreateProcurement(role: unknown): boolean { return ['STAFF','FINANCE','SPV','SUPERVISOR','HOD','SUPER_ADMIN'].includes(roleUpper(role)); }
 function isViewer(role: unknown): boolean { return roleUpper(role) === 'VIEWER'; }
 function normalizeJenisDokumen(value: unknown): 'TANPA_KESEPAKATAN' | 'DENGAN_KESEPAKATAN' { const s = String(value ?? '').trim().toUpperCase(); return s === 'DENGAN_KESEPAKATAN' ? 'DENGAN_KESEPAKATAN' : 'TANPA_KESEPAKATAN'; }
 
@@ -186,13 +186,13 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ en
 
     const action = String(body.action ?? '').trim().toLowerCase(); const actor = session.namaLengkap || session.username; const now = new Date();
     if (action === 'approve' || action === 'reject' || action === 'cancel') {
-      if (!canManageUsers(session.role)) return jsonError('Akses ditolak. Hanya SPV/SUPERVISOR/HOD yang dapat melakukan approval/pembatalan PO.', 403);
+      if (!canManageUsers(session.role)) return jsonError('Akses ditolak. Hanya SPV/SUPERVISOR/HOD/SUPER_ADMIN yang dapat melakukan approval/pembatalan PO.', 403);
       if (action === 'approve') {
-        if (existing.status === 'CANCELLED' || existing.status === 'COMPLETED') return jsonError('PO dengan status ini tidak dapat disetujui.');
+        if (existing.status !== 'PENDING_APPROVAL') return jsonError('Hanya PO dengan status PENDING_APPROVAL yang dapat disetujui.');
         // Idempotensi tanpa transaksi (neon-http): klaim header hanya jika belum APPROVED.
         const claimed = await db.update(pengajuanOrder)
           .set({ status: 'APPROVED', approvedBy: actor, approvedAt: now, alasanTolak: null })
-          .where(and(eq(pengajuanOrder.id, id), ne(pengajuanOrder.status, 'APPROVED')))
+          .where(and(eq(pengajuanOrder.id, id), eq(pengajuanOrder.status, 'PENDING_APPROVAL')))
           .returning(headerFields);
         const items = await db.select().from(pengajuanOrderItems).where(eq(pengajuanOrderItems.pengajuanId, id));
 
@@ -238,14 +238,15 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ en
       }
       if (action === 'reject') {
         const alasan = String(body.alasanTolak ?? '').trim(); if (!alasan) return jsonError('Alasan penolakan wajib diisi.');
-        if (existing.status === 'CANCELLED' || existing.status === 'COMPLETED') return jsonError('PO dengan status ini tidak dapat ditolak.');
-        const updated = await db.update(pengajuanOrder).set({ status: 'REJECTED', approvedBy: actor, approvedAt: now, alasanTolak: alasan }).where(eq(pengajuanOrder.id, id)).returning(headerFields);
+        if (existing.status !== 'PENDING_APPROVAL') return jsonError('Hanya PO dengan status PENDING_APPROVAL yang dapat ditolak.');
+        const updated = await db.update(pengajuanOrder).set({ status: 'REJECTED', approvedBy: actor, approvedAt: now, alasanTolak: alasan }).where(and(eq(pengajuanOrder.id, id), eq(pengajuanOrder.status, 'PENDING_APPROVAL'))).returning(headerFields);
         const items = await db.select().from(pengajuanOrderItems).where(eq(pengajuanOrderItems.pengajuanId, id));
-        return NextResponse.json({ ok: true, entity, row: updated[0] ? mapHeader(updated[0], items) : null });
+        return NextResponse.json({ ok: true, entity, row: updated[0] ? mapHeader(updated[0], items) : mapHeader(existing, items) });
       }
-      const updated = await db.update(pengajuanOrder).set({ status: 'CANCELLED' }).where(eq(pengajuanOrder.id, id)).returning(headerFields);
+      if (existing.status === 'CANCELLED' || existing.status === 'COMPLETED') return jsonError('PO dengan status ini tidak dapat dibatalkan.');
+      const updated = await db.update(pengajuanOrder).set({ status: 'CANCELLED' }).where(and(eq(pengajuanOrder.id, id), ne(pengajuanOrder.status, 'CANCELLED'), ne(pengajuanOrder.status, 'COMPLETED'))).returning(headerFields);
       const items = await db.select().from(pengajuanOrderItems).where(eq(pengajuanOrderItems.pengajuanId, id));
-      return NextResponse.json({ ok: true, entity, row: updated[0] ? mapHeader(updated[0], items) : null });
+      return NextResponse.json({ ok: true, entity, row: updated[0] ? mapHeader(updated[0], items) : mapHeader(existing, items) });
     }
 
     const existingItems = await db.select().from(pengajuanOrderItems).where(eq(pengajuanOrderItems.pengajuanId, id));
@@ -277,9 +278,13 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ en
     const nextPihakKeduaNama = body.pihakKeduaNama !== undefined ? (String(body.pihakKeduaNama ?? '').trim() || null) : (existing.pihakKeduaNama ?? null);
     if (nextJenisDokumen === 'DENGAN_KESEPAKATAN' && !nextPihakKeduaNama) return jsonError('Nama pihak kedua wajib diisi untuk dokumen dengan kesepakatan.');
 
-    let nextStatus = normalizeStatus(body.status);
+    const requestedStatus = normalizeStatus(body.status);
+    let nextStatus = requestedStatus;
     if (!nextStatus) { const current = normalizeStatus(existing.status); if (current === 'PENDING_APPROVAL' || current === 'APPROVED' || current === 'REJECTED') nextStatus = current; else if (totalTerealisasi <= 0) nextStatus = 'ON_PROGRESS'; else if (totalTerealisasi < totalQty) nextStatus = 'PARTIAL'; else nextStatus = 'COMPLETED'; }
-    if (!canManageUsers(session.role) && (nextStatus === 'APPROVED' || nextStatus === 'REJECTED')) return jsonError('Akses ditolak. Hanya SPV/SUPERVISOR/HOD yang dapat menetapkan status approval.', 403);
+    if (requestedStatus && !canManageUsers(session.role) && ['CANCELLED', 'COMPLETED', 'APPROVED', 'REJECTED'].includes(requestedStatus)) {
+      return jsonError('Akses ditolak. Role Anda tidak dapat mengubah status PO secara manual ke status tersebut.', 403);
+    }
+    if (!canManageUsers(session.role) && (nextStatus === 'APPROVED' || nextStatus === 'REJECTED')) return jsonError('Akses ditolak. Hanya SPV/SUPERVISOR/HOD/SUPER_ADMIN yang dapat menetapkan status approval.', 403);
 
     const updated = await db.update(pengajuanOrder).set({
       qtyOrder: String(totalQty), qtyTerealisasi: String(totalTerealisasi), hargaSatuan: String(nextHargaSatuan), totalNilai: String(nextTotalNilai), status: nextStatus,

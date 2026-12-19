@@ -15,8 +15,11 @@ function toNum(v: unknown): number {
   const n = typeof v === 'number' ? v : Number(v);
   return Number.isFinite(n) ? n : 0;
 }
-function isViewer(role: unknown): boolean {
-  return String(role ?? '').trim().toUpperCase() === 'VIEWER';
+function roleUpper(role: unknown): string {
+  return String(role ?? '').trim().toUpperCase();
+}
+function canCreateProcurement(role: unknown): boolean {
+  return ['STAFF', 'FINANCE', 'SPV', 'SUPERVISOR', 'HOD', 'SUPER_ADMIN'].includes(roleUpper(role));
 }
 
 async function generateNoPo(db: any, entity: WarehouseEntity, tanggal: string): Promise<string> {
@@ -40,7 +43,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ ent
     const ctx = await requireWarehouseContext(entityParam);
     if (!ctx.ok) return ctx.response;
     const { db, entity, session } = ctx;
-    if (isViewer(session.role)) return jsonError('Akses ditolak. VIEWER tidak dapat import PO.', 403);
+    if (!canCreateProcurement(session.role)) return jsonError('Akses ditolak. Role Anda tidak dapat import PO.', 403);
 
     const body = await request.json().catch(() => null) as { rows?: Array<Record<string, unknown>> } | null;
     const rows = Array.isArray(body?.rows) ? body!.rows : null;
