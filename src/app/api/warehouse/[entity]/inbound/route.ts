@@ -15,7 +15,7 @@ function isViewer(role: unknown): boolean {
   return String(role ?? '').trim().toUpperCase() === 'VIEWER';
 }
 
-const ALLOWED_QC_STATUS = ['PENDING_QC', 'PASSED', 'PARTIAL', 'REJECTED'] as const;
+const ALLOWED_QC_STATUS = ['PENDING_QC', 'PENDING_PUTAWAY', 'PASSED', 'PARTIAL', 'REJECTED'] as const;
 function normalizeQcStatus(value: unknown): string | null {
   const s = String(value ?? '').trim().toUpperCase();
   return (ALLOWED_QC_STATUS as readonly string[]).includes(s) ? s : null;
@@ -48,9 +48,10 @@ export async function GET(
 
     const rawStatus = (url.searchParams.get('status') || '').trim().toUpperCase();
     let statusFilter: string | null = null;
+    const specialStatus = rawStatus === 'PUTAWAY_QUEUE' || rawStatus === 'KARANTINA';
     if (rawStatus && rawStatus !== 'ALL') {
-      if (!(ALLOWED_QC_STATUS as readonly string[]).includes(rawStatus)) {
-        return jsonError('Parameter status tidak valid. Gunakan ALL, PENDING_QC, PASSED, PARTIAL, atau REJECTED.');
+      if (!specialStatus && !(ALLOWED_QC_STATUS as readonly string[]).includes(rawStatus)) {
+        return jsonError('Parameter status tidak valid. Gunakan ALL, PENDING_QC, PENDING_PUTAWAY, PASSED, PARTIAL, REJECTED, PUTAWAY_QUEUE, atau KARANTINA.');
       }
       statusFilter = rawStatus;
     }
@@ -74,7 +75,13 @@ export async function GET(
         )
       );
     }
-    if (statusFilter) conditions.push(eq(inboundLog.statusQc, statusFilter));
+    if (statusFilter === 'PUTAWAY_QUEUE') {
+      conditions.push(or(eq(inboundLog.statusQc, 'PENDING_QC'), eq(inboundLog.statusQc, 'PENDING_PUTAWAY')));
+    } else if (statusFilter === 'KARANTINA') {
+      conditions.push(or(eq(inboundLog.statusQc, 'PARTIAL'), eq(inboundLog.statusQc, 'REJECTED'), sql`${inboundLog.qtyReject} > 0`));
+    } else if (statusFilter) {
+      conditions.push(eq(inboundLog.statusQc, statusFilter));
+    }
 
     const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
     const [rows, statusGroups, kpiRows] = await Promise.all([
@@ -117,17 +124,24 @@ export async function GET(
         .where(dateWhere),
     ]);
 
-    const counts = { PENDING_QC: 0, PASSED: 0, PARTIAL: 0, REJECTED: 0, ALL: 0 };
+    const counts = { PENDING_QC: 0, PENDING_PUTAWAY: 0, PASSED: 0, PARTIAL: 0, REJECTED: 0, PUTAWAY_QUEUE: 0, KARANTINA: 0, ALL: 0 };
     for (const g of statusGroups) {
       const key = String(g.statusQc || '').toUpperCase();
       const total = toNum(g.total);
       counts.ALL += total;
-      if (key === 'PENDING_QC' || key === 'PASSED' || key === 'PARTIAL' || key === 'REJECTED') {
-        counts[key] += total;
+      if (key === 'PENDING_QC' || key === 'PENDING_PUTAWAY' || key === 'PASSED' || key === 'PARTIAL' || key === 'REJECTED') {
+        (counts as any)[key] += total;
       }
     }
+    counts.PUTAWAY_QUEUE = counts.PENDING_QC + counts.PENDING_PUTAWAY;
+    // Karantina: PARTIAL/REJECTED atau qty_reject > 0 (tambahan dihitung terpisah).
+    const karantinaExtra = await db
+      .select({ total: sql<number>`count(*)::int` })
+      .from(inboundLog)
+      .where(dateWhere ? and(dateWhere, sql`${inboundLog.qtyReject} > 0`, sql`upper(trim(${inboundLog.statusQc})) not in ('PARTIAL','REJECTED')`) : and(sql`${inboundLog.qtyReject} > 0`, sql`upper(trim(${inboundLog.statusQc})) not in ('PARTIAL','REJECTED')`));
+    counts.KARANTINA = counts.PARTIAL + counts.REJECTED + toNum(karantinaExtra[0]?.total);
     const kpi = {
-      pendingQc: counts.PENDING_QC,
+      pendingQc: counts.PUTAWAY_QUEUE,
       totalLolosQc: toNum(kpiRows[0]?.totalLolosQc),
       totalReject: toNum(kpiRows[0]?.totalReject),
       totalSupplier: toNum(kpiRows[0]?.totalSupplier),

@@ -68,9 +68,12 @@ export type InboundItem = {
 
 export type InboundCounts = {
   PENDING_QC: number;
+  PENDING_PUTAWAY?: number;
   PASSED: number;
   PARTIAL: number;
   REJECTED: number;
+  PUTAWAY_QUEUE?: number;
+  KARANTINA?: number;
   ALL: number;
 };
 

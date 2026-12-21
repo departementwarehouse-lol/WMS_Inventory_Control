@@ -353,11 +353,125 @@ export async function PATCH(
     const ctx = await requireWarehouseContext(entityParam);
     if (!ctx.ok) return ctx.response;
     const { db, entity, session } = ctx;
-    if (isViewer(session.role)) return jsonError('Akses ditolak. VIEWER tidak dapat mengubah status DO.', 403);
+    if (isViewer(session.role)) return jsonError('Akses ditolak. VIEWER tidak dapat mengubah data DO.', 403);
 
     const body = await request.json().catch(() => null) as Record<string, unknown> | null;
     if (!body) return jsonError('Body JSON tidak valid.');
 
+    const action = String(body.action ?? '').trim().toLowerCase();
+
+    // --- batch_status: update banyak baris sekaligus ---
+    if (action === 'batch_status') {
+      const idsRaw = Array.isArray(body.ids) ? body.ids : [];
+      const ids = Array.from(new Set(idsRaw.map((v) => Number(v)).filter((n) => Number.isFinite(n) && n > 0)));
+      const nextStatus = normalizeStatus(body.status);
+      const allowedBatch: OutboundStatus[] = ['PICKED', 'DISPATCHED', 'DELIVERED'];
+      if (ids.length === 0) return jsonError('ids wajib diisi (minimal 1).');
+      if (!nextStatus || !allowedBatch.includes(nextStatus)) {
+        return jsonError('Status batch tidak valid. Gunakan PICKED, DISPATCHED, atau DELIVERED.');
+      }
+
+      const rows = await db.select().from(outboundLog).where(inArray(outboundLog.id, ids));
+      if (rows.length === 0) return jsonError('DO tidak ditemukan.', 404);
+
+      // Validasi transisi per baris; kumpulkan yang boleh diupdate.
+      const eligible = rows.filter((r) => canTransitionOutboundStatus((normalizeStatus(r.status) || 'DRAFT') as OutboundStatus, nextStatus));
+      if (eligible.length === 0) {
+        return jsonError(`Tidak ada baris yang dapat dipindahkan ke ${nextStatus} (transisi tidak diizinkan).`, 409);
+      }
+
+      // Cek stok untuk DRAFT -> PICKED.
+      if (nextStatus === 'PICKED') {
+        const qtyBySku = new Map<string, number>();
+        for (const row of eligible) {
+          const from = (normalizeStatus(row.status) || 'DRAFT') as OutboundStatus;
+          if (from === 'DRAFT') {
+            qtyBySku.set(row.kodeBarang, (qtyBySku.get(row.kodeBarang) || 0) + toNum(row.qty));
+          }
+        }
+        for (const [kodeBarang, qtyNeeded] of qtyBySku.entries()) {
+          const saldo = await getCurrentSaldo(db, kodeBarang);
+          if (qtyNeeded > saldo) {
+            return jsonError(`Stok tidak cukup untuk ${kodeBarang} saat PICKED. Saldo: ${saldo}, diminta: ${qtyNeeded}.`, 409);
+          }
+        }
+      }
+
+      const today = getTodayWitaIso();
+      const tanggalInput = normalizeDateToWitaIso(body.tanggal) || today;
+      const updatedRows: any[] = [];
+      for (const row of eligible) {
+        const rowUpdates: Record<string, unknown> = { status: nextStatus };
+        if (nextStatus === 'PICKED') rowUpdates.tanggalPick = tanggalInput;
+        if (nextStatus === 'DISPATCHED') rowUpdates.tanggalDispatch = tanggalInput;
+        if (nextStatus === 'DELIVERED') {
+          rowUpdates.tglAktualTiba = tanggalInput;
+          rowUpdates.selisihHari = computeSelisihHari({ tanggalOrder: row.tanggalOrder, tglAktualTiba: tanggalInput, leadTimeHari: row.leadTimeHari ?? null });
+        }
+        const updated = await db
+          .update(outboundLog)
+          .set(rowUpdates)
+          .where(eq(outboundLog.id, row.id))
+          .returning({ id: outboundLog.id, noDo: outboundLog.noDo, status: outboundLog.status, selisihHari: outboundLog.selisihHari, tanggalPick: outboundLog.tanggalPick, tanggalDispatch: outboundLog.tanggalDispatch, tglAktualTiba: outboundLog.tglAktualTiba });
+        if (updated[0]) updatedRows.push(updated[0]);
+      }
+
+      return NextResponse.json({
+        ok: true,
+        entity,
+        action: 'batch_status',
+        to: nextStatus,
+        requested: ids.length,
+        matched: rows.length,
+        updatedCount: updatedRows.length,
+        skipped: rows.length - updatedRows.length,
+        rows: updatedRows,
+      });
+    }
+
+    // --- update_dates: edit tanggal per baris ---
+    if (action === 'update_dates') {
+      const id = body.id !== undefined && body.id !== null ? Number(body.id) : NaN;
+      if (!Number.isFinite(id) || id <= 0) return jsonError('id wajib diisi untuk update_dates.');
+
+      const rows = await db.select().from(outboundLog).where(eq(outboundLog.id, id)).limit(1);
+      if (rows.length === 0) return jsonError('DO tidak ditemukan.', 404);
+      const row = rows[0];
+
+      const updates: Record<string, unknown> = {};
+      if (body.tanggalPick !== undefined) {
+        const v = String(body.tanggalPick ?? '').trim();
+        updates.tanggalPick = v ? (normalizeDateToWitaIso(v) || null) : null;
+        if (v && !updates.tanggalPick) return jsonError('tanggalPick tidak valid.');
+      }
+      if (body.tanggalDispatch !== undefined) {
+        const v = String(body.tanggalDispatch ?? '').trim();
+        updates.tanggalDispatch = v ? (normalizeDateToWitaIso(v) || null) : null;
+        if (v && !updates.tanggalDispatch) return jsonError('tanggalDispatch tidak valid.');
+      }
+      if (body.tglAktualTiba !== undefined) {
+        const v = String(body.tglAktualTiba ?? '').trim();
+        const parsed = v ? normalizeDateToWitaIso(v) : null;
+        if (v && !parsed) return jsonError('tglAktualTiba tidak valid.');
+        updates.tglAktualTiba = parsed;
+        if (parsed) {
+          updates.selisihHari = computeSelisihHari({ tanggalOrder: row.tanggalOrder, tglAktualTiba: parsed, leadTimeHari: row.leadTimeHari ?? null });
+        } else {
+          updates.selisihHari = null;
+        }
+      }
+      if (Object.keys(updates).length === 0) return jsonError('Tidak ada tanggal yang diperbarui.');
+
+      const updated = await db
+        .update(outboundLog)
+        .set(updates)
+        .where(eq(outboundLog.id, id))
+        .returning({ id: outboundLog.id, noDo: outboundLog.noDo, status: outboundLog.status, tanggalPick: outboundLog.tanggalPick, tanggalDispatch: outboundLog.tanggalDispatch, tglAktualTiba: outboundLog.tglAktualTiba, selisihHari: outboundLog.selisihHari });
+
+      return NextResponse.json({ ok: true, entity, action: 'update_dates', row: updated[0] ?? null });
+    }
+
+    // --- default: transisi status (perilaku lama) ---
     const noDo = String(body.noDo ?? '').trim();
     const id = body.id !== undefined && body.id !== null ? Number(body.id) : null;
     const nextStatus = normalizeStatus(body.status);
@@ -409,8 +523,6 @@ export async function PATCH(
     if (nextStatus === 'DELIVERED') {
       const tglAktualTiba = normalizeDateToWitaIso(body.tglAktualTiba) || today;
       updates.tglAktualTiba = tglAktualTiba;
-      // compute selisihHari per row (same formula; leadTime may differ per row but usually same)
-      // We'll set per-row in loop below.
     }
     if (nextStatus === 'CANCELLED') {
       updates.catatan = String(body.catatan ?? rows[0].catatan ?? '').trim() || rows[0].catatan;
@@ -419,16 +531,13 @@ export async function PATCH(
       updates.catatan = String(body.catatan ?? '').trim() || null;
     }
 
-    const updatedRows = [] as any[];
+    const updatedRows: any[] = [];
     for (const row of rows) {
       const rowUpdates = { ...updates };
       if (nextStatus === 'DELIVERED') {
         const tglAktualTiba = String(rowUpdates.tglAktualTiba || getTodayWitaIso());
-        const leadTimeHari = row.leadTimeHari ?? null;
-        const selisih = computeSelisihHari({ tanggalOrder: row.tanggalOrder, tglAktualTiba, leadTimeHari });
-        rowUpdates.selisihHari = selisih;
+        rowUpdates.selisihHari = computeSelisihHari({ tanggalOrder: row.tanggalOrder, tglAktualTiba, leadTimeHari: row.leadTimeHari ?? null });
       }
-
       const updated = await db
         .update(outboundLog)
         .set(rowUpdates)

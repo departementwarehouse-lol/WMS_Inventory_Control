@@ -72,6 +72,7 @@ export default function AppShell({
   const [mobileOpen, setMobileOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [darkSidebar, setDarkSidebar] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   const isLoggedIn = !!user;
@@ -90,6 +91,23 @@ export default function AppShell({
     document.addEventListener('mousedown', onDocDown);
     return () => document.removeEventListener('mousedown', onDocDown);
   }, []);
+
+  useEffect(() => {
+    try {
+      const v = window.localStorage.getItem('wms.sidebar.dark');
+      setDarkSidebar(v === '1');
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('wms.sidebar.dark', darkSidebar ? '1' : '0');
+    } catch {
+      /* ignore */
+    }
+  }, [darkSidebar]);
 
   async function handleLogout() {
     setLoggingOut(true);
@@ -119,10 +137,12 @@ export default function AppShell({
   const brandColor = activeModule === 'epic' ? '#EA580C' : activeModule === 'gea' ? '#1D4ED8' : '#0f172a';
   const brandSoft = activeModule === 'epic' ? '#FFF7ED' : activeModule === 'gea' ? '#EFF6FF' : '#F8FAFC';
   const brandLogo = activeModule === 'epic' ? '/images/logo-epic.png' : activeModule === 'gea' ? '/images/logo-gea.png' : '/images/logo-anemone.png';
+  const activeBg = darkSidebar ? '#1E293B' : brandSoft;
+  const activeBorder = darkSidebar ? '#334155' : 'transparent';
 
   const SideLink = ({ href, label, active, disabled, icon }: { href?: string; label: string; active?: boolean; disabled?: boolean; icon: IconName }) => {
     const className = `wms-side-link ${active ? 'is-active' : ''} ${disabled ? 'is-disabled' : ''}`;
-    const style = active ? { color: brandColor, background: brandSoft, borderColor: `${brandColor}22` } : undefined;
+    const style = active ? { color: brandColor, background: activeBg, borderColor: darkSidebar ? '#334155' : `${brandColor}22` } : undefined;
     const content = (
       <>
         <span className="wms-side-link-icon" style={{ color: active ? brandColor : undefined }}><Icon name={icon} /></span>
@@ -138,7 +158,7 @@ export default function AppShell({
     const className = `wms-side-link ${active ? 'is-active' : ''} ${disabled ? 'is-disabled' : ''}`;
     const accent = label.includes('EPIC') ? '#EA580C' : '#1D4ED8';
     const soft = label.includes('EPIC') ? '#FFF7ED' : '#EFF6FF';
-    const style = active ? { color: accent, background: soft, borderColor: `${accent}22` } : undefined;
+    const style = active ? { color: accent, background: darkSidebar ? '#1E293B' : soft, borderColor: darkSidebar ? '#334155' : `${accent}22` } : undefined;
     const content = (
       <>
         <img src={logo} alt={label} className="wms-entity-logo" style={{ borderColor: active ? `${accent}44` : '#E2E8F0' }} />
@@ -154,7 +174,7 @@ export default function AppShell({
     <div className="wms-shell" data-entity-theme={theme}>
       <div className={`wms-shell-overlay ${mobileOpen ? 'is-mobile-open' : ''}`} onClick={() => setMobileOpen(false)} />
 
-      <aside className={`wms-shell-sidebar ${collapsed ? 'is-collapsed' : ''} ${mobileOpen ? 'is-mobile-open' : ''}`}>
+      <aside className={`wms-shell-sidebar ${collapsed ? 'is-collapsed' : ''} ${mobileOpen ? 'is-mobile-open' : ''} ${darkSidebar ? 'is-dark' : ''}`}>
         <div className="wms-side-brand">
           <div className="wms-side-brand-logo">
             <img src={brandLogo} alt={brandName} style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }} />
@@ -191,7 +211,7 @@ export default function AppShell({
                       className={`wms-side-link ${active ? 'is-active' : ''}`}
                       onClick={() => { workspaceNav.onTabChange(t.key); setMobileOpen(false); }}
                       title={t.label}
-                      style={active ? { color: brandColor, background: brandSoft, borderColor: 'transparent' } : undefined}
+                      style={active ? { color: brandColor, background: activeBg, borderColor: activeBorder } : undefined}
                     >
                       <span className="wms-side-link-icon" style={{ color: active ? brandColor : undefined }}><Icon name={t.icon} /></span>
                       {!collapsed && <span style={{ flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t.label}</span>}
@@ -223,6 +243,16 @@ export default function AppShell({
               <div className="wms-side-user-meta">{role} · Scope {scopeLabel(scope)}</div>
             </div>
           )}
+          <button
+            type="button"
+            className="wms-btn wms-side-theme-toggle"
+            style={{ width: '100%', minHeight: 38, marginBottom: 8 }}
+            onClick={() => setDarkSidebar((v) => !v)}
+            aria-pressed={darkSidebar}
+            title={darkSidebar ? 'Aktifkan sidebar terang' : 'Aktifkan sidebar gelap'}
+          >
+            {collapsed ? (darkSidebar ? '☀' : '☾') : (darkSidebar ? 'Sidebar Terang' : 'Sidebar Gelap')}
+          </button>
           {isLoggedIn ? (
             <button type="button" className="wms-btn" style={{ width: '100%', minHeight: 38 }} onClick={() => void handleLogout()} disabled={loggingOut} title="Logout">
               {collapsed ? <span style={{ fontSize: 16, lineHeight: 1 }}>⎋</span> : (loggingOut ? 'Logout...' : 'Logout')}

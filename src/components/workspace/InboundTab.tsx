@@ -87,6 +87,7 @@ export default function InboundTab({
   const [page, setPage] = useState(1);
   const [qcRow, setQcRow] = useState<InboundItem | null>(null);
   const [qcForm, setQcForm] = useState<QcForm | null>(null);
+  const [quick, setQuick] = useState<{ mode: 'putaway' | 'karantina'; row: InboundItem } | null>(null);
   useEffect(() => { setPage(1); }, [query, rows]);
 
   const skuOptions = useMemo<SearchableOption[]>(() => {
@@ -141,21 +142,42 @@ export default function InboundTab({
     }
   }
 
+  async function submitQuickAction() {
+    if (!quick) return;
+    const r = quick.row;
+    const qtyDiterima = Number(r.qtyDiterima) > 0 ? Number(r.qtyDiterima) : Number(r.qtyTarget ?? 0);
+    const qtyReject = quick.mode === 'karantina' ? Math.max(0, Number(r.qtyReject || 0) || qtyDiterima) : 0;
+    const qtyLolosQc = quick.mode === 'putaway' ? Math.max(0, qtyDiterima - qtyReject) : Math.max(0, qtyDiterima - qtyReject);
+    const payload: InboundQcPayload = {
+      id: r.id,
+      tanggal: r.tanggal || todayWitaIso(),
+      qtyDiterima,
+      qtyLolosQc: quick.mode === 'putaway' ? (Number(r.qtyLolosQc) > 0 ? Number(r.qtyLolosQc) : qtyDiterima) : 0,
+      qtyReject: quick.mode === 'putaway' ? Number(r.qtyReject || 0) : (qtyDiterima > 0 ? qtyDiterima : Number(r.qtyReject || 0)),
+      statusQc: quick.mode === 'putaway' ? 'PASSED' : 'REJECTED',
+      pic: r.pic || user?.namaLengkap || '',
+      catatan: quick.mode === 'putaway'
+        ? [r.catatan || '', '[Putaway selesai via web]'].filter(Boolean).join(' ').trim()
+        : [r.catatan || '', '[Dipindahkan ke karantina via web]'].filter(Boolean).join(' ').trim(),
+    };
+    const ok = await onQcSubmit(payload);
+    if (ok) setQuick(null);
+  }
+
   const paged = paginate(rows, page, 10);
 
   const statusTabs = [
-    { value: 'PENDING_QC', label: 'Menunggu QC', count: counts?.PENDING_QC ?? 0 },
-    { value: 'PASSED', label: 'Lolos QC', count: counts?.PASSED ?? 0 },
-    { value: 'PARTIAL', label: 'Partial', count: counts?.PARTIAL ?? 0 },
-    { value: 'REJECTED', label: 'Reject', count: counts?.REJECTED ?? 0 },
     { value: '', label: 'Semua', count: counts?.ALL ?? 0 },
+    { value: 'PUTAWAY_QUEUE', label: 'Antrean Putaway', count: counts?.PUTAWAY_QUEUE ?? ((counts?.PENDING_QC ?? 0) + (counts?.PENDING_PUTAWAY ?? 0)) },
+    { value: 'KARANTINA', label: 'Karantina', count: counts?.KARANTINA ?? ((counts?.PARTIAL ?? 0) + (counts?.REJECTED ?? 0)) },
+    { value: 'PASSED', label: 'Lolos QC', count: counts?.PASSED ?? 0 },
   ];
 
   return (
     <section style={{ marginTop: 14 }}>
       <div style={{ ...kpiGrid, gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, marginBottom: 12 }}>
         {[
-          { label: 'MENUNGGU QC', value: fmtNum(kpi?.pendingQc ?? 0), accent: '#B45309' },
+          { label: 'ANTREAN PUTAWAY', value: fmtNum(kpi?.pendingQc ?? 0), accent: '#B45309' },
           { label: 'TOTAL QC PASS', value: fmtNum(kpi?.totalLolosQc ?? 0), accent: '#047857' },
           { label: 'TOTAL KARANTINA', value: fmtNum(kpi?.totalReject ?? 0), accent: '#B91C1C' },
           { label: 'SUPPLIER', value: fmtNum(kpi?.totalSupplier ?? 0), accent: '#1D4ED8' },
@@ -232,7 +254,8 @@ export default function InboundTab({
               {paged.length === 0 ? (
                 <tr><td style={td} colSpan={11}><span style={{ color: '#6b7280' }}>Belum ada data inbound.</span></td></tr>
               ) : paged.map((r) => {
-                const pendingQc = String(r.statusQc || '').toUpperCase() === 'PENDING_QC';
+                const statusUpper = String(r.statusQc || '').toUpperCase();
+                const pendingQc = statusUpper === 'PENDING_QC' || statusUpper === 'PENDING_PUTAWAY';
                 return (
                   <tr key={r.id}>
                     <td style={td}>{r.tanggal}</td>
@@ -257,9 +280,21 @@ export default function InboundTab({
                     <td style={td}>{r.pic || '-'}</td>
                     <td style={td}>
                       {!viewer && (
-                        <button type="button" className="wms-btn" style={{ minHeight: 32, padding: '6px 10px' }} onClick={() => openQc(r)} disabled={busy}>
-                          Terima &amp; QC
-                        </button>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          <button type="button" className="wms-btn" style={{ minHeight: 30, padding: '5px 8px', fontSize: 11 }} onClick={() => openQc(r)} disabled={busy}>
+                            Terima &amp; QC
+                          </button>
+                          {pendingQc && (
+                            <button type="button" className="wms-btn" style={{ minHeight: 30, padding: '5px 8px', fontSize: 11, borderColor: '#86EFAC', color: '#166534', background: '#F0FDF4' }} onClick={() => setQuick({ mode: 'putaway', row: r })} disabled={busy}>
+                              Selesai Putaway
+                            </button>
+                          )}
+                          {String(r.statusQc || '').toUpperCase() !== 'REJECTED' && (
+                            <button type="button" className="wms-btn" style={{ minHeight: 30, padding: '5px 8px', fontSize: 11, borderColor: '#FECACA', color: '#B91C1C', background: '#FEF2F2' }} onClick={() => setQuick({ mode: 'karantina', row: r })} disabled={busy}>
+                              Karantina
+                            </button>
+                          )}
+                        </div>
                       )}
                     </td>
                   </tr>
@@ -351,6 +386,32 @@ export default function InboundTab({
             </form>
             <div style={{ fontSize: 11, color: '#94a3b8' }}>
               Stok hanya bertambah jika Status QC <b>PASSED</b> (atau RECEIVED/PUTAWAY_COMPLETED). Status <b>PENDING_QC</b> menyimpan penerimaan tanpa menambah stok.
+            </div>
+          </div>
+        )}
+      </DialogModal>
+
+      <DialogModal
+        open={!!quick}
+        title={quick?.mode === 'putaway' ? 'Selesai Putaway' : 'Pindahkan ke Karantina'}
+        description={quick ? `${quick.row.noDokumen} — ${quick.row.kodeBarang} ${quick.row.namaBarang ? `(${quick.row.namaBarang})` : ''}` : undefined}
+        onClose={() => { if (!busy) setQuick(null); }}
+        confirmLabel={quick?.mode === 'putaway' ? 'Konfirmasi Selesai Putaway' : 'Konfirmasi Karantina'}
+        cancelLabel="Batal"
+        onConfirm={() => void submitQuickAction()}
+        busy={busy}
+      >
+        {quick && (
+          <div style={{ display: 'grid', gap: 10, fontSize: 13, color: '#334155' }}>
+            <div style={{ padding: '10px 12px', border: '1px solid #eef2f7', borderRadius: 10, background: '#fcfcfd' }}>
+              {quick.mode === 'putaway'
+                ? 'Status akan diubah menjadi PASSED. Qty lolos QC akan memakai nilai lolos QC yang ada (atau qty diterima/target bila kosong).'
+                : 'Status akan diubah menjadi REJECTED dan qty reject akan diset ke qty diterima/target.'}
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 8 }}>
+              <Info label="Qty Diterima" value={fmtNum(Number(quick.row.qtyDiterima) || Number(quick.row.qtyTarget ?? 0))} />
+              <Info label="Qty Lolos QC Saat Ini" value={fmtNum(Number(quick.row.qtyLolosQc || 0))} />
+              <Info label="Qty Reject Saat Ini" value={fmtNum(Number(quick.row.qtyReject || 0))} />
             </div>
           </div>
         )}

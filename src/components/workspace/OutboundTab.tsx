@@ -115,6 +115,9 @@ export default function OutboundTab({
   const [leadQ, setLeadQ] = useState('');
   const [bulkLead, setBulkLead] = useState('3');
   const [leadRows, setLeadRows] = useState<Array<{ kodeOutlet: string; namaOutlet: string; kotaKab: string | null; leadTimeHari: string; ekspedisiDefault: string }>>([]);
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [batchModal, setBatchModal] = useState<{ status: 'PICKED' | 'DISPATCHED' | 'DELIVERED'; tanggal: string } | null>(null);
+  const [editDatesModal, setEditDatesModal] = useState<{ row: OutboundItem; ids: number[]; tanggalPick: string; tanggalDispatch: string; tglAktualTiba: string } | null>(null);
 
   const apiBase = `/api/warehouse/${entity.toLowerCase()}/outbound`;
 
@@ -171,6 +174,71 @@ export default function OutboundTab({
 
   const pagedGroups = groups;
   const outboundPaginationInfo = pagination ?? { page: 1, pageSize: 10, totalGroups: groups.length, totalPages: 1 };
+  const pageRowIds = useMemo(() => pagedGroups.flatMap((g) => g.items.map((it) => it.id)), [pagedGroups]);
+  const allSelectedOnPage = pageRowIds.length > 0 && pageRowIds.every((id) => selectedIds.includes(id));
+  const selectedCount = selectedIds.length;
+
+  function toggleSelectId(id: number) {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  }
+  function toggleSelectGroup(g: DoGroup) {
+    const ids = g.items.map((it) => it.id);
+    const hasAll = ids.every((id) => selectedIds.includes(id));
+    setSelectedIds((prev) => hasAll ? prev.filter((id) => !ids.includes(id)) : Array.from(new Set([...prev, ...ids])));
+  }
+  function toggleSelectAll() {
+    setSelectedIds((prev) => allSelectedOnPage ? prev.filter((id) => !pageRowIds.includes(id)) : Array.from(new Set([...prev, ...pageRowIds])));
+  }
+
+  async function submitBatchStatus() {
+    if (!batchModal || selectedIds.length === 0) return;
+    setBusy(true);
+    try {
+      const json = await postJson(apiBase, 'PATCH', { action: 'batch_status', ids: selectedIds, status: batchModal.status, tanggal: batchModal.tanggal || undefined });
+      pushToast('success', `Batch status ${batchModal.status}: ${json?.updatedCount ?? 0} baris diperbarui.`);
+      setBatchModal(null);
+      setSelectedIds([]);
+      await onReload();
+    } catch (e: any) {
+      pushToast('error', e?.message || 'Gagal batch update status DO.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function openEditDates(row: OutboundItem, groupItems?: OutboundItem[]) {
+    const ids = (groupItems && groupItems.length > 0 ? groupItems : [row]).map((x) => x.id);
+    setEditDatesModal({
+      row,
+      ids,
+      tanggalPick: row.tanggalPick || '',
+      tanggalDispatch: row.tanggalDispatch || '',
+      tglAktualTiba: row.tglAktualTiba || '',
+    });
+  }
+
+  async function submitEditDates() {
+    if (!editDatesModal) return;
+    setBusy(true);
+    try {
+      for (const id of editDatesModal.ids) {
+        await postJson(apiBase, 'PATCH', {
+          action: 'update_dates',
+          id,
+          tanggalPick: editDatesModal.tanggalPick,
+          tanggalDispatch: editDatesModal.tanggalDispatch,
+          tglAktualTiba: editDatesModal.tglAktualTiba,
+        });
+      }
+      pushToast('success', `Tanggal DO ${editDatesModal.row.noDo} diperbarui.`);
+      setEditDatesModal(null);
+      await onReload();
+    } catch (e: any) {
+      pushToast('error', e?.message || 'Gagal memperbarui tanggal DO.');
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const otdOnTimeCount = kpi?.otdOnTime ?? 0;
   const otdDelayCount = kpi?.otdDelay ?? 0;
@@ -462,13 +530,25 @@ export default function OutboundTab({
 
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', fontSize: 12, color: '#64748b', marginBottom: 8 }}>
           <span><b style={{ color: '#0f172a' }}>{outboundPaginationInfo.totalGroups}</b> order</span>
-          <span>Menampilkan halaman <b style={{ color: '#0f172a' }}>{outboundPaginationInfo.page}</b> dari <b style={{ color: '#0f172a' }}>{outboundPaginationInfo.totalPages}</b> · Total {outboundPaginationInfo.totalGroups} No DO</span>
+          <span>Menampilkan halaman <b style={{ color: '#0f172a' }}>{outboundPaginationInfo.page}</b> dari <b style={{ color: '#0f172a' }}>{outboundPaginationInfo.totalPages}</b> � Total {outboundPaginationInfo.totalGroups} No DO</span>
         </div>
+
+        {!viewer && (
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10, padding: '10px 12px', border: '1px solid #eef2f7', borderRadius: 10, background: '#fcfcfd' }}>
+            <span style={{ fontSize: 12, color: '#475569', fontWeight: 700 }}>Batch Update Status:</span>
+            <button type="button" className="wms-btn" style={{ minHeight: 32, padding: '6px 10px' }} disabled={busy || selectedCount === 0} onClick={() => setBatchModal({ status: 'PICKED', tanggal: todayWitaIso() })}>PICKED</button>
+            <button type="button" className="wms-btn" style={{ minHeight: 32, padding: '6px 10px' }} disabled={busy || selectedCount === 0} onClick={() => setBatchModal({ status: 'DISPATCHED', tanggal: todayWitaIso() })}>DISPATCHED</button>
+            <button type="button" className="wms-btn" style={{ minHeight: 32, padding: '6px 10px' }} disabled={busy || selectedCount === 0} onClick={() => setBatchModal({ status: 'DELIVERED', tanggal: todayWitaIso() })}>DELIVERED</button>
+            <span style={{ fontSize: 12, color: '#64748b' }}>{selectedCount > 0 ? `${selectedCount} baris dipilih` : 'Pilih baris/DO untuk aksi batch.'}</span>
+            {selectedCount > 0 && <button type="button" style={{ ...buttonGhost, minHeight: 32, padding: '6px 10px' }} onClick={() => setSelectedIds([])}>Bersihkan</button>}
+          </div>
+        )}
 
         <div style={{ overflowX: 'auto' }}>
           <table style={tableStyle}>
             <thead>
               <tr>
+                {!viewer && <th style={{ ...th, width: 40, textAlign: 'center' }}><input type="checkbox" checked={allSelectedOnPage} onChange={toggleSelectAll} aria-label="Pilih semua" /></th>}
                 <th style={th}>No DO / Tujuan</th>
                 <th style={th}>Barang</th>
                 <th style={{ ...th, textAlign: 'right' }}>Qty</th>
@@ -480,7 +560,7 @@ export default function OutboundTab({
             </thead>
             <tbody>
               {pagedGroups.length === 0 ? (
-                <tr><td style={td} colSpan={7}><span style={{ color: '#6b7280' }}>Belum ada data outbound.</span></td></tr>
+                <tr><td style={td} colSpan={viewer ? 7 : 8}><span style={{ color: '#6b7280' }}>Belum ada data outbound.</span></td></tr>
               ) : pagedGroups.map((g) => {
                 const statusUpper = String(g.status || '').toUpperCase();
                 const next = NEXT_MAP[statusUpper];
@@ -489,10 +569,15 @@ export default function OutboundTab({
                 return (
                   <Fragment key={g.noDo}>
                     <tr>
+                      {!viewer && (
+                        <td style={{ ...td, textAlign: 'center' }}>
+                          <input type="checkbox" checked={g.items.length > 0 && g.items.every((it) => selectedIds.includes(it.id))} onChange={() => toggleSelectGroup(g)} aria-label={`Pilih ${g.noDo}`} />
+                        </td>
+                      )}
                       <td style={td}>
                         <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
                           <button type="button" onClick={() => toggleExpand(g.noDo)} style={{ border: '1px solid #e2e8f0', background: '#fff', borderRadius: 6, width: 24, height: 24, cursor: 'pointer', color: '#475569', lineHeight: 1 }}>
-                            {expanded[g.noDo] ? '▾' : '▸'}
+                            {expanded[g.noDo] ? '?' : '?'}
                           </button>
                           <div>
                             <div style={{ fontWeight: 700, color: '#0f172a' }}>{g.noDo}</div>
@@ -526,6 +611,7 @@ export default function OutboundTab({
                         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                           {!viewer && next ? <button style={smallBtn(color)} onClick={() => void advanceGroup(g)} disabled={busy} type="button">{next.label}</button> : null}
                           {!viewer && canCancel ? <button style={{ ...smallBtn('#B91C1C'), color: '#B91C1C' }} onClick={() => setCancelModal({ row: g.items[0], reason: '' })} disabled={busy} type="button">Batal</button> : null}
+                          {!viewer ? <button style={smallBtn('#475569')} onClick={() => openEditDates(g.items[0], g.items)} disabled={busy} type="button">Edit Tanggal</button> : null}
                           {showResi ? (
                             <a href={g.buktiResiUrl as string} target="_blank" rel="noreferrer" style={{ display: 'inline-flex', alignItems: 'center', padding: '6px 10px', borderRadius: 8, border: '1px solid #BFDBFE', background: '#EFF6FF', color: '#1D4ED8', fontSize: 12, fontWeight: 700, textDecoration: 'none', minHeight: 32 }}>
                               Lihat Resi
@@ -537,7 +623,7 @@ export default function OutboundTab({
                     </tr>
                     {expanded[g.noDo] && g.items.length > 0 ? (
                       <tr>
-                        <td colSpan={7} style={{ ...td, background: '#F8FAFC', whiteSpace: 'normal' }}>
+                        <td colSpan={viewer ? 7 : 8} style={{ ...td, background: '#F8FAFC', whiteSpace: 'normal' }}>
                           <div style={{ display: 'grid', gap: 6 }}>
                             {g.items.map((it) => (
                               <div key={it.id} style={{ display: 'grid', gridTemplateColumns: 'minmax(150px, 2fr) minmax(180px, 3fr) 90px 110px', gap: 10, alignItems: 'center', padding: '6px 8px', background: '#fff', borderRadius: 8, border: '1px solid #EEF2F7', fontSize: 12 }}>
@@ -732,6 +818,54 @@ export default function OutboundTab({
           };
         }}
       />
+
+      <DialogModal
+        open={!!batchModal}
+        title="Batch Update Status DO"
+        description={batchModal ? `Ubah status ${selectedCount} baris terpilih menjadi ${batchModal.status}.` : undefined}
+        onClose={() => { if (!busy) setBatchModal(null); }}
+        confirmLabel={busy ? 'Memproses...' : 'Terapkan Batch'}
+        cancelLabel="Batal"
+        onConfirm={() => void submitBatchStatus()}
+        busy={busy}
+      >
+        {batchModal && (
+          <div style={{ display: 'grid', gap: 12 }}>
+            <div style={{ fontSize: 12, color: '#64748b' }}>Status tujuan: <b style={{ color: '#0f172a' }}>{batchModal.status}</b> � {selectedCount} baris dipilih.</div>
+            <label style={filterLabel}>
+              Tanggal {batchModal.status === 'PICKED' ? 'Pick' : batchModal.status === 'DISPATCHED' ? 'Dispatch' : 'Aktual Tiba'}
+              <input style={inputStyle} type="date" value={batchModal.tanggal} onChange={(e) => setBatchModal({ ...batchModal, tanggal: e.target.value })} />
+            </label>
+            <div style={{ fontSize: 11, color: '#94a3b8' }}>Hanya baris dengan transisi status yang valid yang akan diperbarui.</div>
+          </div>
+        )}
+      </DialogModal>
+
+      <DialogModal
+        open={!!editDatesModal}
+        title="Edit Tanggal DO"
+        description={editDatesModal ? `${editDatesModal.row.noDo} � ${editDatesModal.row.kodeBarang}` : undefined}
+        onClose={() => { if (!busy) setEditDatesModal(null); }}
+        confirmLabel={busy ? 'Menyimpan...' : 'Simpan Tanggal'}
+        cancelLabel="Batal"
+        onConfirm={() => void submitEditDates()}
+        busy={busy}
+      >
+        {editDatesModal && (
+          <div style={{ display: 'grid', gap: 12 }}>
+            <label style={filterLabel}>Tanggal Pick
+              <input style={inputStyle} type="date" value={editDatesModal.tanggalPick} onChange={(e) => setEditDatesModal({ ...editDatesModal, tanggalPick: e.target.value })} />
+            </label>
+            <label style={filterLabel}>Tanggal Dispatch
+              <input style={inputStyle} type="date" value={editDatesModal.tanggalDispatch} onChange={(e) => setEditDatesModal({ ...editDatesModal, tanggalDispatch: e.target.value })} />
+            </label>
+            <label style={filterLabel}>Tanggal Aktual Tiba
+              <input style={inputStyle} type="date" value={editDatesModal.tglAktualTiba} onChange={(e) => setEditDatesModal({ ...editDatesModal, tglAktualTiba: e.target.value })} />
+            </label>
+            <div style={{ fontSize: 11, color: '#94a3b8' }}>Kosongkan tanggal untuk menghapus nilai. Selisih hari (OTD) dihitung ulang bila tanggal aktual tiba diisi.</div>
+          </div>
+        )}
+      </DialogModal>
 
       <ImportModal
         open={leadImportOpen}
