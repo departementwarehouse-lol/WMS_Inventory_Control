@@ -6,6 +6,7 @@ import AppShell from '@/components/AppShell';
 import { ToastStack, type ToastItem, type ToastTone } from '@/components/ui/ToastBanner';
 import StockTab from '@/components/workspace/StockTab';
 import DashboardTab from '@/components/workspace/DashboardTab';
+import PlanningTab from '@/components/workspace/PlanningTab';
 import InboundTab from '@/components/workspace/InboundTab';
 import OutboundTab from '@/components/workspace/OutboundTab';
 import OpnameTab from '@/components/workspace/OpnameTab';
@@ -16,6 +17,8 @@ import { entityColor, entityLabel, monthRange, thisMonthWita, todayWitaIso } fro
 import { canAccessFat } from '@/lib/fat-access';
 import type {
   DashboardAnalyticsPayload,
+  PlanningPayload,
+  ProjectionPayload,
   InboundCounts,
   InboundItem,
   InboundKpi,
@@ -44,7 +47,7 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
   const color = entityColor(entity);
   const label = entityLabel(entity);
 
-  const [tab, setTab] = useState<WorkspaceTabKey>('stok');
+  const [tab, setTab] = useState<WorkspaceTabKey>('dashboard');
   const [month, setMonth] = useState(thisMonthWita());
   const [fromDate, setFromDate] = useState(() => monthRange(thisMonthWita()).start);
   const [toDate, setToDate] = useState(() => monthRange(thisMonthWita()).end);
@@ -96,6 +99,10 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
   const [outletOptions, setOutletOptions] = useState<OutletLookupRow[]>([]);
   const [dashboardYear, setDashboardYear] = useState<string>(() => todayWitaIso().slice(0, 4));
   const [dashboardData, setDashboardData] = useState<DashboardAnalyticsPayload | null>(null);
+  const [planningLeadTime, setPlanningLeadTime] = useState('');
+  const [planningData, setPlanningData] = useState<PlanningPayload | null>(null);
+  const [projectionPeriode, setProjectionPeriode] = useState(() => thisMonthWita());
+  const [projectionData, setProjectionData] = useState<ProjectionPayload | null>(null);
 
   const pushToast = useCallback((tone: ToastTone, message: string) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -139,6 +146,35 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
     } catch (e: any) { if (!opts?.silent) pushToast('error', e.message || 'Gagal memuat analitik dashboard.'); }
     finally { if (!opts?.silent) setBusy(false); }
   }, [api, entity, dashboardYear, router, pushToast]);
+
+  const loadPlanning = useCallback(async (opts?: { silent?: boolean; leadTime?: string }) => {
+    if (!opts?.silent) setBusy(true);
+    try {
+      const lt = (opts?.leadTime !== undefined ? opts.leadTime : planningLeadTime).trim();
+      const qs = new URLSearchParams();
+      if (lt) qs.set('leadTime', lt);
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      const res = await api(`/api/warehouse/${entity.toLowerCase()}/planning${suffix}`);
+      const json = await res.json();
+      if (res.status === 401) return router.replace('/login');
+      if (!json.ok) throw new Error(json.error || 'Gagal memuat perencanaan.');
+      setPlanningData(json as PlanningPayload);
+    } catch (e: any) { if (!opts?.silent) pushToast('error', e.message || 'Gagal memuat perencanaan.'); }
+    finally { if (!opts?.silent) setBusy(false); }
+  }, [api, entity, planningLeadTime, router, pushToast]);
+
+  const loadProjection = useCallback(async (opts?: { silent?: boolean }) => {
+    if (!opts?.silent) setBusy(true);
+    try {
+      const qs = new URLSearchParams({ periode: projectionPeriode });
+      const res = await api(`/api/warehouse/${entity.toLowerCase()}/projection?${qs.toString()}`);
+      const json = await res.json();
+      if (res.status === 401) return router.replace('/login');
+      if (!json.ok) throw new Error(json.error || 'Gagal memuat proyeksi stock.');
+      setProjectionData(json as ProjectionPayload);
+    } catch (e: any) { if (!opts?.silent) pushToast('error', e.message || 'Gagal memuat proyeksi stock.'); }
+    finally { if (!opts?.silent) setBusy(false); }
+  }, [api, entity, projectionPeriode, router, pushToast]);
 
   const loadInbound = useCallback(async (opts?: { silent?: boolean }) => {
     if (!opts?.silent) setBusy(true);
@@ -246,13 +282,34 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
   }, [api]);
 
   useEffect(() => {
+    try {
+      const t = new URLSearchParams(window.location.search).get('tab');
+      const allowed: WorkspaceTabKey[] = [
+        'dashboard',
+        'planning',
+        'stok',
+        'inbound',
+        'outbound',
+        'opname',
+        'procurement',
+        'reports',
+        'fat',
+      ];
+      if (t && (allowed as string[]).includes(t)) setTab(t as WorkspaceTabKey);
+    } catch {
+      /* default dashboard */
+    }
+  }, []);
+
+  useEffect(() => {
     if (tab === 'dashboard') void loadDashboard();
+    if (tab === 'planning') { void loadPlanning(); void loadProjection(); }
     if (tab === 'stok') void loadSummary();
     if (tab === 'inbound') void loadInbound();
     if (tab === 'outbound') void loadOutbound();
     if (tab === 'opname') void loadOpname();
     if (tab === 'reports') void loadReports();
-  }, [tab, loadDashboard, loadSummary, loadInbound, loadOutbound, loadOpname, loadReports]);
+  }, [tab, loadDashboard, loadPlanning, loadProjection, loadSummary, loadInbound, loadOutbound, loadOpname, loadReports]);
 
   useEffect(() => {
     if (tab !== 'outbound') void loadOutbound({ silent: true });
@@ -271,12 +328,13 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
 
   const refreshCurrent = useCallback(() => {
     if (tab === 'dashboard') void loadDashboard();
+    else if (tab === 'planning') { void loadPlanning(); void loadProjection(); }
     else if (tab === 'stok') void loadSummary();
     else if (tab === 'inbound') void loadInbound();
     else if (tab === 'outbound') void loadOutbound();
     else if (tab === 'opname') void loadOpname();
     else if (tab === 'reports') void loadReports();
-  }, [tab, loadDashboard, loadSummary, loadInbound, loadOutbound, loadOpname, loadReports]);
+  }, [tab, loadDashboard, loadPlanning, loadProjection, loadSummary, loadInbound, loadOutbound, loadOpname, loadReports]);
 
   const counts = useMemo(() => {
     const activeDo = summary?.activeDoCount ?? 0;
@@ -285,7 +343,7 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
     return { activeDo, openOpname, pendingQc };
   }, [summary]);
 
-  const activeTabLabel: Record<WorkspaceTabKey, string> = { dashboard: 'Dashboard Gudang', stok: 'Kontrol Stok', inbound: 'Inbound & QC', outbound: 'Outbound DO', opname: 'Stock Opname', procurement: 'Pengajuan Order', reports: 'Laporan', fat: 'FAT / Akuntansi' };
+  const activeTabLabel: Record<WorkspaceTabKey, string> = { dashboard: 'Dashboard Gudang', planning: 'Perencanaan (ROP/ROQ & Proyeksi)', stok: 'Kontrol Stok', inbound: 'Inbound & QC', outbound: 'Outbound DO', opname: 'Stock Opname', procurement: 'Pengajuan Order', reports: 'Laporan', fat: 'FAT / Akuntansi' };
 
   return (
     <AppShell
@@ -317,6 +375,44 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
           year={dashboardYear}
           onYearChange={setDashboardYear}
           onReload={() => void loadDashboard()}
+        />
+      )}
+      {tab === 'planning' && (
+        <PlanningTab
+          entity={entity}
+          color={color}
+          busy={busy}
+          user={user}
+          planning={planningData}
+          projection={projectionData}
+          appliedLeadTime={planningLeadTime}
+          onApplyPlanning={(leadTimeOverride) => {
+            if (leadTimeOverride === planningLeadTime) void loadPlanning({ leadTime: leadTimeOverride });
+            else setPlanningLeadTime(leadTimeOverride);
+          }}
+          projectionPeriode={projectionPeriode}
+          onProjectionPeriodeChange={setProjectionPeriode}
+          onReload={() => { void loadPlanning(); void loadProjection(); }}
+          pushToast={pushToast}
+          onImportProjection={async (rows) => {
+            setBusy(true);
+            try {
+              const json = await postJson(`/api/warehouse/${entity.toLowerCase()}/projection/import`, 'POST', { rows });
+              const s = json.summary ?? {};
+              pushToast(s.failed > 0 ? 'warning' : 'success', `Import proyeksi: ${s.success || 0} berhasil, ${s.failed || 0} gagal.`);
+              await loadProjection({ silent: true });
+              return {
+                success: Number(s.success) || 0,
+                failed: Number(s.failed) || 0,
+                errors: Array.isArray(json.errors) ? json.errors.map((e: any) => `Baris ${e.row} (${e.kodeBarang || '-'}): ${e.error}`) : [],
+              };
+            } catch (e: any) {
+              pushToast('error', e.message || 'Gagal import proyeksi stock.');
+              return { success: 0, failed: rows.length, errors: [e.message || 'Gagal import proyeksi stock.'] };
+            } finally {
+              setBusy(false);
+            }
+          }}
         />
       )}
       {tab === 'stok' && (

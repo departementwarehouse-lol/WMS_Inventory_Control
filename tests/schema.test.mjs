@@ -33,7 +33,23 @@ test('warehouse schema exports the expected EPIC/GEA tables', () => {
   assert.equal(getTableName(warehouse.inboundLog), 'inbound_log');
   assert.equal(getTableName(warehouse.outboundLog), 'outbound_log');
   assert.equal(getTableName(warehouse.stockOpname), 'stock_opname');
+  assert.equal(getTableName(warehouse.stockProjection), 'stock_projection');
   assert.equal(getTableName(warehouse.pengajuanOrder), 'pengajuan_order');
+});
+
+test('warehouse.stockProjection has required projection columns', () => {
+  const cols = getColumnKeys(warehouse.stockProjection);
+  for (const required of [
+    'id',
+    'periode',
+    'kodeBarang',
+    'qtyProyeksi',
+    'catatan',
+    'updatedBy',
+    'updatedAt',
+  ]) {
+    assert.ok(cols.includes(required), `stock_projection missing column ${required}`);
+  }
 });
 
 test('warehouse.outboundLog has key distribution columns', () => {

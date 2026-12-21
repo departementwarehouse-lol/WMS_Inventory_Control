@@ -7,6 +7,7 @@
   serial,
   text,
   timestamp,
+  uniqueIndex,
   varchar,
 } from 'drizzle-orm/pg-core';
 
@@ -90,6 +91,24 @@ export const stockOpname = pgTable('stock_opname', {
   pic: varchar('pic', { length: 255 }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+export const stockProjection = pgTable(
+  'stock_projection',
+  {
+    id: serial('id').primaryKey(),
+    periode: varchar('periode', { length: 7 }).notNull(), // YYYY-MM
+    kodeBarang: varchar('kode_barang', { length: 100 }).notNull(),
+    qtyProyeksi: numeric('qty_proyeksi', { precision: 18, scale: 3 }).notNull().default('0'),
+    catatan: text('catatan'),
+    updatedBy: varchar('updated_by', { length: 255 }),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => ({
+    periodeIdx: index('stock_projection_periode_idx').on(table.periode),
+    kodeBarangIdx: index('stock_projection_kode_barang_idx').on(table.kodeBarang),
+    periodeKodeUnique: uniqueIndex('stock_projection_periode_kode_unique').on(table.periode, table.kodeBarang),
+  })
+);
 
 export const pengajuanOrder = pgTable('pengajuan_order', {
   id: serial('id').primaryKey(),
@@ -231,6 +250,8 @@ export type OutboundLog = typeof outboundLog.$inferSelect;
 export type NewOutboundLog = typeof outboundLog.$inferInsert;
 export type StockOpname = typeof stockOpname.$inferSelect;
 export type NewStockOpname = typeof stockOpname.$inferInsert;
+export type StockProjection = typeof stockProjection.$inferSelect;
+export type NewStockProjection = typeof stockProjection.$inferInsert;
 export type PengajuanOrder = typeof pengajuanOrder.$inferSelect;
 export type NewPengajuanOrder = typeof pengajuanOrder.$inferInsert;
 export type PengajuanOrderItem = typeof pengajuanOrderItems.$inferSelect;

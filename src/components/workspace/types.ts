@@ -8,7 +8,7 @@ export type WorkspaceUser = {
   warehouseScope?: string;
 };
 
-export type WorkspaceTabKey = 'dashboard' | 'stok' | 'inbound' | 'outbound' | 'opname' | 'procurement' | 'reports' | 'fat';
+export type WorkspaceTabKey = 'dashboard' | 'planning' | 'stok' | 'inbound' | 'outbound' | 'opname' | 'procurement' | 'reports' | 'fat';
 
 export type StockItem = {
   kodeBarang: string;
@@ -260,6 +260,67 @@ export type DashboardAnalyticsPayload = {
   outboundBulanan: DashboardOutflowMonth[];
   stockOpnameAccuracy: number | null;
   stockOpnameBulanan: DashboardAccuracyMonth[];
+  stockAvailable?: {
+    totalSisaStok: number;
+    totalQtyProyeksi: number;
+    persen: number | null;
+    persenAktual: number | null;
+  };
+};
+
+export type PlanningRecommendation = 'ORDER NOW' | 'MONITOR' | 'AMAN';
+
+export type PlanningRow = {
+  kodeBarang: string;
+  namaBarang: string;
+  kategori: string | null;
+  satuan: string;
+  sisaStok: number;
+  minStok: number;
+  totalOut30: number;
+  avgDailyDemand: number;
+  leadTimeHari: number;
+  safetyStock: number;
+  rop: number;
+  roq: number;
+  rekomendasi: PlanningRecommendation;
+};
+
+export type PlanningPayload = {
+  ok: boolean;
+  entity: WarehouseEntity;
+  generatedAt: string;
+  asOfDate: string;
+  demandWindow: { from: string; to: string; days: number };
+  leadTimeHari: number;
+  leadTimeSource: 'query' | 'pengajuan_order' | 'default' | string;
+  summary: { totalSku: number; orderNow: number; monitor: number; aman: number };
+  rows: PlanningRow[];
+};
+
+export type ProjectionRow = {
+  id: number;
+  periode: string;
+  kodeBarang: string;
+  namaBarang: string | null;
+  satuan: string | null;
+  qtyProyeksi: number;
+  sisaStok: number;
+  coveragePercent: number | null;
+  catatan: string | null;
+  updatedBy: string | null;
+  updatedAt: string | null;
+};
+
+export type ProjectionPayload = {
+  ok: boolean;
+  entity: WarehouseEntity;
+  periode: string;
+  totalSisaStok: number;
+  totalQtyProyeksi: number;
+  stockAvailablePercent: number | null;
+  stockAvailableActualPercent: number | null;
+  rows: ProjectionRow[];
 };
 
 export type ToastTone = 'success' | 'error' | 'info' | 'warning';

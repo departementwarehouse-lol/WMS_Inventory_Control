@@ -1,9 +1,10 @@
 import { and, eq, gte, lte, sql } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 
-import { inboundLog, masterBarang, outboundLog, stockOpname } from '@/db/schema/warehouse';
+import { inboundLog, masterBarang, outboundLog, stockOpname, stockProjection } from '@/db/schema/warehouse';
 import { getTodayWitaIso } from '@/lib/warehouse';
 import { jsonError, requireWarehouseContext } from '@/lib/warehouse-api';
+import { getActiveStockPositions } from '@/lib/stock-position';
 
 function toNum(v: unknown): number {
   const n = typeof v === 'number' ? v : Number(v);
@@ -71,7 +72,7 @@ export async function GET(
     const start = `${year}-01-01`;
     const end = `${year}-12-31`;
 
-    const [inboundRows, outboundMonthlyRows, opnameMonthlyRows] = await Promise.all([
+    const [inboundRows, outboundMonthlyRows, opnameMonthlyRows, projectionRows, positions] = await Promise.all([
       // Inbound pembelian: qty lolos QC * (harga_satuan > 0 ? harga_satuan : HPP master barang).
       db
         .select({
@@ -114,6 +115,17 @@ export async function GET(
           sql`upper(trim(${stockOpname.statusRekonsiliasi})) = 'APPROVED'`
         ))
         .groupBy(sql`substring(${stockOpname.tanggalSo} from 1 for 7)`),
+      // Total proyeksi stock untuk tahun terpilih (semua produk).
+      db
+        .select({
+          totalQtyProyeksi: sql<string>`coalesce(sum(${stockProjection.qtyProyeksi}), 0)`,
+        })
+        .from(stockProjection)
+        .where(and(
+          gte(stockProjection.periode, `${year}-01`),
+          lte(stockProjection.periode, `${year}-12`)
+        )),
+      getActiveStockPositions(db),
     ]);
 
     const inboundAgg = inboundRows[0];
@@ -169,6 +181,15 @@ export async function GET(
 
     const stockOpnameAccuracy = hitungAkurasi(totalAbsSelisih, totalStokSistem);
 
+    const totalSisaStok = round3(positions.reduce((acc, p) => acc + p.sisa, 0));
+    const totalQtyProyeksi = round3(toNum((projectionRows[0] as any)?.totalQtyProyeksi));
+    const stockAvailableActualPercent = totalQtyProyeksi > 0
+      ? round2((totalSisaStok / totalQtyProyeksi) * 100)
+      : null;
+    const stockAvailablePercent = stockAvailableActualPercent === null
+      ? null
+      : round2(clamp(stockAvailableActualPercent, 0, 100));
+
     return NextResponse.json({
       ok: true,
       entity,
@@ -181,6 +202,12 @@ export async function GET(
       outboundBulanan,
       stockOpnameAccuracy,
       stockOpnameBulanan,
+      stockAvailable: {
+        totalSisaStok,
+        totalQtyProyeksi,
+        persen: stockAvailablePercent,
+        persenAktual: stockAvailableActualPercent,
+      },
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error';

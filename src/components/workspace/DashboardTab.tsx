@@ -297,6 +297,13 @@ export default function DashboardTab({
   const inbound = data?.inboundPembelian ?? { totalQty: 0, totalNilai: 0 };
   const outbound = data?.outboundPengeluaran ?? { totalQty: 0, totalNilai: 0 };
   const accuracy = data?.stockOpnameAccuracy ?? null;
+  const stockAvailable = data?.stockAvailable ?? null;
+  const qtyProyeksi = stockAvailable?.totalQtyProyeksi ?? 0;
+  const sisaStok = stockAvailable?.totalSisaStok ?? 0;
+  const persenAvailable = stockAvailable?.persen ?? null;
+  const availableSub = qtyProyeksi > 0
+    ? `Sisa stok ${fmtQty(sisaStok)} ÷ proyeksi ${fmtQty(qtyProyeksi)}${stockAvailable?.persenAktual != null && stockAvailable.persenAktual > 100 ? ` (aktual ${fmtPct(stockAvailable.persenAktual)})` : ''}`
+    : 'Belum ada data proyeksi tahun ini';
 
   return (
     <section style={{ marginTop: 14, display: 'grid', gap: 12 }}>
@@ -350,6 +357,7 @@ export default function DashboardTab({
             <MetricCard label="OUTBOUND PENGELUARAN (QTY)" value={fmtQty(toNum(outbound.totalQty))} sub="PICKED / DISPATCHED / DELIVERED" accent="#1D4ED8" />
             <MetricCard label="OUTBOUND PENGELUARAN (NILAI)" value={fmtRupiah(toNum(outbound.totalNilai))} sub="Qty keluar × HPP master barang" accent="#1D4ED8" />
             <MetricCard label="AKURASI STOCK OPNAME" value={fmtPct(accuracy)} sub="1 − (Σ|selisih| ÷ Σ stok sistem)" accent={accuracy === null ? '#64748b' : accuracy >= 98 ? '#047857' : accuracy >= 95 ? '#B45309' : '#B91C1C'} />
+            <MetricCard label="STOCK AVAILABLE (PROYEKSI)" value={fmtPct(persenAvailable)} sub={availableSub} accent={persenAvailable === null ? '#64748b' : persenAvailable >= 75 ? '#047857' : persenAvailable >= 50 ? '#B45309' : '#B91C1C'} />
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(330px, 1fr))', gap: 12 }}>
