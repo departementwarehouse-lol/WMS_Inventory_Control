@@ -13,7 +13,7 @@ type MasterOutletOption = {
   kotaKab: string | null;
 };
 
-export default async function HrWatchlistPage() {
+export default async function HrWatchlistPage({ searchParams }: { searchParams?: Promise<{ from?: string }> }) {
   const session = await getSessionFromCookies().catch(() => null);
   if (!session) redirect('/login?next=/hr-watchlist');
   if (!canManageUsers(session.role)) redirect('/');
@@ -40,6 +40,10 @@ export default async function HrWatchlistPage() {
     }
   }
 
+  const sp = (await searchParams) ?? {};
+  const fromRaw = String(sp.from ?? '').trim().toUpperCase();
+  const initialFrom = fromRaw === 'EPIC' || fromRaw === 'GEA' || fromRaw === 'ALL' ? fromRaw : 'ALL';
+
   return (
     <HrWatchlistClient
       user={{
@@ -49,6 +53,7 @@ export default async function HrWatchlistPage() {
         role: session.role,
       }}
       outletOptions={outletOptions}
+      initialFrom={initialFrom}
     />
   );
 }

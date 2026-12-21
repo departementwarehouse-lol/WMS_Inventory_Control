@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import type { WorkspaceTabKey } from '@/components/workspace/types';
 
 type AppUser = { id?: number; username: string; namaLengkap: string; role: string; warehouseScope?: string } | null;
-type ActiveModule = 'portal' | 'overview' | 'epic' | 'gea' | 'hr-watchlist' | 'users' | 'login';
+type ActiveModule = 'portal' | 'overview' | 'epic' | 'gea' | 'hr-watchlist' | 'users' | 'login' | 'dashboard-so';
 
 function scopeLabel(scopeRaw: string) {
   const scope = String(scopeRaw || 'ALL').toUpperCase();
@@ -230,6 +230,7 @@ export default function AppShell({
             <div style={{ display: 'grid', gap: 4 }}>
               <SideLink href="/" label="Portal Utama" active={activeModule === 'portal'} icon="grid" />
               {canOverview && <SideLink href="/overview" label="Executive Overview" active={activeModule === 'overview'} icon="bar-chart" />}
+              {canManageUsers && <SideLink href="/dashboard-so" label="Monitoring SO" active={activeModule === 'dashboard-so'} icon="clipboard-check" />}
               {canManageUsers && <SideLink href="/hr-watchlist" label="HR Watchlist" active={activeModule === 'hr-watchlist'} icon="user-check" />}
               {canManageUsers && <SideLink href="/users" label="Kelola User" active={activeModule === 'users'} icon="users" />}
             </div>

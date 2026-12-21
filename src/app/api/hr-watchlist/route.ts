@@ -1,8 +1,9 @@
 import { asc, desc, eq } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 
-import { dbMaster } from '@/db';
+import { dbMaster, getWarehouseDb } from '@/db';
 import { hrWatchlist, masterOutlet } from '@/db/schema/master';
+import { outboundLog } from '@/db/schema/warehouse';
 import {
   filterHrWatchlistRows,
   normalizeHrWatchlistQuery,
@@ -19,6 +20,12 @@ function jsonError(message: string, status = 400) {
 }
 
 const MANAGERIAL_ROLES = new Set(['SPV', 'SUPERVISOR', 'HOD', 'SUPER_ADMIN']);
+const HR_OFFICIAL_SKUS = new Set(['100053','100052','100051','100025','100026','100027','100028','100029','100030','100031','100032','100018','100019','100023','100024','100004','100005','100006','100007','100009','100010','100011','100012','100013','100014','100015','100016','100017']);
+const HR_COMPLETED_STATUSES = new Set(['DISPATCHED', 'DELIVERED', 'TERKIRIM', 'COMPLETED']);
+
+function normalizeName(v: unknown): string {
+  return String(v ?? '').trim().toUpperCase().replace(/\s+/g, ' ');
+}
 
 async function requireManagerialSession() {
   const session = await getSessionFromCookies();
@@ -56,6 +63,53 @@ function serializeRow(row: {
   };
 }
 
+async function evaluateHrRows(rows: Array<{ kodeOutlet: string; namaOutlet: string }>, from: 'EPIC' | 'GEA' | 'ALL') {
+  const entities: Array<'EPIC' | 'GEA'> = from === 'ALL' ? ['EPIC', 'GEA'] : [from];
+  const byOutlet = new Map<string, { dispatchedSkuCount: number; matchedSkuCodes: Set<string>; totalDispatchRows: number }>();
+
+  for (const entity of entities) {
+    const db = getWarehouseDb(entity);
+    const outRows = await db
+      .select({
+        kodeOutlet: outboundLog.kodeOutlet,
+        namaOutlet: outboundLog.namaOutlet,
+        kodeBarang: outboundLog.kodeBarang,
+        status: outboundLog.status,
+      })
+      .from(outboundLog);
+
+    for (const r of outRows) {
+      const status = String(r.status || '').trim().toUpperCase();
+      const sku = String(r.kodeBarang || '').trim();
+      if (!HR_COMPLETED_STATUSES.has(status) || !HR_OFFICIAL_SKUS.has(sku)) continue;
+      const keys = [normalizeName(r.kodeOutlet), normalizeName(r.namaOutlet)].filter(Boolean);
+      for (const key of keys) {
+        const cur = byOutlet.get(key) ?? { dispatchedSkuCount: 0, matchedSkuCodes: new Set<string>(), totalDispatchRows: 0 };
+        cur.totalDispatchRows += 1;
+        cur.matchedSkuCodes.add(sku);
+        cur.dispatchedSkuCount = cur.matchedSkuCodes.size;
+        byOutlet.set(key, cur);
+      }
+    }
+  }
+
+  return rows.map((row) => {
+    const keys = [normalizeName(row.kodeOutlet), normalizeName(row.namaOutlet)].filter(Boolean);
+    let found: { dispatchedSkuCount: number; matchedSkuCodes: Set<string>; totalDispatchRows: number } | undefined;
+    for (const k of keys) {
+      const v = byOutlet.get(k);
+      if (v && (!found || v.dispatchedSkuCount > found.dispatchedSkuCount)) found = v;
+    }
+    const dispatchedSkuCount = found?.dispatchedSkuCount ?? 0;
+    return {
+      isCompleted: dispatchedSkuCount > 0,
+      dispatchedSkuCount,
+      matchedSkuCodes: Array.from(found?.matchedSkuCodes ?? []).sort(),
+      totalDispatchRows: found?.totalDispatchRows ?? 0,
+    };
+  });
+}
+
 export async function GET(request: Request) {
   const auth = await requireManagerialSession();
   if (!auth.ok) return auth.response;
@@ -63,6 +117,8 @@ export async function GET(request: Request) {
     const url = new URL(request.url);
     const statusFilter = normalizeHrWatchlistStatusFilter(url.searchParams.get('status'));
     const q = normalizeHrWatchlistQuery(url.searchParams.get('q'));
+    const fromRaw = String(url.searchParams.get('from') || 'ALL').trim().toUpperCase();
+    const from: 'EPIC' | 'GEA' | 'ALL' = fromRaw === 'EPIC' || fromRaw === 'GEA' ? fromRaw : 'ALL';
 
     const rows = await dbMaster
       .select({
@@ -80,11 +136,23 @@ export async function GET(request: Request) {
       .orderBy(desc(hrWatchlist.tanggalMonitoring), asc(hrWatchlist.namaOutlet), asc(hrWatchlist.kodeOutlet));
 
     const filtered = filterHrWatchlistRows(rows, { q, status: statusFilter });
+    const evaluations = await evaluateHrRows(filtered.map((r) => ({ kodeOutlet: r.kodeOutlet, namaOutlet: r.namaOutlet })), from);
+    const enriched = filtered.map((r, idx) => ({ ...serializeRow(r), evaluation: evaluations[idx] }));
+
+    const summary = {
+      total: enriched.length,
+      aktif: enriched.filter((r) => String(r.statusPemantauan).toUpperCase() !== 'SELESAI').length,
+      selesai: enriched.filter((r) => String(r.statusPemantauan).toUpperCase() === 'SELESAI').length,
+      completed100: enriched.filter((r) => r.evaluation?.isCompleted).length,
+      incomplete: enriched.filter((r) => !r.evaluation?.isCompleted).length,
+    };
 
     return NextResponse.json({
       ok: true,
-      filters: { status: statusFilter, q },
-      rows: filtered.map(serializeRow),
+      from,
+      filters: { status: statusFilter, q, from },
+      summary,
+      rows: enriched,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error';

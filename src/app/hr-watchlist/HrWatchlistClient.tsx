@@ -20,7 +20,7 @@ type MasterOutletOption = {
   kotaKab: string | null;
 };
 
-type HrRow = {
+type HrRowBase = {
   id: number;
   kodeOutlet: string;
   namaOutlet: string;
@@ -32,10 +32,21 @@ type HrRow = {
   updatedAt: string;
 };
 
+type HrEval = {
+  isCompleted: boolean;
+  dispatchedSkuCount: number;
+  matchedSkuCodes: string[];
+  totalDispatchRows: number;
+};
+
+type HrRow = HrRowBase & { evaluation?: HrEval };
+
 type ApiListResponse = {
   ok: boolean;
   error?: string;
-  rows?: HrRow[];
+  rows?: Array<HrRow & { evaluation?: HrEval }>;
+  summary?: { total: number; aktif: number; selesai: number; completed100: number; incomplete: number };
+  from?: 'EPIC' | 'GEA' | 'ALL';
 };
 
 const STATUS_OPTIONS = [
@@ -62,9 +73,11 @@ function getTodayWitaIso(): string {
 export default function HrWatchlistClient({
   user,
   outletOptions,
+  initialFrom = 'ALL',
 }: {
   user: SessionUser | null;
   outletOptions: MasterOutletOption[];
+  initialFrom?: 'EPIC' | 'GEA' | 'ALL';
 }) {
   const isLoggedIn = !!user;
   const role = String(user?.role || '').trim().toUpperCase();
@@ -76,6 +89,8 @@ export default function HrWatchlistClient({
   const [notice, setNotice] = useState<string | null>(null);
   const [q, setQ] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
+  const [from, setFrom] = useState<'EPIC' | 'GEA' | 'ALL'>(initialFrom);
+  const [summary, setSummary] = useState<{ total: number; aktif: number; selesai: number; completed100: number; incomplete: number } | null>(null);
 
   const [kodeOutlet, setKodeOutlet] = useState('');
   const [namaOutlet, setNamaOutlet] = useState('');
@@ -95,36 +110,43 @@ export default function HrWatchlistClient({
       const params = new URLSearchParams();
       if (statusFilter !== 'ALL') params.set('status', statusFilter);
       if (q.trim()) params.set('q', q.trim());
+      if (from) params.set('from', from);
       const res = await fetch(`/api/hr-watchlist?${params.toString()}`, { cache: 'no-store' });
       const json = (await res.json()) as ApiListResponse;
       if (!res.ok || !json.ok) {
         setError(json.error || 'Gagal memuat data HR Watchlist.');
         setRows([]);
+        setSummary(null);
         return;
       }
       setRows(Array.isArray(json.rows) ? json.rows : []);
+      setSummary(json.summary ?? null);
     } catch {
       setError('Tidak dapat terhubung ke server.');
       setRows([]);
+      setSummary(null);
     } finally {
       setLoading(false);
     }
-  }, [q, statusFilter]);
+  }, [q, statusFilter, from]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
   const counts = useMemo(() => {
+    if (summary) return { aktif: summary.aktif, selesai: summary.selesai, total: summary.total, completed100: summary.completed100, incomplete: summary.incomplete };
     let aktif = 0;
     let selesai = 0;
+    let completed100 = 0;
     for (const r of rows) {
       const s = String(r.statusPemantauan || '').toUpperCase();
       if (s === 'SELESAI') selesai += 1;
       else aktif += 1;
+      if (r.evaluation?.isCompleted) completed100 += 1;
     }
-    return { aktif, selesai, total: rows.length };
-  }, [rows]);
+    return { aktif, selesai, total: rows.length, completed100, incomplete: rows.length - completed100 };
+  }, [rows, summary]);
   useEffect(() => { setPage(1); }, [q, statusFilter, rows.length]);
   const pagedRows = paginate(rows, page, 10);
 
@@ -255,14 +277,30 @@ export default function HrWatchlistClient({
       {notice && <div style={{ marginTop: 12 }}><ToastBanner tone="success" message={notice} onClose={() => setNotice(null)} /></div>}
 
       <section style={{ marginTop: 16 }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10 }}>
+          <span style={{ fontSize: 12, color: '#475569', fontWeight: 700 }}>Entitas Evaluasi:</span>
+          {(['ALL','EPIC','GEA'] as const).map((opt) => (
+            <button key={opt} type="button" onClick={() => setFrom(opt)} style={{ ...secondaryBtn, minHeight: 34, padding: '6px 12px', borderColor: from===opt ? '#0f172a' : '#d1d5db', background: from===opt ? '#0f172a' : '#fff', color: from===opt ? '#fff' : '#374151' }}>
+              {opt === 'ALL' ? 'GABUNGAN' : opt === 'EPIC' ? 'CV EPIC' : 'PT GEA'}
+            </button>
+          ))}
+        </div>
         <div style={kpiGrid}>
           <div style={panelStyle}>
             <div style={kpiLabel}>Cabang Aktif</div>
             <div style={{ ...kpiValue, color: '#B45309' }}>{counts.aktif}</div>
           </div>
           <div style={panelStyle}>
-            <div style={kpiLabel}>Selesai</div>
+            <div style={kpiLabel}>Selesai (Watchlist)</div>
             <div style={{ ...kpiValue, color: '#047857' }}>{counts.selesai}</div>
+          </div>
+          <div style={panelStyle}>
+            <div style={kpiLabel}>Kelengkapan 100%</div>
+            <div style={{ ...kpiValue, color: '#047857' }}>{counts.completed100}</div>
+          </div>
+          <div style={panelStyle}>
+            <div style={kpiLabel}>Belum Lengkap</div>
+            <div style={{ ...kpiValue, color: '#B91C1C' }}>{counts.incomplete}</div>
           </div>
           <div style={panelStyle}>
             <div style={kpiLabel}>Total Tampil</div>
@@ -372,6 +410,7 @@ export default function HrWatchlistClient({
                 <th style={thStyle}>Kota/Kab</th>
                 <th style={thStyle}>Tgl Monitoring</th>
                 <th style={thStyle}>Status</th>
+                <th style={thStyle}>Evaluasi SKU (28 SKU)</th>
                 <th style={thStyle}>Catatan</th>
                 {isSpv && <th style={thStyle}>Aksi (SPV)</th>}
               </tr>
@@ -379,7 +418,7 @@ export default function HrWatchlistClient({
             <tbody>
               {rows.length === 0 ? (
                 <tr>
-                  <td style={tdStyle} colSpan={isSpv ? 7 : 6}>
+                  <td style={tdStyle} colSpan={isSpv ? 8 : 7}>
                     <span style={{ color: '#6b7280' }}>{loading ? 'Memuat data...' : 'Belum ada data watchlist untuk filter ini.'}</span>
                   </td>
                 </tr>
@@ -395,6 +434,16 @@ export default function HrWatchlistClient({
                       <td style={tdStyle}>{row.tanggalMonitoring || '-'}</td>
                       <td style={tdStyle}>
                         <span style={statusPill(isAktif)}>{isAktif ? 'AKTIF' : 'SELESAI'}</span>
+                      </td>
+                      <td style={tdStyle}>
+                        {row.evaluation?.isCompleted ? (
+                          <span style={{ display:'inline-block', padding:'3px 10px', borderRadius:999, fontSize:11, fontWeight:800, color:'#047857', background:'#ecfdf5', border:'1px solid #bbf7d0' }}>100% Lengkap</span>
+                        ) : (
+                          <div>
+                            <span style={{ display:'inline-block', padding:'3px 10px', borderRadius:999, fontSize:11, fontWeight:800, color:'#B45309', background:'#fffbeb', border:'1px solid #fde68a' }}>Belum Lengkap</span>
+                            <div style={{ marginTop:4, fontSize:10, color:'#64748b' }}>{row.evaluation ? `${row.evaluation.dispatchedSkuCount} SKU terkirim` : 'Evaluasi belum tersedia'}</div>
+                          </div>
+                        )}
                       </td>
                       <td style={{ ...tdStyle, minWidth: 180 }}>{row.catatan || '-'}</td>
                       {isSpv && (
