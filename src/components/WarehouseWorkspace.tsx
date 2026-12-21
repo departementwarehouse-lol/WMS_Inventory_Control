@@ -6,7 +6,6 @@ import AppShell from '@/components/AppShell';
 import { ToastStack, type ToastItem, type ToastTone } from '@/components/ui/ToastBanner';
 import StockTab from '@/components/workspace/StockTab';
 import DashboardTab from '@/components/workspace/DashboardTab';
-import PlanningTab from '@/components/workspace/PlanningTab';
 import InboundTab from '@/components/workspace/InboundTab';
 import OutboundTab from '@/components/workspace/OutboundTab';
 import OpnameTab from '@/components/workspace/OpnameTab';
@@ -48,6 +47,7 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
   const label = entityLabel(entity);
 
   const [tab, setTab] = useState<WorkspaceTabKey>('dashboard');
+  const [stockInitialView, setStockInitialView] = useState<'menu' | 'overview' | 'rop' | 'projection' | 'ledger'>('menu');
   const [month, setMonth] = useState(thisMonthWita());
   const [fromDate, setFromDate] = useState(() => monthRange(thisMonthWita()).start);
   const [toDate, setToDate] = useState(() => monthRange(thisMonthWita()).end);
@@ -295,7 +295,12 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
         'reports',
         'fat',
       ];
-      if (t && (allowed as string[]).includes(t)) setTab(t as WorkspaceTabKey);
+      if (t === 'planning') {
+        setTab('stok');
+        setStockInitialView('rop');
+      } else if (t && (allowed as string[]).includes(t)) {
+        setTab(t as WorkspaceTabKey);
+      }
     } catch {
       /* default dashboard */
     }
@@ -303,7 +308,6 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
 
   useEffect(() => {
     if (tab === 'dashboard') void loadDashboard();
-    if (tab === 'planning') { void loadPlanning(); void loadProjection(); }
     if (tab === 'stok') void loadSummary();
     if (tab === 'inbound') void loadInbound();
     if (tab === 'outbound') void loadOutbound();
@@ -328,8 +332,7 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
 
   const refreshCurrent = useCallback(() => {
     if (tab === 'dashboard') void loadDashboard();
-    else if (tab === 'planning') { void loadPlanning(); void loadProjection(); }
-    else if (tab === 'stok') void loadSummary();
+    else if (tab === 'stok') { void loadSummary(); void loadPlanning(); void loadProjection(); }
     else if (tab === 'inbound') void loadInbound();
     else if (tab === 'outbound') void loadOutbound();
     else if (tab === 'opname') void loadOpname();
@@ -351,7 +354,7 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
       activeModule={entity === 'EPIC' ? 'epic' : 'gea'}
       pageTitle={`${activeTabLabel[tab]} — ${label}`}
       pageSubtitle={`Workspace gudang ${label}`}
-      workspaceNav={{ activeTab: tab, onTabChange: setTab, counts }}
+      workspaceNav={{ activeTab: tab, onTabChange: (t) => { if (t === 'stok') setStockInitialView('menu'); setTab(t); }, counts }}
       topbarRight={
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: '#64748b', fontWeight: 600 }}>
@@ -377,12 +380,21 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
           onReload={() => void loadDashboard()}
         />
       )}
-      {tab === 'planning' && (
-        <PlanningTab
-          entity={entity}
+      {tab === 'stok' && (
+        <StockTab
           color={color}
-          busy={busy}
+          summary={summary}
+          stock={stock}
+          entity={entity}
           user={user}
+          fromDate={fromDate}
+          toDate={toDate}
+          onFromDateChange={setFromDate}
+          onToDateChange={setToDate}
+          onApplyRange={() => void loadSummary()}
+          onReload={() => void loadSummary()}
+          pushToast={pushToast}
+          busy={busy}
           planning={planningData}
           projection={projectionData}
           appliedLeadTime={planningLeadTime}
@@ -392,8 +404,6 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
           }}
           projectionPeriode={projectionPeriode}
           onProjectionPeriodeChange={setProjectionPeriode}
-          onReload={() => { void loadPlanning(); void loadProjection(); }}
-          pushToast={pushToast}
           onImportProjection={async (rows) => {
             setBusy(true);
             try {
@@ -413,23 +423,9 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
               setBusy(false);
             }
           }}
-        />
-      )}
-      {tab === 'stok' && (
-        <StockTab
-          color={color}
-          summary={summary}
-          stock={stock}
-          entity={entity}
-          user={user}
-          fromDate={fromDate}
-          toDate={toDate}
-          onFromDateChange={setFromDate}
-          onToDateChange={setToDate}
-          onApplyRange={() => void loadSummary()}
-          onReload={() => void loadSummary()}
-          pushToast={pushToast}
-          busy={busy}
+          loadPlanning={loadPlanning}
+          loadProjection={loadProjection}
+          initialView={stockInitialView}
         />
       )}
       {tab === 'inbound' && (

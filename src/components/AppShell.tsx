@@ -104,7 +104,6 @@ export default function AppShell({
 
   const workspaceTabs: { key: WorkspaceTabKey; label: string; icon: IconName; badge?: number; badgeTone?: 'warn' | 'danger'; roles?: string[] }[] = [
     { key: 'dashboard', label: 'Dashboard Gudang', icon: 'bar-chart' },
-    { key: 'planning', label: 'Perencanaan (ROP/ROQ & Proyeksi)', icon: 'clipboard-check' },
     { key: 'stok', label: 'Kontrol Stok', icon: 'layers' },
     { key: 'inbound', label: 'Inbound & QC', icon: 'inbox', badge: workspaceNav?.counts?.pendingQc && workspaceNav.counts.pendingQc > 0 ? workspaceNav.counts.pendingQc : undefined, badgeTone: 'warn' },
     { key: 'outbound', label: 'Outbound DO', icon: 'truck', badge: workspaceNav?.counts?.activeDo || undefined, badgeTone: 'warn' },

@@ -3,13 +3,18 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import DialogModal from '@/components/ui/DialogModal';
 import TablePagination, { paginate } from '@/components/ui/TablePagination';
+import SearchableSelect from '@/components/ui/SearchableSelect';
 import { downloadCsv } from '@/lib/import-export';
 import ImportModal from './ImportModal';
-import type { LedgerPayload, LedgerRow, StockItem, WorkspaceSummary, WorkspaceUser, WarehouseEntity } from './types';
+import { ProjectionPlanningPanel, RopPlanningPanel } from './PlanningTab';
+import type { LedgerPayload, PlanningPayload, ProjectionPayload, StockItem, WorkspaceSummary, WorkspaceUser, WarehouseEntity } from './types';
+import type { TabularRow } from '@/lib/import-export';
+import type { ImportResult } from './ImportModal';
 import { StatusPill, buttonGhost, inputStyle, kpiGrid, panel, tableStyle, td, th } from './shared';
 
 type ToastTone = 'success' | 'error' | 'info' | 'warning';
 type Summary = WorkspaceSummary;
+type HubView = 'menu' | 'overview' | 'rop' | 'projection' | 'ledger';
 
 function canManage(role: string) {
   return ['SPV', 'SUPERVISOR', 'HOD'].includes(String(role || '').toUpperCase());
@@ -32,36 +37,38 @@ function fmtRupiah(n: number) {
   return `Rp ${n.toLocaleString('id-ID', { maximumFractionDigits: 2 })}`;
 }
 
-function parseCsv(text: string): Array<Record<string, string>> {
-  // Simple CSV parser (comma/semicolon, quotes). Good enough for template.
-  const rows: string[][] = [];
-  let cur: string[] = [];
-  let val = '';
-  let inQ = false;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    const next = text[i + 1];
-    if (inQ) {
-      if (ch === '"' && next === '"') { val += '"'; i++; continue; }
-      if (ch === '"') { inQ = false; continue; }
-      val += ch;
-      continue;
-    }
-    if (ch === '"') { inQ = true; continue; }
-    if (ch === ',' || ch === ';') { cur.push(val); val = ''; continue; }
-    if (ch === '\n') { cur.push(val); rows.push(cur); cur = []; val = ''; continue; }
-    if (ch === '\r') continue;
-    val += ch;
+const MENU: Array<{ key: Exclude<HubView, 'menu'>; label: string; desc: string; icon: IconName }> = [
+  { key: 'overview', label: 'Ringkasan & Sisa Stok', desc: 'KPI stok, filter periode, tabel SKU, import/export, dan edit min/HPP.', icon: 'boxes' },
+  { key: 'rop', label: 'ROP & ROQ (Reorder)', desc: 'Hitung reorder point/qty, override lead time, dan export ROP/ROQ.', icon: 'reorder' },
+  { key: 'projection', label: 'Proyeksi Stock', desc: 'Proyeksi kebutuhan per periode, stock available (%), import & export.', icon: 'projection' },
+  { key: 'ledger', label: 'Kartu Stok / Ledger', desc: 'Pilih SKU untuk buka kartu stok, mutasi, dan valuasi FIFO.', icon: 'ledger' },
+];
+
+const VIEW_TITLE: Record<Exclude<HubView, 'menu'>, string> = {
+  overview: 'Ringkasan & Sisa Stok',
+  rop: 'ROP & ROQ (Reorder)',
+  projection: 'Proyeksi Stock',
+  ledger: 'Kartu Stok / Ledger',
+};
+
+type IconName = 'boxes' | 'reorder' | 'projection' | 'ledger';
+
+function HubIcon({ name, size = 20 }: { name: IconName; size?: number }) {
+  const common = { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true };
+  switch (name) {
+    case 'boxes':
+      return <svg {...common}><path d="M3 7.5 12 3l9 4.5-9 4.5-9-4.5Z" /><path d="M3 7.5V16.5L12 21l9-4.5V7.5" /><path d="M12 12v9" /></svg>;
+    case 'reorder':
+      return <svg {...common}><path d="M4 4v5h.582m14.356 2A8.001 8.001 0 0 0 4.582 9" /><path d="M20 20v-5h-.581m-14.357-2a8.003 8.003 0 0 0 15.357 2" /></svg>;
+    case 'projection':
+      return <svg {...common}><path d="M3 3v18h18" /><path d="m7 14 3-3 3 3 5-7" /><path d="M14 7h4v4" /></svg>;
+    case 'ledger':
+      return <svg {...common}><path d="M7 3h8l4 4v14H7z" /><path d="M15 3v4h4" /><path d="M10 12h6M10 16h6" /></svg>;
   }
-  if (val.length > 0 || cur.length > 0) { cur.push(val); rows.push(cur); }
-  const clean = rows.filter((r) => r.some((c) => String(c).trim() !== ''));
-  if (clean.length === 0) return [];
-  const headers = clean[0].map((h) => h.trim().toLowerCase().replace(/\s+/g, '_'));
-  return clean.slice(1).map((r) => {
-    const obj: Record<string, string> = {};
-    headers.forEach((h, idx) => { obj[h] = (r[idx] ?? '').trim(); });
-    return obj;
-  });
+}
+
+function iconBox(color: string): React.CSSProperties {
+  return { width: 38, height: 38, borderRadius: 10, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: `${color}14`, color, border: `1px solid ${color}2A` };
 }
 
 export default function StockTab({
@@ -78,6 +85,16 @@ export default function StockTab({
   onReload,
   pushToast,
   busy,
+  planning,
+  projection,
+  appliedLeadTime,
+  onApplyPlanning,
+  projectionPeriode,
+  onProjectionPeriodeChange,
+  onImportProjection,
+  loadPlanning,
+  loadProjection,
+  initialView,
 }: {
   color: string;
   summary: Summary | null;
@@ -92,8 +109,20 @@ export default function StockTab({
   onReload: () => void;
   pushToast: (tone: ToastTone, message: string) => void;
   busy: boolean;
+  planning: PlanningPayload | null;
+  projection: ProjectionPayload | null;
+  appliedLeadTime: string;
+  onApplyPlanning: (leadTimeOverride: string) => void;
+  projectionPeriode: string;
+  onProjectionPeriodeChange: (v: string) => void;
+  onImportProjection: (rows: TabularRow[]) => Promise<ImportResult>;
+  loadPlanning: (opts?: { silent?: boolean; leadTime?: string }) => void | Promise<void>;
+  loadProjection: (opts?: { silent?: boolean }) => void | Promise<void>;
+  initialView?: HubView;
 }) {
   const manager = canManage(user.role);
+  const entityLabel = entity === 'EPIC' ? 'CV. EPIC' : 'PT. GEA';
+  const [hubView, setHubView] = useState<HubView>(initialView ?? 'menu');
   const [stockFilter, setStockFilter] = useState<'ALL' | 'AMAN' | 'MENIPIS' | 'HABIS' | 'MINUS'>('ALL');
   const [stockQ, setStockQ] = useState('');
   const [showInactive, setShowInactive] = useState(false);
@@ -109,6 +138,7 @@ export default function StockTab({
   const [ledger, setLedger] = useState<LedgerPayload | null>(null);
   const [ledgerPage, setLedgerPage] = useState(1);
   const [ledgerSku, setLedgerSku] = useState<StockItem | null>(null);
+  const [ledgerPick, setLedgerPick] = useState('');
 
   const [editOpen, setEditOpen] = useState(false);
   const [editSku, setEditSku] = useState<StockItem | null>(null);
@@ -132,6 +162,15 @@ export default function StockTab({
     document.addEventListener('mousedown', onDown);
     return () => document.removeEventListener('mousedown', onDown);
   }, []);
+
+  useEffect(() => {
+    if (initialView) setHubView(initialView);
+  }, [initialView]);
+
+  useEffect(() => {
+    if (hubView === 'rop') void loadPlanning();
+    if (hubView === 'projection') void loadProjection();
+  }, [hubView, loadPlanning, loadProjection]);
 
   const filteredStock = useMemo(() => {
     const q = stockQ.trim().toLowerCase();
@@ -211,11 +250,8 @@ export default function StockTab({
       if (!res.ok || !json.ok) throw new Error(json.error || 'Gagal memperbarui HPP satuan.');
       const skipped = Array.isArray(json.skipped) ? json.skipped.length : 0;
       const updated = Number(json.updated ?? 0);
-      if (skipped > 0) {
-        pushToast('warning', `HPP diperbarui: ${updated} SKU, dilewati: ${skipped} SKU.`);
-      } else {
-        pushToast('success', `HPP berhasil diperbarui untuk ${updated} SKU.`);
-      }
+      if (skipped > 0) pushToast('warning', `HPP diperbarui: ${updated} SKU, dilewati: ${skipped} SKU.`);
+      else pushToast('success', `HPP berhasil diperbarui untuk ${updated} SKU.`);
       setHppOpen(false);
       setHppDrafts({});
       onReload();
@@ -285,19 +321,20 @@ export default function StockTab({
     pushToast('success', 'Export CSV stok berhasil diunduh.');
   }
 
-  function onDownloadTemplate() {
-    downloadCsv('template_import_stok.csv', ['kode_barang', 'nama_barang', 'satuan', 'kategori', 'stok_awal', 'min_stok', 'hpp_satuan'], [
-      ['SKU-001', 'Contoh Barang A', 'PCS', 'ATK', 10, 2, 15000],
-      ['SKU-002', 'Contoh Barang B', 'BOX', 'Packaging', 0, 5, 25000],
-    ]);
-  }
-
-
   const ledgerRows = ledger?.rows ?? [];
   const ledgerPaged = paginate(ledgerRows, ledgerPage, 10);
   const skuInfo = ledger?.sku || (ledgerSku ? { kodeBarang: ledgerSku.kodeBarang, namaBarang: ledgerSku.namaBarang, kategori: ledgerSku.kategori ?? null, satuan: ledgerSku.satuan, minStok: ledgerSku.minStok, aktif: ledgerSku.aktif } : null);
 
-  return (
+  const skuOptions = useMemo(() => stock.map((s) => ({
+    value: s.kodeBarang,
+    label: `${s.kodeBarang} — ${s.namaBarang}`,
+    subLabel: `${s.satuan || 'PCS'} · Sisa ${fmtNum(s.sisa)}`,
+    keywords: `${s.namaBarang} ${s.kategori || ''}`,
+  })), [stock]);
+
+  const selectedLedgerSku = useMemo(() => stock.find((s) => s.kodeBarang === ledgerPick) ?? null, [stock, ledgerPick]);
+
+  const overviewView = (
     <section style={{ marginTop: 14 }}>
       <div style={{ ...kpiGrid, gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, marginBottom: 12 }}>
         {metrics.map((m) => (
@@ -368,7 +405,7 @@ export default function StockTab({
                 <tr><td style={td} colSpan={8}><span style={{ color: '#6b7280' }}>Tidak ada data stok.</span></td></tr>
               ) : (
                 pagedStock.map((r) => (
-                  <tr key={r.kodeBarang} onClick={() => void openLedger(r)} style={{ cursor: 'pointer' }} >
+                  <tr key={r.kodeBarang} onClick={() => void openLedger(r)} style={{ cursor: 'pointer' }}>
                     <td style={{ ...td, fontWeight: 600, color: '#0f172a' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         <span>{r.kodeBarang}</span>
@@ -403,6 +440,101 @@ export default function StockTab({
           * Sisa = Stok Awal (s.d. sebelum periode) + Masuk - Keluar + Penyesuaian Opname (APPROVED) pada rentang tanggal. Outbound dihitung saat status PICKED/DISPATCHED/DELIVERED.
         </p>
       </div>
+    </section>
+  );
+
+  const ledgerCardView = (
+    <div style={{ ...panel, marginTop: 14 }}>
+      <div style={{ fontSize: 14, fontWeight: 800, color: '#0f172a' }}>Kartu Stok / Ledger</div>
+      <div style={{ marginTop: 4, fontSize: 12, color: '#64748b' }}>
+        Pilih SKU untuk membuka kartu stok, mutasi, dan valuasi FIFO pada rentang tanggal aktif (<b>{fromDate}</b> s.d. <b>{toDate}</b>).
+      </div>
+      <div style={{ marginTop: 14, display: 'grid', gap: 10, maxWidth: 560 }}>
+        <label style={lbl}>
+          <span>Pilih SKU</span>
+          <SearchableSelect
+            value={ledgerPick}
+            onChange={setLedgerPick}
+            options={skuOptions}
+            placeholder="Cari kode / nama barang..."
+            allowManual={false}
+            emptyText="SKU tidak ditemukan."
+          />
+        </label>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <button
+            type="button"
+            className="wms-btn"
+            style={{ minHeight: 38, padding: '8px 12px', borderColor: color, color }}
+            disabled={!selectedLedgerSku}
+            onClick={() => { if (selectedLedgerSku) void openLedger(selectedLedgerSku); }}
+          >
+            Buka Kartu Stok
+          </button>
+          {selectedLedgerSku && (
+            <span style={{ fontSize: 12, color: '#64748b' }}>
+              Sisa saat ini: <b style={{ color: '#0f172a' }}>{fmtNum(selectedLedgerSku.sisa)}</b> {selectedLedgerSku.satuan || 'PCS'}
+            </span>
+          )}
+        </div>
+      </div>
+      <div style={{ marginTop: 14, padding: '10px 12px', border: '1px solid #eef2f7', borderRadius: 10, background: '#fcfcfd', fontSize: 12, color: '#64748b' }}>
+        Tip: Anda juga bisa klik baris SKU di <button type="button" style={{ ...buttonGhost, padding: 0, border: 'none', background: 'transparent', color, fontWeight: 700, cursor: 'pointer' }} onClick={() => setHubView('overview')}>Ringkasan &amp; Sisa Stok</button> untuk membuka kartu stok secara langsung.
+      </div>
+    </div>
+  );
+
+  return (
+    <section style={{ marginTop: 14 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
+        {hubView !== 'menu' && (
+          <button type="button" style={buttonGhost} onClick={() => setHubView('menu')}>← Kembali</button>
+        )}
+        <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a' }}>
+          Kontrol Stok{hubView !== 'menu' ? ` / ${VIEW_TITLE[hubView]}` : ''}
+        </div>
+        <span style={{ fontSize: 10, fontWeight: 800, color, background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 999, padding: '2px 8px' }}>{entityLabel}</span>
+        {busy ? <span style={{ fontSize: 11, color: '#64748b' }}>Memuat…</span> : null}
+      </div>
+
+      {hubView === 'menu' && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: 12 }}>
+          {MENU.map((m) => (
+            <button
+              key={m.key}
+              type="button"
+              onClick={() => setHubView(m.key)}
+              style={{ ...panel, textAlign: 'left', cursor: 'pointer', display: 'grid', gap: 8, border: '1px solid rgba(226,232,240,0.9)' }}
+            >
+              <span style={iconBox(color)}><HubIcon name={m.icon} size={20} /></span>
+              <div style={{ fontSize: 13, fontWeight: 800, color: '#0f172a' }}>{m.label}</div>
+              <div style={{ fontSize: 11, color: '#64748b' }}>{m.desc}</div>
+              <div style={{ fontSize: 10, fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                {m.key === 'overview' ? `${fmtInt(summary?.totalSkuAktif ?? 0)} SKU aktif`
+                  : m.key === 'rop' ? `${planning?.summary.orderNow ?? 0} order now`
+                  : m.key === 'projection' ? `Periode ${projectionPeriode}`
+                  : 'Buka per SKU'}
+              </div>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {hubView === 'overview' && overviewView}
+
+      {hubView === 'rop' && (
+        <div style={{ marginTop: 14, display: 'grid', gap: 12 }}>
+          <RopPlanningPanel entity={entity} color={color} busy={busy} planning={planning} appliedLeadTime={appliedLeadTime} onApplyPlanning={onApplyPlanning} pushToast={pushToast} />
+        </div>
+      )}
+
+      {hubView === 'projection' && (
+        <div style={{ marginTop: 14, display: 'grid', gap: 12 }}>
+          <ProjectionPlanningPanel entity={entity} color={color} busy={busy} user={user} projection={projection} projectionPeriode={projectionPeriode} onProjectionPeriodeChange={onProjectionPeriodeChange} onImportProjection={onImportProjection} pushToast={pushToast} />
+        </div>
+      )}
+
+      {hubView === 'ledger' && ledgerCardView}
 
       {/* Kartu Stok */}
       <DialogModal

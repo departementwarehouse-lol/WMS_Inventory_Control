@@ -35,7 +35,6 @@ export default function WorkspaceNav({
 
   const items: NavItem[] = [
     { key: 'dashboard', label: 'Dashboard Gudang' },
-    { key: 'planning', label: 'Perencanaan (ROP/ROQ & Proyeksi)' },
     { key: 'stok', label: 'Kontrol Stok' },
     { key: 'inbound', label: 'Inbound & QC' },
     { key: 'outbound', label: 'Outbound DO', badge: counts?.activeDo && counts.activeDo > 0 ? counts.activeDo : undefined, badgeTone: 'warn' },
