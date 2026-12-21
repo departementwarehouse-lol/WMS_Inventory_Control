@@ -19,9 +19,11 @@ type ProcForm = {
   estimasiTiba: string;
   catatan: string;
   jenisDokumen: 'TANPA_KESEPAKATAN' | 'DENGAN_KESEPAKATAN';
+  pihakPertamaNama: string;
+  pihakPertamaJabatan: string;
   pihakKeduaNama: string;
   pihakKeduaJabatan: string;
-  dpNominal: string;
+  persenDp: string;
   lamaPengerjaanHari: string;
   dendaPerUnit: string;
   catatanKesepakatan: string;
@@ -57,7 +59,24 @@ function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
 function makeLineKey() { return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`; }
 function emptyLine(): LineForm { return { key: makeLineKey(), kodeBarang: '', namaBarang: '', qtyOrder: '', hargaSatuan: '' }; }
 function makeEmptyForm(): ProcForm {
-  return { noPoSupplier: '', tanggalPengajuan: todayWitaIso(), perihal: '', supplier: '', estimasiTiba: '', catatan: '', jenisDokumen: 'TANPA_KESEPAKATAN', pihakKeduaNama: '', pihakKeduaJabatan: '', dpNominal: '', lamaPengerjaanHari: '', dendaPerUnit: '', catatanKesepakatan: '', items: [emptyLine()] };
+  return {
+    noPoSupplier: '',
+    tanggalPengajuan: todayWitaIso(),
+    perihal: '',
+    supplier: '',
+    estimasiTiba: '',
+    catatan: '',
+    jenisDokumen: 'TANPA_KESEPAKATAN',
+    pihakPertamaNama: '',
+    pihakPertamaJabatan: '',
+    pihakKeduaNama: '-',
+    pihakKeduaJabatan: '-',
+    persenDp: '0',
+    lamaPengerjaanHari: '0',
+    dendaPerUnit: '',
+    catatanKesepakatan: '',
+    items: [emptyLine()],
+  };
 }
 function canManageUsersRole(role: string) { return ['SPV', 'SUPERVISOR', 'HOD', 'SUPER_ADMIN'].includes(String(role || '').toUpperCase()); }
 function canCreateRole(role: string) { return ['STAFF', 'FINANCE', 'SPV', 'SUPERVISOR', 'HOD', 'SUPER_ADMIN'].includes(String(role || '').toUpperCase()); }
@@ -143,8 +162,28 @@ export default function ProcurementTab({
 
   const totalQtyPreview = useMemo(() => form.items.reduce((a, it) => a + Math.max(0, toNum(it.qtyOrder)), 0), [form.items]);
   const totalNilaiPreview = useMemo(() => Math.round((form.items.reduce((a, it) => a + Math.max(0, toNum(it.qtyOrder)) * Math.max(0, toNum(it.hargaSatuan)), 0) + Number.EPSILON) * 100) / 100, [form.items]);
-  const dpPreview = useMemo(() => { const dp = Number(form.dpNominal); return Number.isFinite(dp) && dp >= 0 ? dp : 0; }, [form.dpNominal]);
-  const sisaPreview = Math.max(0, Math.round((totalNilaiPreview - dpPreview + Number.EPSILON) * 100) / 100);
+  const persenDpPreview = useMemo(() => {
+    const n = Number(form.persenDp);
+    if (!Number.isFinite(n)) return form.jenisDokumen === 'DENGAN_KESEPAKATAN' ? 50 : 0;
+    return Math.min(100, Math.max(0, n));
+  }, [form.persenDp, form.jenisDokumen]);
+  const nominalDpPreview = useMemo(() => Math.round((totalNilaiPreview * persenDpPreview) / 100), [totalNilaiPreview, persenDpPreview]);
+  const lamaPengerjaanPreview = useMemo(() => {
+    const n = Number(form.lamaPengerjaanHari);
+    if (!Number.isFinite(n) || n < 0) return form.jenisDokumen === 'DENGAN_KESEPAKATAN' ? 21 : 0;
+    return Math.trunc(n);
+  }, [form.lamaPengerjaanHari, form.jenisDokumen]);
+  const tanggalJatuhTempoPreview = useMemo(() => {
+    const m = String(form.tanggalPengajuan || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return '-';
+    const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+    if (!Number.isFinite(d.getTime())) return '-';
+    d.setUTCDate(d.getUTCDate() + lamaPengerjaanPreview);
+    const y = d.getUTCFullYear();
+    const mo = String(d.getUTCMonth() + 1).padStart(2, '0');
+    const day = String(d.getUTCDate()).padStart(2, '0');
+    return `${y}-${mo}-${day}`;
+  }, [form.tanggalPengajuan, lamaPengerjaanPreview]);
 
   const counts = useMemo(() => {
     const pending = rows.filter((r) => String(r.status || '').toUpperCase() === 'PENDING_APPROVAL').length;
@@ -220,10 +259,12 @@ export default function ProcurementTab({
         estimasiTiba: form.estimasiTiba,
         catatan: form.catatan,
         jenisDokumen: form.jenisDokumen,
-        pihakKeduaNama: form.pihakKeduaNama,
-        pihakKeduaJabatan: form.pihakKeduaJabatan,
-        dpNominal: form.dpNominal === '' ? 0 : Number(form.dpNominal),
-        lamaPengerjaanHari: form.lamaPengerjaanHari === '' ? null : Number(form.lamaPengerjaanHari),
+        pihakPertamaNama: form.pihakPertamaNama,
+        pihakPertamaJabatan: form.pihakPertamaJabatan,
+        pihakKeduaNama: form.jenisDokumen === 'DENGAN_KESEPAKATAN' ? form.pihakKeduaNama : '-',
+        pihakKeduaJabatan: form.jenisDokumen === 'DENGAN_KESEPAKATAN' ? form.pihakKeduaJabatan : '-',
+        persenDp: form.persenDp === '' ? (form.jenisDokumen === 'DENGAN_KESEPAKATAN' ? 50 : 0) : Number(form.persenDp),
+        lamaPengerjaanHari: form.lamaPengerjaanHari === '' ? (form.jenisDokumen === 'DENGAN_KESEPAKATAN' ? 21 : 0) : Number(form.lamaPengerjaanHari),
         dendaPerUnit: form.dendaPerUnit === '' ? 0 : Number(form.dendaPerUnit),
         catatanKesepakatan: form.catatanKesepakatan,
         items: form.items.map((it) => ({ kodeBarang: it.kodeBarang.trim(), namaBarang: it.namaBarang.trim() || undefined, qtyOrder: Number(it.qtyOrder), hargaSatuan: it.hargaSatuan === '' ? 0 : Number(it.hargaSatuan) })),
@@ -242,17 +283,19 @@ export default function ProcurementTab({
   async function runDetailAction(action: 'approve' | 'reject' | 'cancel') {
     if (!detail) return;
     if (action === 'reject' && !rejectReason.trim()) { pushToast('error', 'Alasan penolakan wajib diisi.'); return; }
+    if (action === 'cancel' && !rejectReason.trim()) { pushToast('error', 'Alasan pembatalan wajib diisi.'); return; }
     setDetailActionBusy(action);
     setBusy(true);
     try {
       const body: any = { id: detail.id, action };
       if (action === 'reject') body.alasanTolak = rejectReason.trim();
+      if (action === 'cancel') body.alasan = rejectReason.trim();
       const res = await postJson(apiBase, 'PATCH', body);
       const label = action === 'approve' ? 'disetujui' : action === 'reject' ? 'ditolak' : 'dibatalkan';
       pushToast('success', `PO ${detail.noPoSupplier} berhasil ${label}.`);
       const updated = res?.row as ProcurementItem | undefined;
       if (updated) { setDetail(updated); setDetailPage(1); setLinkDriveInput(updated.linkDrivePdf || ''); }
-      if (action !== 'reject') setRejectReason('');
+      setRejectReason('');
       await refreshAll();
     } catch (err: any) {
       pushToast('error', err.message || 'Terjadi kesalahan.');
@@ -514,17 +557,21 @@ export default function ProcurementTab({
           </div>
 
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
-            <button type="button" onClick={() => setForm((p) => ({ ...p, jenisDokumen: 'TANPA_KESEPAKATAN' }))} style={{ padding: '9px 12px', borderRadius: 10, border: `1px solid ${form.jenisDokumen === 'TANPA_KESEPAKATAN' ? color : '#d1d5db'}`, background: form.jenisDokumen === 'TANPA_KESEPAKATAN' ? '#fff7ed' : '#fff', color: form.jenisDokumen === 'TANPA_KESEPAKATAN' ? color : '#475569', fontWeight: 700, cursor: 'pointer' }}>Tanpa Kesepakatan (PR)</button>
-            <button type="button" onClick={() => setForm((p) => ({ ...p, jenisDokumen: 'DENGAN_KESEPAKATAN' }))} style={{ padding: '9px 12px', borderRadius: 10, border: `1px solid ${form.jenisDokumen === 'DENGAN_KESEPAKATAN' ? color : '#d1d5db'}`, background: form.jenisDokumen === 'DENGAN_KESEPAKATAN' ? '#fff7ed' : '#fff', color: form.jenisDokumen === 'DENGAN_KESEPAKATAN' ? color : '#475569', fontWeight: 700, cursor: 'pointer' }}>Dengan Kesepakatan (SK)</button>
+            <button type="button" onClick={() => setForm((p) => ({ ...p, jenisDokumen: 'TANPA_KESEPAKATAN', pihakKeduaNama: '-', pihakKeduaJabatan: '-', persenDp: '0', lamaPengerjaanHari: '0' }))} style={{ padding: '9px 12px', borderRadius: 10, border: `1px solid ${form.jenisDokumen === 'TANPA_KESEPAKATAN' ? color : '#d1d5db'}`, background: form.jenisDokumen === 'TANPA_KESEPAKATAN' ? '#fff7ed' : '#fff', color: form.jenisDokumen === 'TANPA_KESEPAKATAN' ? color : '#475569', fontWeight: 700, cursor: 'pointer' }}>Tanpa Kesepakatan (PR)</button>
+            <button type="button" onClick={() => setForm((p) => ({ ...p, jenisDokumen: 'DENGAN_KESEPAKATAN', pihakKeduaNama: p.pihakKeduaNama === '-' ? '' : p.pihakKeduaNama, pihakKeduaJabatan: p.pihakKeduaJabatan === '-' ? '' : p.pihakKeduaJabatan, persenDp: p.persenDp === '0' || !p.persenDp ? '50' : p.persenDp, lamaPengerjaanHari: p.lamaPengerjaanHari === '0' || !p.lamaPengerjaanHari ? '21' : p.lamaPengerjaanHari }))} style={{ padding: '9px 12px', borderRadius: 10, border: `1px solid ${form.jenisDokumen === 'DENGAN_KESEPAKATAN' ? color : '#d1d5db'}`, background: form.jenisDokumen === 'DENGAN_KESEPAKATAN' ? '#fff7ed' : '#fff', color: form.jenisDokumen === 'DENGAN_KESEPAKATAN' ? color : '#475569', fontWeight: 700, cursor: 'pointer' }}>Dengan Kesepakatan (SK)</button>
             <span style={{ fontSize: 12, color: '#64748b', alignSelf: 'center' }}>{form.jenisDokumen === 'DENGAN_KESEPAKATAN' ? 'Surat kesepakatan kerja sama produksi/pengadaan.' : 'Pengajuan Order / PO standar.'}</span>
           </div>
 
           <form id="proc-form" onSubmit={submitProc} style={{ display: 'grid', gap: 14 }}>
             <div style={formGrid}>
               <Field label="Tanggal"><input style={inputStyle} type="date" value={form.tanggalPengajuan} onChange={(e) => setForm({ ...form, tanggalPengajuan: e.target.value })} /></Field>
-              <Field label="Perihal / Kebutuhan"><input style={inputStyle} value={form.perihal} onChange={(e) => setForm({ ...form, perihal: e.target.value })} placeholder="Contoh: Restock bahan kemasan" /></Field>
+              <Field label="Perihal"><input style={inputStyle} value={form.perihal} onChange={(e) => setForm({ ...form, perihal: e.target.value })} placeholder="Contoh: Restock bahan kemasan" /></Field>
+              <Field label="Pihak Pertama (Nama)"><input style={inputStyle} value={form.pihakPertamaNama} onChange={(e) => setForm({ ...form, pihakPertamaNama: e.target.value })} placeholder="Nama perwakilan pihak pertama" /></Field>
+              <Field label="Pihak Pertama (Jabatan)"><input style={inputStyle} value={form.pihakPertamaJabatan} onChange={(e) => setForm({ ...form, pihakPertamaJabatan: e.target.value })} placeholder="Contoh: Manager Operasional" /></Field>
+              <Field label="Pihak Kedua (Nama)"><input style={inputStyle} value={form.pihakKeduaNama} onChange={(e) => setForm({ ...form, pihakKeduaNama: e.target.value })} placeholder={form.jenisDokumen === 'TANPA_KESEPAKATAN' ? '-' : 'Nama perwakilan pihak kedua'} disabled={form.jenisDokumen === 'TANPA_KESEPAKATAN'} /></Field>
+              <Field label="Pihak Kedua (Jabatan)"><input style={inputStyle} value={form.pihakKeduaJabatan} onChange={(e) => setForm({ ...form, pihakKeduaJabatan: e.target.value })} placeholder={form.jenisDokumen === 'TANPA_KESEPAKATAN' ? '-' : 'Contoh: Owner / Manager'} disabled={form.jenisDokumen === 'TANPA_KESEPAKATAN'} /></Field>
               <Field label="Nama Supplier (Opsional)"><input style={inputStyle} value={form.supplier} onChange={(e) => setForm({ ...form, supplier: e.target.value })} /></Field>
-              <Field label="No Dokumen (Opsional — otomatis jika kosong)"><input style={inputStyle} value={form.noPoSupplier} onChange={(e) => setForm({ ...form, noPoSupplier: e.target.value })} placeholder="Kosongkan untuk auto nomor PR/SK" /></Field>
+              <Field label="No Dokumen (Opsional - otomatis jika kosong)"><input style={inputStyle} value={form.noPoSupplier} onChange={(e) => setForm({ ...form, noPoSupplier: e.target.value })} placeholder="Kosongkan untuk auto nomor PR/SK" /></Field>
               <Field label="Estimasi Tiba"><input style={inputStyle} type="date" value={form.estimasiTiba} onChange={(e) => setForm({ ...form, estimasiTiba: e.target.value })} /></Field>
               <Field label="Catatan"><input style={inputStyle} value={form.catatan} onChange={(e) => setForm({ ...form, catatan: e.target.value })} placeholder="Catatan tambahan (opsional)" /></Field>
             </div>
@@ -561,19 +608,20 @@ export default function ProcurementTab({
 
             <div style={{ padding: '10px 12px', border: '1px solid #eef2f7', borderRadius: 10, background: '#fcfcfd', display: 'grid', gap: 6 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}><span style={{ fontSize: 12, color: '#64748b', fontWeight: 600 }}>TOTAL QTY</span><span style={{ fontSize: 13, color: '#0f172a', fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{fmtNum(totalQtyPreview)} unit</span></div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}><span style={{ fontSize: 12, color: '#64748b', fontWeight: 600 }}>ESTIMASI TOTAL (Rp)</span><span style={{ fontSize: 15, color: '#0f172a', fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{fmtRupiah(totalNilaiPreview)}</span></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}><span style={{ fontSize: 12, color: '#64748b', fontWeight: 600 }}>TOTAL HARGA</span><span style={{ fontSize: 15, color: '#0f172a', fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{fmtRupiah(totalNilaiPreview)}</span></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}><span style={{ fontSize: 12, color: '#64748b', fontWeight: 600 }}>NOMINAL DP ({fmtNum(persenDpPreview)}%)</span><span style={{ fontSize: 13, color: '#334155', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmtRupiah(nominalDpPreview)}</span></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}><span style={{ fontSize: 12, color: '#64748b', fontWeight: 600 }}>JATUH TEMPO</span><span style={{ fontSize: 13, color: '#334155', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{tanggalJatuhTempoPreview} ({lamaPengerjaanPreview} hari)</span></div>
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}><span style={{ fontSize: 12, color: '#64748b', fontWeight: 600 }}>JUMLAH ITEM</span><span style={{ fontSize: 13, color: '#0f172a', fontWeight: 800 }}>{form.items.length} SKU</span></div>
-              {form.jenisDokumen === 'DENGAN_KESEPAKATAN' && <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}><span style={{ fontSize: 12, color: '#64748b', fontWeight: 600 }}>Estimasi Sisa Pembayaran (Total - DP)</span><span style={{ fontSize: 13, color: '#334155', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmtRupiah(sisaPreview)}</span></div>}
             </div>
 
             {form.jenisDokumen === 'DENGAN_KESEPAKATAN' && (
               <div style={{ paddingTop: 14, borderTop: '1px solid #eef2f7' }}>
-                <div style={{ fontSize: 13, fontWeight: 800, color: '#0f172a', marginBottom: 10 }}>Detail Kesepakatan (Pihak Kedua)</div>
+                <div style={{ fontSize: 13, fontWeight: 800, color: '#0f172a', marginBottom: 10 }}>Detail Kesepakatan (SK)</div>
                 <div style={formGrid}>
-                  <Field label="Nama Pihak Kedua (Vendor/Produsen)"><input style={inputStyle} value={form.pihakKeduaNama} onChange={(e) => setForm({ ...form, pihakKeduaNama: e.target.value })} placeholder="Nama perwakilan vendor" /></Field>
-                  <Field label="Jabatan Pihak Kedua"><input style={inputStyle} value={form.pihakKeduaJabatan} onChange={(e) => setForm({ ...form, pihakKeduaJabatan: e.target.value })} placeholder="Contoh: Owner / Manager" /></Field>
-                  <Field label="DP / Uang Muka (Rp)"><input style={inputStyle} type="number" step="any" min={0} value={form.dpNominal} onChange={(e) => setForm({ ...form, dpNominal: e.target.value })} placeholder="0" /></Field>
-                  <Field label="Jangka Waktu Pengerjaan (Hari)"><input style={inputStyle} type="number" step="1" min={0} value={form.lamaPengerjaanHari} onChange={(e) => setForm({ ...form, lamaPengerjaanHari: e.target.value })} placeholder="Contoh: 21" /></Field>
+                  <Field label="Persen DP (%)"><input style={inputStyle} type="number" step="any" min={0} max={100} value={form.persenDp} onChange={(e) => setForm({ ...form, persenDp: e.target.value })} placeholder="50" /></Field>
+                  <Field label="Durasi (Hari)"><input style={inputStyle} type="number" step="1" min={0} value={form.lamaPengerjaanHari} onChange={(e) => setForm({ ...form, lamaPengerjaanHari: e.target.value })} placeholder="21" /></Field>
+                  <Field label="Nominal DP (Preview)"><input style={{ ...inputStyle, background: '#f8fafc' }} value={fmtRupiah(nominalDpPreview)} readOnly /></Field>
+                  <Field label="Tanggal Jatuh Tempo (Preview)"><input style={{ ...inputStyle, background: '#f8fafc' }} value={tanggalJatuhTempoPreview} readOnly /></Field>
                   <Field label="Potongan Denda Keterlambatan / Unit (Rp)"><input style={inputStyle} type="number" step="any" min={0} value={form.dendaPerUnit} onChange={(e) => setForm({ ...form, dendaPerUnit: e.target.value })} placeholder="Contoh: 5000" /></Field>
                   <div style={{ gridColumn: '1 / -1' }}><Field label="Klausul / Catatan Kesepakatan Tambahan"><textarea style={{ ...inputStyle, minHeight: 80, height: 'auto', resize: 'vertical' }} value={form.catatanKesepakatan} onChange={(e) => setForm({ ...form, catatanKesepakatan: e.target.value })} placeholder="Opsional" /></Field></div>
                 </div>
@@ -634,12 +682,13 @@ export default function ProcurementTab({
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
+              <Info label="Pihak Pertama" value={`${detail.pihakPertamaNama || '-'}${detail.pihakPertamaJabatan ? ` (${detail.pihakPertamaJabatan})` : ''}`} />
+              <Info label="Pihak Kedua" value={`${detail.pihakKeduaNama || '-'}${detail.pihakKeduaJabatan ? ` (${detail.pihakKeduaJabatan})` : ''}`} />
+              <Info label="DP (%) & Nominal" value={`${fmtNum(Number(detail.persenDp ?? (detailTotalNilai > 0 ? (toNum(detail.dpNominal) / detailTotalNilai) * 100 : 0)))}% / ${fmtRupiah(toNum(detail.dpNominal))}`} />
+              <Info label="Durasi & Jatuh Tempo" value={`${detail.lamaPengerjaanHari ?? 0} hari / ${detail.tanggalJatuhTempo || '-'}`} />
               <Info label="Catatan" value={detail.catatan || '-'} />
               <Info label="Approved At" value={detail.approvedAt ? new Date(detail.approvedAt).toLocaleString('id-ID') : '-'} />
-              <Info label="Alasan Tolak" value={detail.alasanTolak || '-'} accent={detail.alasanTolak ? '#b91c1c' : undefined} />
-              {detail.jenisDokumen === 'DENGAN_KESEPAKATAN' && <Info label="Pihak Kedua" value={`${detail.pihakKeduaNama || '-'}${detail.pihakKeduaJabatan ? ` (${detail.pihakKeduaJabatan})` : ''}`} />}
-              {detail.jenisDokumen === 'DENGAN_KESEPAKATAN' && <Info label="DP / Sisa" value={`${fmtRupiah(detail.dpNominal)} / ${fmtRupiah(Math.max(0, detailTotalNilai - detail.dpNominal))}`} />}
-              {detail.jenisDokumen === 'DENGAN_KESEPAKATAN' && <Info label="Jangka Waktu / Denda" value={`${detail.lamaPengerjaanHari ?? '-'} hari · ${fmtRupiah(detail.dendaPerUnit)} / unit`} />}
+              <Info label="Alasan Tolak / Batal" value={detail.alasanTolak || '-'} accent={detail.alasanTolak ? '#b91c1c' : undefined} />
             </div>
 
             <div style={{ borderTop: '1px solid #eef2f7', paddingTop: 12, display: 'grid', gap: 10 }}>
@@ -682,8 +731,8 @@ export default function ProcurementTab({
                   <button type="button" className="wms-btn wms-btn-danger" style={{ minHeight: 36, padding: '8px 12px' }} disabled={busy || !!detailActionBusy || detail.status === 'CANCELLED' || detail.status === 'COMPLETED'} onClick={() => void runDetailAction('cancel')}>{detailActionBusy === 'cancel' ? 'Memproses...' : 'Batalkan PO'}</button>
                 </div>
                 <label style={lbl}>
-                  <span>Alasan Tolak (wajib jika Reject)</span>
-                  <textarea value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} rows={3} style={{ ...inputStyle, minHeight: 72, height: 'auto', resize: 'vertical' }} placeholder="Tuliskan alasan penolakan..." />
+                  <span>Alasan Tolak / Pembatalan (wajib jika Reject atau Batalkan PO)</span>
+                  <textarea value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} rows={3} style={{ ...inputStyle, minHeight: 72, height: 'auto', resize: 'vertical' }} placeholder="Tuliskan alasan penolakan / pembatalan..." />
                 </label>
               </div>
             )}

@@ -219,6 +219,10 @@ export type ProcurementItem = {
   catatanKesepakatan: string | null;
   linkDrivePdf: string | null;
   catatan: string | null;
+  pihakPertamaNama?: string | null;
+  pihakPertamaJabatan?: string | null;
+  persenDp?: number;
+  tanggalJatuhTempo?: string | null;
   items: ProcurementLineItem[];
   itemCount: number;
   totalQty: number;

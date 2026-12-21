@@ -14,6 +14,47 @@ type PageProps = {
   searchParams: Promise<{ mode?: string }>;
 };
 
+type ProcurementMeta = {
+  pihakPertamaNama?: string;
+  pihakPertamaJabatan?: string;
+  persenDp?: number;
+  nominalDp?: number;
+  tanggalJatuhTempo?: string | null;
+  catatanTambahan?: string;
+};
+
+function parseMeta(raw: unknown): ProcurementMeta {
+  if (typeof raw !== 'string' || !raw.trim()) return {};
+  const s = raw.trim();
+  if (!s.startsWith('{')) return { catatanTambahan: raw };
+  try {
+    const obj = JSON.parse(s) as Record<string, unknown>;
+    if (!obj || typeof obj !== 'object') return { catatanTambahan: raw };
+    return {
+      pihakPertamaNama: typeof obj.pihakPertamaNama === 'string' ? obj.pihakPertamaNama : undefined,
+      pihakPertamaJabatan: typeof obj.pihakPertamaJabatan === 'string' ? obj.pihakPertamaJabatan : undefined,
+      persenDp: typeof obj.persenDp === 'number' && Number.isFinite(obj.persenDp) ? obj.persenDp : undefined,
+      nominalDp: typeof obj.nominalDp === 'number' && Number.isFinite(obj.nominalDp) ? obj.nominalDp : undefined,
+      tanggalJatuhTempo: typeof obj.tanggalJatuhTempo === 'string' ? obj.tanggalJatuhTempo : (obj.tanggalJatuhTempo === null ? null : undefined),
+      catatanTambahan: typeof obj.catatanTambahan === 'string' ? obj.catatanTambahan : undefined,
+    };
+  } catch {
+    return { catatanTambahan: raw };
+  }
+}
+
+function addDaysIso(dateIso: string, days: number): string | null {
+  const m = String(dateIso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return null;
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  if (!Number.isFinite(d.getTime())) return null;
+  d.setUTCDate(d.getUTCDate() + Math.trunc(days));
+  const y = d.getUTCFullYear();
+  const mo = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(d.getUTCDate()).padStart(2, '0');
+  return `${y}-${mo}-${day}`;
+}
+
 function toNum(v: unknown): number {
   const n = typeof v === 'number' ? v : Number(v);
   return Number.isFinite(n) ? n : 0;
@@ -35,6 +76,10 @@ function fmtRupiah(value: number): string {
 function fmtQty(n: number): string {
   if (!Number.isFinite(n)) return '0';
   return n.toLocaleString('id-ID', { maximumFractionDigits: 3 });
+}
+function fmtPct(n: number): string {
+  if (!Number.isFinite(n)) return '0';
+  return n.toLocaleString('id-ID', { maximumFractionDigits: 2 });
 }
 
 export default async function ProcurementPrintPage({ params, searchParams }: PageProps) {
@@ -68,17 +113,29 @@ export default async function ProcurementPrintPage({ params, searchParams }: Pag
   }];
 
   const profile = getCompanyProfile(entity);
+  const meta = parseMeta(row.catatanKesepakatan);
   const mode = sp.mode === 'tanpa-harga' ? 'tanpa-harga' : 'lengkap';
   const hidePrice = mode === 'tanpa-harga';
   const displayNo = row.noPoSupplier && /\/(EPIC|GEA)-(PR|SK)\/WRH\//.test(row.noPoSupplier)
     ? row.noPoSupplier
     : formatDocumentNumber(entity, row.id, row.tanggalPengajuan, row.jenisDokumen);
-  const title = row.jenisDokumen === 'DENGAN_KESEPAKATAN' ? 'SURAT KESEPAKATAN PENGADAAN' : 'PENGAJUAN INTERNAL (PR)';
+  const jenisPengajuan = row.jenisDokumen === 'DENGAN_KESEPAKATAN' ? 'Dengan Kesepakatan (SK)' : 'Tanpa Kesepakatan (PR)';
+  const title = hidePrice
+    ? 'SURAT PENGAJUAN ORDER (TANPA HARGA)'
+    : (row.jenisDokumen === 'DENGAN_KESEPAKATAN' ? 'SURAT KESEPAKATAN PENGADAAN' : 'PENGAJUAN INTERNAL (PR)');
+  const kopEntity = entity === 'GEA' ? 'PT GEA' : 'CV EPIC';
+
   const totalQty = items.reduce((a, it) => a + toNum(it.qtyOrder), 0);
   const totalNilai = items.reduce((a, it) => a + toNum(it.totalNilai), 0);
-  const dp = toNum(row.dpNominal);
-  const sisa = Math.max(0, totalNilai - dp);
-  const hideMoney = (n: number) => (hidePrice ? '-' : fmtRupiah(n));
+  const nominalDp = toNum(row.dpNominal);
+  const persenDp = typeof meta.persenDp === 'number' ? meta.persenDp : (totalNilai > 0 ? (nominalDp / totalNilai) * 100 : (row.jenisDokumen === 'DENGAN_KESEPAKATAN' ? 50 : 0));
+  const lamaHari = row.lamaPengerjaanHari === null || row.lamaPengerjaanHari === undefined ? null : Number(row.lamaPengerjaanHari);
+  const tanggalJatuhTempo = meta.tanggalJatuhTempo !== undefined ? meta.tanggalJatuhTempo : (lamaHari !== null ? addDaysIso(String(row.tanggalPengajuan || ''), lamaHari) : null);
+  const pihakPertamaNama = meta.pihakPertamaNama || profile.legalName;
+  const pihakPertamaJabatan = meta.pihakPertamaJabatan || '';
+  const pihakKeduaNama = row.pihakKeduaNama || row.supplier || '-';
+  const pihakKeduaJabatan = row.pihakKeduaJabatan || '';
+  const catatanTambahan = meta.catatanTambahan || (typeof row.catatanKesepakatan === 'string' && !row.catatanKesepakatan.trim().startsWith('{') ? row.catatanKesepakatan : null);
 
   return (
     <div style={{ background: '#f3f4f6', minHeight: '100vh', padding: '16px 0 40px', color: '#111827' }}>
@@ -89,7 +146,8 @@ export default async function ProcurementPrintPage({ params, searchParams }: Pag
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={profile.logoPath} alt={profile.shortName} style={{ width: 72, height: 72, objectFit: 'contain' }} />
           <div style={{ flex: 1 }}>
-            <div style={{ fontSize: 20, fontWeight: 800, letterSpacing: 0.2 }}>{profile.legalName}</div>
+            <div style={{ fontSize: 20, fontWeight: 800, letterSpacing: 0.2 }}>{kopEntity}</div>
+            <div style={{ fontSize: 12, fontWeight: 700, marginTop: 2 }}>{profile.legalName}</div>
             <div style={{ fontSize: 11, lineHeight: 1.5, marginTop: 4, whiteSpace: 'pre-line' }}>{profile.address}</div>
             <div style={{ fontSize: 11, lineHeight: 1.5 }}>{profile.city}</div>
             <div style={{ fontSize: 11, lineHeight: 1.5 }}>Telp: {profile.phone}  |  Email: {profile.email}</div>
@@ -109,16 +167,16 @@ export default async function ProcurementPrintPage({ params, searchParams }: Pag
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, fontSize: 12, marginBottom: 14 }}>
           <div style={{ border: '1px solid #d1d5db', padding: 10 }}>
-            <Row label="No Dokumen" value={displayNo} />
+            <Row label="Nomor Surat" value={displayNo} />
             <Row label="Tanggal" value={fmtDateId(row.tanggalPengajuan)} />
+            <Row label="Jenis Pengajuan" value={jenisPengajuan} />
             <Row label="Perihal" value={row.perihal || '-'} />
-            <Row label="Status" value={String(row.status || '-')} />
           </div>
           <div style={{ border: '1px solid #d1d5db', padding: 10 }}>
-            <Row label="Pihak Pertama" value={profile.legalName} />
-            <Row label="Supplier / Pihak Terkait" value={row.supplier || '-'} />
-            <Row label="Pihak Kedua" value={row.pihakKeduaNama || '-'} />
-            <Row label="Jabatan" value={row.pihakKeduaJabatan || '-'} />
+            <Row label="Supplier / Pihak Kedua" value={pihakKeduaNama} />
+            <Row label="Jabatan Pihak Kedua" value={pihakKeduaJabatan || '-'} />
+            <Row label="Pihak Pertama" value={pihakPertamaNama} />
+            <Row label="Jabatan Pihak Pertama" value={pihakPertamaJabatan || '-'} />
           </div>
         </div>
 
@@ -126,11 +184,11 @@ export default async function ProcurementPrintPage({ params, searchParams }: Pag
           <thead>
             <tr>
               <Th>No</Th>
-              <Th>Kode Barang</Th>
+              <Th>Kode SKU</Th>
               <Th>Nama Barang</Th>
               <Th align="right">Qty</Th>
               {!hidePrice && <Th align="right">Harga Satuan</Th>}
-              {!hidePrice && <Th align="right">Total</Th>}
+              {!hidePrice && <Th align="right">Subtotal</Th>}
             </tr>
           </thead>
           <tbody>
@@ -168,16 +226,15 @@ export default async function ProcurementPrintPage({ params, searchParams }: Pag
         <div style={{ display: 'grid', gridTemplateColumns: hidePrice ? '1fr' : '1fr 1fr', gap: 10, marginBottom: 14 }}>
           <div style={{ border: '1px solid #d1d5db', padding: 10, fontSize: 12 }}>
             <div style={{ fontWeight: 700, marginBottom: 6 }}>Keterangan</div>
-            <div style={{ minHeight: 40, whiteSpace: 'pre-wrap' }}>{row.catatan || row.catatanKesepakatan || '-'}</div>
+            <div style={{ minHeight: 40, whiteSpace: 'pre-wrap' }}>{row.catatan || catatanTambahan || '-'}</div>
             {row.estimasiTiba && <div style={{ marginTop: 8 }}><b>Estimasi Tiba/Selesai:</b> {fmtDateId(row.estimasiTiba)}</div>}
-            {row.lamaPengerjaanHari !== null && row.lamaPengerjaanHari !== undefined && <div style={{ marginTop: 4 }}><b>Lama Pengerjaan:</b> {row.lamaPengerjaanHari} hari</div>}
           </div>
           {!hidePrice && (
             <div style={{ border: '1px solid #d1d5db', padding: 10, fontSize: 12 }}>
-              <Row label="Total Nilai" value={hideMoney(totalNilai)} />
-              <Row label="DP" value={hideMoney(dp)} />
-              <Row label="Sisa Pembayaran" value={hideMoney(sisa)} />
-              <Row label="Denda / Keterlambatan" value={hideMoney(toNum(row.dendaPerUnit))} />
+              <Row label="Total Harga" value={fmtRupiah(totalNilai)} />
+              <Row label="DP (%) / Nominal DP" value={`${fmtPct(persenDp)}% / ${fmtRupiah(nominalDp)}`} />
+              <Row label="Durasi / Jatuh Tempo" value={`${lamaHari ?? 0} hari / ${fmtDateId(tanggalJatuhTempo)}`} />
+              <Row label="Sisa Pembayaran" value={fmtRupiah(Math.max(0, totalNilai - nominalDp))} />
             </div>
           )}
         </div>
@@ -187,8 +244,8 @@ export default async function ProcurementPrintPage({ params, searchParams }: Pag
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24, marginTop: 28, fontSize: 12 }}>
-          <SignBox title="Pihak Pertama" name={profile.legalName} />
-          <SignBox title="Pihak Kedua" name={row.pihakKeduaNama || row.supplier || '(............................)'} />
+          <SignBox title="Pihak Pertama" name={pihakPertamaNama} jabatan={pihakPertamaJabatan} />
+          <SignBox title="Pihak Kedua" name={pihakKeduaNama || '(............................)'} jabatan={pihakKeduaJabatan} />
         </div>
       </div>
 
@@ -208,7 +265,7 @@ export default async function ProcurementPrintPage({ params, searchParams }: Pag
 
 function Row({ label, value }: { label: string; value: string }) {
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: '130px 10px 1fr', gap: 4, marginBottom: 4 }}>
+    <div style={{ display: 'grid', gridTemplateColumns: '140px 10px 1fr', gap: 4, marginBottom: 4 }}>
       <div style={{ color: '#374151' }}>{label}</div>
       <div>:</div>
       <div style={{ fontWeight: 600 }}>{value}</div>
@@ -222,11 +279,12 @@ function Th({ children, align }: { children: React.ReactNode; align?: 'left' | '
 function Td({ children, align, colSpan }: { children?: React.ReactNode; align?: 'left' | 'right' | 'center'; colSpan?: number }) {
   return <td colSpan={colSpan} style={{ border: '1px solid #d1d5db', padding: '6px 6px', textAlign: align || 'left', verticalAlign: 'top' }}>{children ?? ''}</td>;
 }
-function SignBox({ title, name }: { title: string; name: string }) {
+function SignBox({ title, name, jabatan }: { title: string; name: string; jabatan?: string }) {
   return (
     <div style={{ textAlign: 'center' }}>
       <div style={{ marginBottom: 64 }}>{title}</div>
       <div style={{ fontWeight: 700, textDecoration: 'underline', textUnderlineOffset: 3 }}>{name}</div>
+      {jabatan ? <div style={{ marginTop: 4, fontSize: 11, color: '#374151' }}>{jabatan}</div> : null}
     </div>
   );
 }
