@@ -133,7 +133,7 @@ export async function GET(
       .groupBy(outboundLog.noDo)
       .as('delivered_group');
 
-    const [totalRows, pageGroups, statusGroups, kpiRows, otdRows] = await Promise.all([
+    const [totalRows, pageGroups, statusGroups, kpiRows, otdRows, progressRows] = await Promise.all([
       // Total grup No DO unik yang cocok dengan seluruh filter.
       db.select({ total: sql<number>`count(distinct ${outboundLog.noDo})::int` }).from(outboundLog).where(whereClause),
       // Daftar No DO untuk halaman ini (distinct, urut MAX(tanggal_order) DESC, no_do DESC).
@@ -160,6 +160,14 @@ export async function GET(
           otdDelay: sql<number>`(count(*) filter (where ${deliveredGroup.maxSelisih} > 0))::int`,
         })
         .from(deliveredGroup),
+      // KPI penyelesaian DO/PO: No DO unik per kelompok status (tanpa double count baris multi-item).
+      db
+        .select({
+          selesai: sql<number>`(count(distinct ${outboundLog.noDo}) filter (where upper(trim(${outboundLog.status})) = 'DELIVERED'))::int`,
+          aktif: sql<number>`(count(distinct ${outboundLog.noDo}) filter (where upper(trim(${outboundLog.status})) in ('DRAFT', 'PICKED', 'DISPATCHED')))::int`,
+        })
+        .from(outboundLog)
+        .where(dateWhere),
     ]);
 
     // Ambil SELURUH line item untuk No DO di halaman ini agar tidak ada DO terpotong.
@@ -207,6 +215,9 @@ export async function GET(
     const otdDelay = toNum(otdRow?.otdDelay);
     const otdDenom = otdOnTime + otdDelay;
     const otdPercent = otdDenom > 0 ? Math.round((otdOnTime / otdDenom) * 100) : 0;
+    const selesai = toNum(progressRows[0]?.selesai);
+    const aktif = toNum(progressRows[0]?.aktif);
+    const persenSelesai = totalOrderUnique > 0 ? Math.round((selesai / totalOrderUnique) * 10000) / 100 : 0;
     const kpi = {
       totalOrder: totalOrderUnique,
       dalamProses: counts.PICKED + counts.DISPATCHED,
@@ -214,6 +225,11 @@ export async function GET(
       otdOnTime,
       otdDelay,
       otdPercent,
+      selesai,
+      aktif,
+      persenSelesai,
+      tepatWaktu: otdOnTime,
+      terlambat: otdDelay,
     };
 
     const totalGroups = toNum(totalRows[0]?.total);

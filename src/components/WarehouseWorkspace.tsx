@@ -5,15 +5,17 @@ import { useRouter } from 'next/navigation';
 import AppShell from '@/components/AppShell';
 import { ToastStack, type ToastItem, type ToastTone } from '@/components/ui/ToastBanner';
 import StockTab from '@/components/workspace/StockTab';
+import DashboardTab from '@/components/workspace/DashboardTab';
 import InboundTab from '@/components/workspace/InboundTab';
 import OutboundTab from '@/components/workspace/OutboundTab';
 import OpnameTab from '@/components/workspace/OpnameTab';
 import ProcurementTab from '@/components/workspace/ProcurementTab';
 import ReportsTab from '@/components/workspace/ReportsTab';
 import FatTab from '@/components/workspace/FatTab';
-import { entityColor, entityLabel, monthRange, thisMonthWita } from '@/components/workspace/shared';
+import { entityColor, entityLabel, monthRange, thisMonthWita, todayWitaIso } from '@/components/workspace/shared';
 import { canAccessFat } from '@/lib/fat-access';
 import type {
+  DashboardAnalyticsPayload,
   InboundCounts,
   InboundItem,
   InboundKpi,
@@ -92,6 +94,8 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
   const [reportAccountId, setReportAccountId] = useState('');
   const [reportDetail, setReportDetail] = useState<ReportsDetailPayload | null>(null);
   const [outletOptions, setOutletOptions] = useState<OutletLookupRow[]>([]);
+  const [dashboardYear, setDashboardYear] = useState<string>(() => todayWitaIso().slice(0, 4));
+  const [dashboardData, setDashboardData] = useState<DashboardAnalyticsPayload | null>(null);
 
   const pushToast = useCallback((tone: ToastTone, message: string) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -123,6 +127,18 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
     } catch (e: any) { if (!opts?.silent) pushToast('error', e.message || 'Gagal memuat summary.'); }
     finally { if (!opts?.silent) setBusy(false); }
   }, [api, entity, month, fromDate, toDate, router, pushToast]);
+
+  const loadDashboard = useCallback(async (opts?: { silent?: boolean }) => {
+    if (!opts?.silent) setBusy(true);
+    try {
+      const res = await api(`/api/warehouse/${entity.toLowerCase()}/dashboard-analytics?year=${encodeURIComponent(dashboardYear)}`);
+      const json = await res.json();
+      if (res.status === 401) return router.replace('/login');
+      if (!json.ok) throw new Error(json.error || 'Gagal memuat analitik dashboard.');
+      setDashboardData(json as DashboardAnalyticsPayload);
+    } catch (e: any) { if (!opts?.silent) pushToast('error', e.message || 'Gagal memuat analitik dashboard.'); }
+    finally { if (!opts?.silent) setBusy(false); }
+  }, [api, entity, dashboardYear, router, pushToast]);
 
   const loadInbound = useCallback(async (opts?: { silent?: boolean }) => {
     if (!opts?.silent) setBusy(true);
@@ -230,12 +246,13 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
   }, [api]);
 
   useEffect(() => {
+    if (tab === 'dashboard') void loadDashboard();
     if (tab === 'stok') void loadSummary();
     if (tab === 'inbound') void loadInbound();
     if (tab === 'outbound') void loadOutbound();
     if (tab === 'opname') void loadOpname();
     if (tab === 'reports') void loadReports();
-  }, [tab, loadSummary, loadInbound, loadOutbound, loadOpname, loadReports]);
+  }, [tab, loadDashboard, loadSummary, loadInbound, loadOutbound, loadOpname, loadReports]);
 
   useEffect(() => {
     if (tab !== 'outbound') void loadOutbound({ silent: true });
@@ -253,12 +270,13 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
   useEffect(() => { if (tab !== 'stok') void loadSummary({ silent: true }); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [entity, month, tab]);
 
   const refreshCurrent = useCallback(() => {
-    if (tab === 'stok') void loadSummary();
+    if (tab === 'dashboard') void loadDashboard();
+    else if (tab === 'stok') void loadSummary();
     else if (tab === 'inbound') void loadInbound();
     else if (tab === 'outbound') void loadOutbound();
     else if (tab === 'opname') void loadOpname();
     else if (tab === 'reports') void loadReports();
-  }, [tab, loadSummary, loadInbound, loadOutbound, loadOpname, loadReports]);
+  }, [tab, loadDashboard, loadSummary, loadInbound, loadOutbound, loadOpname, loadReports]);
 
   const counts = useMemo(() => {
     const activeDo = summary?.activeDoCount ?? 0;
@@ -267,7 +285,7 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
     return { activeDo, openOpname, pendingQc };
   }, [summary]);
 
-  const activeTabLabel: Record<WorkspaceTabKey, string> = { stok: 'Kontrol Stok', inbound: 'Inbound & QC', outbound: 'Outbound DO', opname: 'Stock Opname', procurement: 'Pengajuan Order', reports: 'Laporan', fat: 'FAT / Akuntansi' };
+  const activeTabLabel: Record<WorkspaceTabKey, string> = { dashboard: 'Dashboard Gudang', stok: 'Kontrol Stok', inbound: 'Inbound & QC', outbound: 'Outbound DO', opname: 'Stock Opname', procurement: 'Pengajuan Order', reports: 'Laporan', fat: 'FAT / Akuntansi' };
 
   return (
     <AppShell
@@ -290,6 +308,17 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
     >
       <ToastStack items={toasts} onClose={closeToast} />
 
+      {tab === 'dashboard' && (
+        <DashboardTab
+          entity={entity}
+          color={color}
+          busy={busy}
+          data={dashboardData}
+          year={dashboardYear}
+          onYearChange={setDashboardYear}
+          onReload={() => void loadDashboard()}
+        />
+      )}
       {tab === 'stok' && (
         <StockTab
           color={color}

@@ -8,6 +8,7 @@ import type { ProcurementItem, StockItem, WarehouseEntity, WorkspaceUser } from 
 import type { TabularRow } from '@/lib/import-export';
 import { downloadCsv, downloadXlsx } from '@/lib/import-export';
 import ImportModal from './ImportModal';
+import SignaturePad from './SignaturePad';
 import { Field, StatusPill, buttonGhost, buttonPrimary, formGrid, inputStyle, panel, tableStyle, td, th, todayWitaIso } from './shared';
 
 type LineForm = { key: string; kodeBarang: string; namaBarang: string; qtyOrder: string; hargaSatuan: string };
@@ -27,6 +28,8 @@ type ProcForm = {
   lamaPengerjaanHari: string;
   dendaPerUnit: string;
   catatanKesepakatan: string;
+  ttdPihakPertama: string;
+  ttdPihakKedua: string;
   items: LineForm[];
 };
 type View = 'menu' | 'create' | 'approval' | 'active' | 'history';
@@ -75,6 +78,8 @@ function makeEmptyForm(): ProcForm {
     lamaPengerjaanHari: '0',
     dendaPerUnit: '',
     catatanKesepakatan: '',
+    ttdPihakPertama: '',
+    ttdPihakKedua: '',
     items: [emptyLine()],
   };
 }
@@ -127,6 +132,9 @@ export default function ProcurementTab({
   const [linkDriveInput, setLinkDriveInput] = useState('');
   const [waPhone, setWaPhone] = useState('');
   const [savingLink, setSavingLink] = useState(false);
+  const [detailTtdPihakPertama, setDetailTtdPihakPertama] = useState('');
+  const [detailTtdPihakKedua, setDetailTtdPihakKedua] = useState('');
+  const [savingTtd, setSavingTtd] = useState(false);
   const loadRows = useCallback(async (opts?: { silent?: boolean; q?: string }) => {
     if (!opts?.silent) setLoading(true);
     try {
@@ -223,6 +231,8 @@ export default function ProcurementTab({
     setDetailPage(1);
     setRejectReason('');
     setLinkDriveInput(r.linkDrivePdf || '');
+    setDetailTtdPihakPertama(r.ttdPihakPertama || '');
+    setDetailTtdPihakKedua(r.ttdPihakKedua || '');
     setWaPhone('');
   }
   function openView(next: View) {
@@ -267,6 +277,8 @@ export default function ProcurementTab({
         lamaPengerjaanHari: form.lamaPengerjaanHari === '' ? (form.jenisDokumen === 'DENGAN_KESEPAKATAN' ? 21 : 0) : Number(form.lamaPengerjaanHari),
         dendaPerUnit: form.dendaPerUnit === '' ? 0 : Number(form.dendaPerUnit),
         catatanKesepakatan: form.catatanKesepakatan,
+        ttdPihakPertama: form.ttdPihakPertama || undefined,
+        ttdPihakKedua: form.ttdPihakKedua || undefined,
         items: form.items.map((it) => ({ kodeBarang: it.kodeBarang.trim(), namaBarang: it.namaBarang.trim() || undefined, qtyOrder: Number(it.qtyOrder), hargaSatuan: it.hargaSatuan === '' ? 0 : Number(it.hargaSatuan) })),
       });
       pushToast('success', `Pengajuan order berhasil dibuat (${form.items.length} item, menunggu approval).`);
@@ -294,7 +306,13 @@ export default function ProcurementTab({
       const label = action === 'approve' ? 'disetujui' : action === 'reject' ? 'ditolak' : 'dibatalkan';
       pushToast('success', `PO ${detail.noPoSupplier} berhasil ${label}.`);
       const updated = res?.row as ProcurementItem | undefined;
-      if (updated) { setDetail(updated); setDetailPage(1); setLinkDriveInput(updated.linkDrivePdf || ''); }
+      if (updated) {
+        setDetail(updated);
+        setDetailPage(1);
+        setLinkDriveInput(updated.linkDrivePdf || '');
+        setDetailTtdPihakPertama(updated.ttdPihakPertama || '');
+        setDetailTtdPihakKedua(updated.ttdPihakKedua || '');
+      }
       setRejectReason('');
       await refreshAll();
     } catch (err: any) {
@@ -311,13 +329,38 @@ export default function ProcurementTab({
     try {
       const res = await postJson(apiBase, 'PATCH', { id: detail.id, action: 'update', linkDrivePdf: linkDriveInput.trim() });
       const updated = res?.row as ProcurementItem | undefined;
-      if (updated) { setDetail(updated); setLinkDriveInput(updated.linkDrivePdf || ''); }
+      if (updated) { setDetail(updated); setLinkDriveInput(updated.linkDrivePdf || ''); setDetailTtdPihakPertama(updated.ttdPihakPertama || ''); setDetailTtdPihakKedua(updated.ttdPihakKedua || ''); }
       pushToast('success', 'Link PDF Google Drive berhasil disimpan.');
       await refreshAll();
     } catch (err: any) {
       pushToast('error', err.message || 'Gagal menyimpan link.');
     } finally {
       setSavingLink(false);
+    }
+  }
+
+  async function saveSignatures() {
+    if (!detail) return;
+    setSavingTtd(true);
+    try {
+      const res = await postJson(apiBase, 'PATCH', {
+        id: detail.id,
+        action: 'signature',
+        ttdPihakPertama: detailTtdPihakPertama || '',
+        ttdPihakKedua: detailTtdPihakKedua || '',
+      });
+      const updated = res?.row as ProcurementItem | undefined;
+      if (updated) {
+        setDetail(updated);
+        setDetailTtdPihakPertama(updated.ttdPihakPertama || '');
+        setDetailTtdPihakKedua(updated.ttdPihakKedua || '');
+      }
+      pushToast('success', 'Tanda tangan digital berhasil disimpan.');
+      await refreshAll();
+    } catch (err: any) {
+      pushToast('error', err.message || 'Gagal menyimpan tanda tangan.');
+    } finally {
+      setSavingTtd(false);
     }
   }
 
@@ -628,6 +671,17 @@ export default function ProcurementTab({
               </div>
             )}
 
+            <div style={{ paddingTop: 14, borderTop: '1px solid #eef2f7', display: 'grid', gap: 10 }}>
+              <div>
+                <div style={{ fontSize: 13, fontWeight: 800, color: '#0f172a' }}>Tanda Tangan Digital (Opsional)</div>
+                <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>Tanda tangan akan ditampilkan pada blok tanda tangan cetak PDF mode lengkap.</div>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 12 }}>
+                <SignaturePad label="Tanda Tangan Pihak Pertama" value={form.ttdPihakPertama} onChange={(v) => setForm((p) => ({ ...p, ttdPihakPertama: v || '' }))} />
+                <SignaturePad label="Tanda Tangan Pihak Kedua" value={form.ttdPihakKedua} onChange={(v) => setForm((p) => ({ ...p, ttdPihakKedua: v || '' }))} />
+              </div>
+            </div>
+
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap', paddingTop: 8, borderTop: '1px solid #eef2f7' }}>
               <button type="button" style={buttonGhost} onClick={() => setView('menu')} disabled={busy}>Batal</button>
               <button type="submit" style={buttonPrimary(color)} disabled={busy || !canCreate}>{busy ? 'Menyimpan...' : 'Simpan PO'}</button>
@@ -689,6 +743,19 @@ export default function ProcurementTab({
               <Info label="Catatan" value={detail.catatan || '-'} />
               <Info label="Approved At" value={detail.approvedAt ? new Date(detail.approvedAt).toLocaleString('id-ID') : '-'} />
               <Info label="Alasan Tolak / Batal" value={detail.alasanTolak || '-'} accent={detail.alasanTolak ? '#b91c1c' : undefined} />
+            </div>
+
+            <div style={{ borderTop: '1px solid #eef2f7', paddingTop: 12, display: 'grid', gap: 10 }}>
+              <div style={{ fontSize: 12, color: '#64748b', fontWeight: 700 }}>Tanda Tangan Digital (Pihak Pertama & Pihak Kedua)</div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 12 }}>
+                <SignaturePad label="Tanda Tangan Pihak Pertama" value={detailTtdPihakPertama} onChange={(v) => setDetailTtdPihakPertama(v || '')} disabled={savingTtd || busy} />
+                <SignaturePad label="Tanda Tangan Pihak Kedua" value={detailTtdPihakKedua} onChange={(v) => setDetailTtdPihakKedua(v || '')} disabled={savingTtd || busy} />
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap' }}>
+                <button type="button" className="wms-btn" style={{ minHeight: 36, padding: '8px 12px' }} disabled={savingTtd || busy} onClick={() => void saveSignatures()}>
+                  {savingTtd ? 'Menyimpan...' : 'Simpan Tanda Tangan'}
+                </button>
+              </div>
             </div>
 
             <div style={{ borderTop: '1px solid #eef2f7', paddingTop: 12, display: 'grid', gap: 10 }}>

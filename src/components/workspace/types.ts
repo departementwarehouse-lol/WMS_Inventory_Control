@@ -8,7 +8,7 @@ export type WorkspaceUser = {
   warehouseScope?: string;
 };
 
-export type WorkspaceTabKey = 'stok' | 'inbound' | 'outbound' | 'opname' | 'procurement' | 'reports' | 'fat';
+export type WorkspaceTabKey = 'dashboard' | 'stok' | 'inbound' | 'outbound' | 'opname' | 'procurement' | 'reports' | 'fat';
 
 export type StockItem = {
   kodeBarang: string;
@@ -117,6 +117,11 @@ export type OutboundKpi = {
   otdOnTime: number;
   otdDelay: number;
   otdPercent: number;
+  selesai?: number;
+  aktif?: number;
+  persenSelesai?: number;
+  tepatWaktu?: number;
+  terlambat?: number;
 };
 
 export type OutboundPagination = {
@@ -223,9 +228,38 @@ export type ProcurementItem = {
   pihakPertamaJabatan?: string | null;
   persenDp?: number;
   tanggalJatuhTempo?: string | null;
+  ttdPihakPertama?: string | null;
+  ttdPihakKedua?: string | null;
+  catatanTambahan?: string | null;
   items: ProcurementLineItem[];
   itemCount: number;
   totalQty: number;
+};
+
+export type DashboardOutflowMonth = {
+  bulan: string;
+  bulanKe: number;
+  periode: string;
+  qty: number;
+  nilai: number;
+};
+
+export type DashboardAccuracyMonth = {
+  bulan: string;
+  bulanKe: number;
+  periode: string;
+  akurasi: number | null;
+};
+
+export type DashboardAnalyticsPayload = {
+  ok: boolean;
+  entity: WarehouseEntity;
+  year: number;
+  inboundPembelian: { totalQty: number; totalNilai: number };
+  outboundPengeluaran: { totalQty: number; totalNilai: number };
+  outboundBulanan: DashboardOutflowMonth[];
+  stockOpnameAccuracy: number | null;
+  stockOpnameBulanan: DashboardAccuracyMonth[];
 };
 
 export type ToastTone = 'success' | 'error' | 'info' | 'warning';

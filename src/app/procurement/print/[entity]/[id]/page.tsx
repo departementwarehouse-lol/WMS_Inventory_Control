@@ -21,6 +21,8 @@ type ProcurementMeta = {
   nominalDp?: number;
   tanggalJatuhTempo?: string | null;
   catatanTambahan?: string;
+  ttdPihakPertama?: string;
+  ttdPihakKedua?: string;
 };
 
 function parseMeta(raw: unknown): ProcurementMeta {
@@ -37,6 +39,8 @@ function parseMeta(raw: unknown): ProcurementMeta {
       nominalDp: typeof obj.nominalDp === 'number' && Number.isFinite(obj.nominalDp) ? obj.nominalDp : undefined,
       tanggalJatuhTempo: typeof obj.tanggalJatuhTempo === 'string' ? obj.tanggalJatuhTempo : (obj.tanggalJatuhTempo === null ? null : undefined),
       catatanTambahan: typeof obj.catatanTambahan === 'string' ? obj.catatanTambahan : undefined,
+      ttdPihakPertama: typeof obj.ttdPihakPertama === 'string' ? obj.ttdPihakPertama : undefined,
+      ttdPihakKedua: typeof obj.ttdPihakKedua === 'string' ? obj.ttdPihakKedua : undefined,
     };
   } catch {
     return { catatanTambahan: raw };
@@ -244,8 +248,8 @@ export default async function ProcurementPrintPage({ params, searchParams }: Pag
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24, marginTop: 28, fontSize: 12 }}>
-          <SignBox title="Pihak Pertama" name={pihakPertamaNama} jabatan={pihakPertamaJabatan} />
-          <SignBox title="Pihak Kedua" name={pihakKeduaNama || '(............................)'} jabatan={pihakKeduaJabatan} />
+          <SignBox title="Pihak Pertama" name={pihakPertamaNama} jabatan={pihakPertamaJabatan} signature={meta.ttdPihakPertama} showSignature={!hidePrice} />
+          <SignBox title="Pihak Kedua" name={pihakKeduaNama || '(............................)'} jabatan={pihakKeduaJabatan} signature={meta.ttdPihakKedua} showSignature={!hidePrice} />
         </div>
       </div>
 
@@ -279,10 +283,17 @@ function Th({ children, align }: { children: React.ReactNode; align?: 'left' | '
 function Td({ children, align, colSpan }: { children?: React.ReactNode; align?: 'left' | 'right' | 'center'; colSpan?: number }) {
   return <td colSpan={colSpan} style={{ border: '1px solid #d1d5db', padding: '6px 6px', textAlign: align || 'left', verticalAlign: 'top' }}>{children ?? ''}</td>;
 }
-function SignBox({ title, name, jabatan }: { title: string; name: string; jabatan?: string }) {
+function SignBox({ title, name, jabatan, signature, showSignature = true }: { title: string; name: string; jabatan?: string; signature?: string; showSignature?: boolean }) {
+  const signatureOk = showSignature && typeof signature === 'string' && signature.startsWith('data:image/png;base64,');
   return (
     <div style={{ textAlign: 'center' }}>
-      <div style={{ marginBottom: 64 }}>{title}</div>
+      <div style={{ marginBottom: 6 }}>{title}</div>
+      <div style={{ height: 64, display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 4 }}>
+        {signatureOk ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={signature} alt={`Tanda tangan ${title}`} style={{ maxHeight: 60, maxWidth: 210, objectFit: 'contain' }} />
+        ) : null}
+      </div>
       <div style={{ fontWeight: 700, textDecoration: 'underline', textUnderlineOffset: 3 }}>{name}</div>
       {jabatan ? <div style={{ marginTop: 4, fontSize: 11, color: '#374151' }}>{jabatan}</div> : null}
     </div>

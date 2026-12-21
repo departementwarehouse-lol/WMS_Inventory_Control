@@ -42,6 +42,25 @@ function OpnameIcon({ name, size = 20 }: { name: IconName; size?: number }) {
   }
 }
 
+const CAUSE_CATEGORIES = [
+  'Salah Hitung',
+  'Salah Input Inbound/DO',
+  'Barang Rusak/Hilang',
+  'Beda Kemasan',
+  'Retur Belum Tercatat',
+  'Lainnya',
+] as const;
+
+function parseCause(raw: string | null | undefined): { kategori: string; analisa: string } {
+  const s = String(raw ?? '').trim();
+  for (const kategori of CAUSE_CATEGORIES) {
+    if (s.startsWith(`[${kategori}]`)) {
+      return { kategori, analisa: s.slice(kategori.length + 2).trim() };
+    }
+  }
+  return { kategori: '', analisa: s };
+}
+
 function fmtNum(n: number) {
   if (!Number.isFinite(n)) return '0';
   return n.toLocaleString('id-ID', { maximumFractionDigits: 3 });
@@ -84,7 +103,7 @@ export default function OpnameTab({
   const [view, setView] = useState<View>('menu');
   const [openCreate, setOpenCreate] = useState(false);
   const [form, setForm] = useState<OpnameForm>({ periode: periode || thisMonthWita(), tanggalSo: todayWitaIso(), kodeBarang: '', stokFisik: '', alasanSelisih: '' });
-  const [approveModal, setApproveModal] = useState<{ row: OpnameItem; alasanSelisih: string } | null>(null);
+  const [approveModal, setApproveModal] = useState<{ row: OpnameItem; kategori: string; analisa: string } | null>(null);
   const [cancelModal, setCancelModal] = useState<{ row: OpnameItem; reason: string } | null>(null);
   const [editModal, setEditModal] = useState<{ row: OpnameItem; stokFisik: string; alasanSelisih: string } | null>(null);
   const [filterOpen, setFilterOpen] = useState(false);
@@ -148,8 +167,10 @@ export default function OpnameTab({
 
   async function submitApprove() {
     if (!approveModal) return;
-    const alasan = approveModal.alasanSelisih.trim();
-    if (!alasan) { pushToast('error', 'Alasan/catatan selisih wajib diisi sebelum approve.'); return; }
+    if (!approveModal.kategori) { pushToast('error', 'Kategori penyebab selisih wajib dipilih sebelum approve.'); return; }
+    const analisa = approveModal.analisa.trim();
+    if (!analisa) { pushToast('error', 'Analisa detail wajib diisi sebelum approve.'); return; }
+    const alasan = `[${approveModal.kategori}] ${analisa}`;
     setActionBusy(true);
     try {
       await postJson(apiBase, 'PATCH', { id: approveModal.row.id, statusRekonsiliasi: 'APPROVED', alasanSelisih: alasan });
@@ -293,7 +314,7 @@ export default function OpnameTab({
                             {editable && manager && view === 'approval' && (
                               <>
                                 <button type="button" style={buttonGhost} onClick={() => void submitResync(r)} disabled={busy || actionBusy}>Re-sync</button>
-                                <button type="button" style={smallBtn(color)} onClick={() => setApproveModal({ row: r, alasanSelisih: r.alasanSelisih || '' })} disabled={busy}>Approve</button>
+                                <button type="button" style={smallBtn(color)} onClick={() => { const parsed = parseCause(r.alasanSelisih); setApproveModal({ row: r, kategori: parsed.kategori, analisa: parsed.analisa }); }} disabled={busy}>Approve</button>
                                 <button type="button" style={{ ...smallBtn('#B91C1C'), color: '#B91C1C' }} onClick={() => setCancelModal({ row: r, reason: '' })} disabled={busy}>Batal</button>
                               </>
                             )}
@@ -331,12 +352,24 @@ export default function OpnameTab({
         )}
       </DialogModal>
 
-      <DialogModal open={!!approveModal} title="Approve Rekonsiliasi" description={approveModal ? `#${approveModal.row.id} · ${approveModal.row.kodeBarang}` : undefined} onClose={() => !actionBusy && setApproveModal(null)} onConfirm={() => void submitApprove()} confirmLabel={actionBusy ? 'Memproses...' : 'Approve'} cancelLabel="Batal" busy={actionBusy} confirmDisabled={!approveModal?.alasanSelisih.trim()} maxWidth={560}>
+      <DialogModal open={!!approveModal} title="Approve Rekonsiliasi" description={approveModal ? `#${approveModal.row.id} · ${approveModal.row.kodeBarang}` : undefined} onClose={() => !actionBusy && setApproveModal(null)} onConfirm={() => void submitApprove()} confirmLabel={actionBusy ? 'Memproses...' : 'Approve'} cancelLabel="Batal" busy={actionBusy} confirmDisabled={!approveModal?.kategori || !approveModal?.analisa.trim()} maxWidth={560}>
         {approveModal && (
-          <label className="wms-field-label">
-            Alasan / Catatan Selisih <span style={{ color: '#dc2626' }}>*</span>
-            <textarea className="wms-input" style={{ minHeight: 90, resize: 'vertical' }} value={approveModal.alasanSelisih} onChange={(e) => setApproveModal({ ...approveModal, alasanSelisih: e.target.value })} required />
-          </label>
+          <div style={{ display: 'grid', gap: 12 }}>
+            <label className="wms-field-label">
+              Kategori Penyebab Selisih <span style={{ color: '#dc2626' }}>*</span>
+              <select className="wms-input" style={{ minHeight: 38 }} value={approveModal.kategori} onChange={(e) => setApproveModal({ ...approveModal, kategori: e.target.value })} required>
+                <option value="">— Pilih kategori penyebab —</option>
+                {CAUSE_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
+            </label>
+            <label className="wms-field-label">
+              Analisa Detail (Wajib) <span style={{ color: '#dc2626' }}>*</span>
+              <textarea className="wms-input" style={{ minHeight: 90, resize: 'vertical' }} value={approveModal.analisa} onChange={(e) => setApproveModal({ ...approveModal, analisa: e.target.value })} placeholder="Jelaskan penyebab selisih dan tindak lanjutnya..." required />
+            </label>
+            <div style={{ fontSize: 11, color: '#64748b' }}>
+              Tersimpan sebagai: [Kategori] Analisa detail (kompatibel dengan export CSV/Excel).
+            </div>
+          </div>
         )}
       </DialogModal>
 

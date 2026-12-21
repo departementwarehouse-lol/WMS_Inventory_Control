@@ -30,6 +30,8 @@ type ProcurementMeta = {
   nominalDp?: number;
   tanggalJatuhTempo?: string | null;
   catatanTambahan?: string;
+  ttdPihakPertama?: string;
+  ttdPihakKedua?: string;
 };
 
 function parseMeta(raw: unknown): ProcurementMeta {
@@ -47,13 +49,24 @@ function parseMeta(raw: unknown): ProcurementMeta {
       nominalDp: typeof obj.nominalDp === 'number' && Number.isFinite(obj.nominalDp) ? obj.nominalDp : undefined,
       tanggalJatuhTempo: typeof obj.tanggalJatuhTempo === 'string' ? obj.tanggalJatuhTempo : (obj.tanggalJatuhTempo === null ? null : undefined),
       catatanTambahan: typeof obj.catatanTambahan === 'string' ? obj.catatanTambahan : undefined,
+      ttdPihakPertama: typeof obj.ttdPihakPertama === 'string' ? obj.ttdPihakPertama : undefined,
+      ttdPihakKedua: typeof obj.ttdPihakKedua === 'string' ? obj.ttdPihakKedua : undefined,
     };
   } catch {
     return { v: 1, catatanTambahan: raw };
   }
 }
 
-function buildMeta(input: { pihakPertamaNama: string; pihakPertamaJabatan: string; persenDp: number; nominalDp: number; tanggalJatuhTempo: string | null; catatanTambahan: string | null }): string {
+function buildMeta(input: {
+  pihakPertamaNama: string;
+  pihakPertamaJabatan: string;
+  persenDp: number;
+  nominalDp: number;
+  tanggalJatuhTempo: string | null;
+  catatanTambahan: string | null;
+  ttdPihakPertama?: string | null;
+  ttdPihakKedua?: string | null;
+}): string {
   const meta: ProcurementMeta = {
     v: 1,
     pihakPertamaNama: input.pihakPertamaNama,
@@ -63,7 +76,43 @@ function buildMeta(input: { pihakPertamaNama: string; pihakPertamaJabatan: strin
     tanggalJatuhTempo: input.tanggalJatuhTempo,
   };
   if (input.catatanTambahan) meta.catatanTambahan = input.catatanTambahan;
+  if (input.ttdPihakPertama) meta.ttdPihakPertama = input.ttdPihakPertama;
+  if (input.ttdPihakKedua) meta.ttdPihakKedua = input.ttdPihakKedua;
   return JSON.stringify(meta);
+}
+
+type SignatureParseResult = { ok: true; value: string | null } | { ok: false; error: string };
+
+function parseSignatureDataUrl(value: unknown, label: string): SignatureParseResult {
+  const raw = String(value ?? '').trim();
+  if (!raw) return { ok: true, value: null };
+  const match = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(raw);
+  if (!match) return { ok: false, error: `Tanda tangan ${label} harus berupa PNG base64 yang valid.` };
+  const base64 = match[1];
+  const padding = (base64.match(/=+$/) || [''])[0].length;
+  const bytes = Math.floor((base64.length * 3) / 4) - padding;
+  if (bytes > 300 * 1024) return { ok: false, error: `Ukuran tanda tangan ${label} maksimal 300 KB.` };
+  return { ok: true, value: raw };
+}
+
+function buildMetaFromExisting(existing: any, overrides?: { ttdPihakPertama?: string | null; ttdPihakKedua?: string | null }): string {
+  const meta = parseMeta(existing.catatanKesepakatan);
+  const jenis = normalizeJenisDokumen(existing.jenisDokumen);
+  const totalNilai = toNum(existing.totalNilai);
+  const nominalDp = toNum(existing.dpNominal);
+  const persenDp = typeof meta.persenDp === 'number' ? meta.persenDp : (totalNilai > 0 ? round2((nominalDp / totalNilai) * 100) : (jenis === 'DENGAN_KESEPAKATAN' ? 50 : 0));
+  const lama = existing.lamaPengerjaanHari === null || existing.lamaPengerjaanHari === undefined ? null : Number(existing.lamaPengerjaanHari);
+  const tanggalJatuhTempo = meta.tanggalJatuhTempo !== undefined ? meta.tanggalJatuhTempo : (lama !== null ? addDaysIso(String(existing.tanggalPengajuan || ''), lama) : null);
+  return buildMeta({
+    pihakPertamaNama: meta.pihakPertamaNama ?? '',
+    pihakPertamaJabatan: meta.pihakPertamaJabatan ?? '',
+    persenDp,
+    nominalDp,
+    tanggalJatuhTempo,
+    catatanTambahan: meta.catatanTambahan ?? null,
+    ttdPihakPertama: overrides && overrides.ttdPihakPertama !== undefined ? overrides.ttdPihakPertama : (meta.ttdPihakPertama ?? null),
+    ttdPihakKedua: overrides && overrides.ttdPihakKedua !== undefined ? overrides.ttdPihakKedua : (meta.ttdPihakKedua ?? null),
+  });
 }
 
 function addDaysIso(dateIso: string, days: number): string | null {
@@ -151,6 +200,9 @@ function mapHeader(r: any, items: any[]) {
     pihakPertamaJabatan: meta.pihakPertamaJabatan ?? null,
     persenDp,
     tanggalJatuhTempo,
+    ttdPihakPertama: meta.ttdPihakPertama ?? null,
+    ttdPihakKedua: meta.ttdPihakKedua ?? null,
+    catatanTambahan: meta.catatanTambahan ?? null,
     items: mappedItems, itemCount: mappedItems.length, totalQty,
   };
 }
@@ -234,6 +286,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ ent
     const dendaPerUnit = round2(Math.max(0, normalizeNumber(body.dendaPerUnit, 0)));
     const catatanTambahan = String(body.catatanKesepakatan ?? body.catatanTambahan ?? '').trim() || null;
     const linkDrivePdf = String(body.linkDrivePdf ?? '').trim() || null;
+    const ttdPihakPertamaResult = parseSignatureDataUrl(body.ttdPihakPertama, 'pihak pertama');
+    if (!ttdPihakPertamaResult.ok) return jsonError(ttdPihakPertamaResult.error);
+    const ttdPihakKeduaResult = parseSignatureDataUrl(body.ttdPihakKedua, 'pihak kedua');
+    if (!ttdPihakKeduaResult.ok) return jsonError(ttdPihakKeduaResult.error);
 
     const rawItems = Array.isArray(body.items) ? body.items : null;
     const normalizedItems: Array<{ kodeBarang: string; namaBarang?: string; qtyOrder: number; hargaSatuan: number }> = [];
@@ -265,7 +321,16 @@ export async function POST(request: Request, { params }: { params: Promise<{ ent
     const totalNilai = round2(prepared.reduce((a, it) => a + it.totalNilai, 0));
     const nominalDp = Math.round(totalNilai * persenDp / 100);
     const tanggalJatuhTempo = addDaysIso(tanggalPengajuan, lamaPengerjaanHari);
-    const catatanKesepakatan = buildMeta({ pihakPertamaNama, pihakPertamaJabatan, persenDp, nominalDp, tanggalJatuhTempo, catatanTambahan });
+    const catatanKesepakatan = buildMeta({
+      pihakPertamaNama,
+      pihakPertamaJabatan,
+      persenDp,
+      nominalDp,
+      tanggalJatuhTempo,
+      catatanTambahan,
+      ttdPihakPertama: ttdPihakPertamaResult.value,
+      ttdPihakKedua: ttdPihakKeduaResult.value,
+    });
 
     if (!noPoSupplier) noPoSupplier = await generateNoPo(db, entity, tanggalPengajuan, jenisDokumen);
 
@@ -398,6 +463,23 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ en
       return NextResponse.json({ ok: true, entity, row: updated[0] ? mapHeader(updated[0], items) : mapHeader(existing, items) });
     }
 
+    if (action === 'signature') {
+      const ttdPihakPertamaResult = parseSignatureDataUrl(body.ttdPihakPertama, 'pihak pertama');
+      if (!ttdPihakPertamaResult.ok) return jsonError(ttdPihakPertamaResult.error);
+      const ttdPihakKeduaResult = parseSignatureDataUrl(body.ttdPihakKedua, 'pihak kedua');
+      if (!ttdPihakKeduaResult.ok) return jsonError(ttdPihakKeduaResult.error);
+      const nextCatatanKesepakatan = buildMetaFromExisting(existing, {
+        ttdPihakPertama: ttdPihakPertamaResult.value,
+        ttdPihakKedua: ttdPihakKeduaResult.value,
+      });
+      const updated = await db.update(pengajuanOrder)
+        .set({ catatanKesepakatan: nextCatatanKesepakatan })
+        .where(eq(pengajuanOrder.id, id))
+        .returning(headerFields);
+      const items = await db.select().from(pengajuanOrderItems).where(eq(pengajuanOrderItems.pengajuanId, id));
+      return NextResponse.json({ ok: true, entity, row: updated[0] ? mapHeader(updated[0], items) : mapHeader(existing, items) });
+    }
+
     const existingItems = await db.select().from(pengajuanOrderItems).where(eq(pengajuanOrderItems.pengajuanId, id));
     const itemUpdates = Array.isArray(body.items) ? (body.items as Array<Record<string, unknown>>) : null;
     if (itemUpdates && itemUpdates.length > 0 && existingItems.length > 0) {
@@ -440,7 +522,24 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ en
     const nextTanggalPengajuan = body.tanggalPengajuan !== undefined ? (normalizeDateToWitaIso(body.tanggalPengajuan) || String(existing.tanggalPengajuan)) : String(existing.tanggalPengajuan);
     const nextTanggalJatuhTempo = addDaysIso(nextTanggalPengajuan, nextLamaPengerjaanHari);
     const nextCatatanTambahan = body.catatanKesepakatan !== undefined ? (String(body.catatanKesepakatan ?? '').trim() || null) : (metaExisting.catatanTambahan ?? (typeof existing.catatanKesepakatan === 'string' && !existing.catatanKesepakatan.trim().startsWith('{') ? existing.catatanKesepakatan : null));
-    const nextCatatanKesepakatan = buildMeta({ pihakPertamaNama: nextPihakPertamaNama, pihakPertamaJabatan: nextPihakPertamaJabatan, persenDp: nextPersenDp, nominalDp: nextNominalDp, tanggalJatuhTempo: nextTanggalJatuhTempo, catatanTambahan: nextCatatanTambahan });
+    const nextTtdPihakPertamaResult: SignatureParseResult = body.ttdPihakPertama !== undefined
+      ? parseSignatureDataUrl(body.ttdPihakPertama, 'pihak pertama')
+      : { ok: true, value: metaExisting.ttdPihakPertama ?? null };
+    if (!nextTtdPihakPertamaResult.ok) return jsonError(nextTtdPihakPertamaResult.error);
+    const nextTtdPihakKeduaResult: SignatureParseResult = body.ttdPihakKedua !== undefined
+      ? parseSignatureDataUrl(body.ttdPihakKedua, 'pihak kedua')
+      : { ok: true, value: metaExisting.ttdPihakKedua ?? null };
+    if (!nextTtdPihakKeduaResult.ok) return jsonError(nextTtdPihakKeduaResult.error);
+    const nextCatatanKesepakatan = buildMeta({
+      pihakPertamaNama: nextPihakPertamaNama,
+      pihakPertamaJabatan: nextPihakPertamaJabatan,
+      persenDp: nextPersenDp,
+      nominalDp: nextNominalDp,
+      tanggalJatuhTempo: nextTanggalJatuhTempo,
+      catatanTambahan: nextCatatanTambahan,
+      ttdPihakPertama: nextTtdPihakPertamaResult.value,
+      ttdPihakKedua: nextTtdPihakKeduaResult.value,
+    });
 
     const requestedStatus = normalizeStatus(body.status);
     let nextStatus = requestedStatus;

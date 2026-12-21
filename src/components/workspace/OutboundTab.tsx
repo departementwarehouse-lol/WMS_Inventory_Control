@@ -178,6 +178,13 @@ export default function OutboundTab({
     ? 'Belum ada data SLA/selisih hari'
     : `${fmtNum(otdOnTimeCount)} on-time · ${fmtNum(otdDelayCount)} delay dari ${fmtNum(kpi?.sudahTerkirim ?? 0)} order terkirim`;
 
+  const totalDoCount = kpi?.totalOrder ?? 0;
+  const selesaiCount = kpi?.selesai ?? kpi?.sudahTerkirim ?? 0;
+  const aktifCount = kpi?.aktif ?? ((counts?.DRAFT ?? 0) + (counts?.PICKED ?? 0) + (counts?.DISPATCHED ?? 0));
+  const persenSelesai = kpi?.persenSelesai ?? (totalDoCount > 0 ? Math.round((selesaiCount / totalDoCount) * 10000) / 100 : 0);
+  const tepatWaktuCount = kpi?.tepatWaktu ?? otdOnTimeCount;
+  const terlambatCount = kpi?.terlambat ?? otdDelayCount;
+
   const statusTabs: Array<{ value: string; label: string; count: number }> = [
     { value: 'PICKED', label: 'Perlu Dispatch', count: counts?.PICKED ?? 0 },
     { value: 'DISPATCHED', label: 'Dalam Pengiriman', count: counts?.DISPATCHED ?? 0 },
@@ -377,6 +384,17 @@ export default function OutboundTab({
 
   return (
     <section style={{ marginTop: 14 }}>
+      <div style={{ ...panel, padding: '12px 16px', marginBottom: 12 }}>
+        <div style={{ fontSize: 12, fontWeight: 800, color: '#0f172a', marginBottom: 8 }}>Penyelesaian DO / PO</div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
+          <SmallKpiCard label="TOTAL DO" value={fmtNum(totalDoCount)} accent={color} sub="No. DO unik" />
+          <SmallKpiCard label="SELESAI" value={fmtNum(selesaiCount)} accent="#047857" sub="Status DELIVERED" />
+          <SmallKpiCard label="AKTIF" value={fmtNum(aktifCount)} accent="#C2410C" sub="DRAFT + PICKED + DISPATCHED" />
+          <SmallKpiCard label="% SELESAI" value={`${persenSelesai.toLocaleString('id-ID', { maximumFractionDigits: 2 })}%`} accent="#1D4ED8" sub={`${fmtNum(selesaiCount)} dari ${fmtNum(totalDoCount)} DO`} />
+          <SmallKpiCard label="TEPAT WAKTU VS TERLAMBAT" value={`${fmtNum(tepatWaktuCount)} / ${fmtNum(terlambatCount)}`} accent={terlambatCount > 0 ? '#B45309' : '#047857'} sub="On-time / Terlambat (selisih hari vs lead time)" />
+        </div>
+      </div>
+
       <div style={{ ...kpiGrid, gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 12, marginBottom: 12 }}>
         <KpiCard label="TOTAL ORDER" value={fmtNum(kpi?.totalOrder ?? 0)} accent={color} sub="No. DO unik" />
         <KpiCard label="DALAM PROSES" value={fmtNum(kpi?.dalamProses ?? 0)} accent="#C2410C" sub="PICKED + DISPATCHED · No. DO unik" />
@@ -751,6 +769,16 @@ function KpiCard({ label, value, accent, sub }: { label: string; value: string; 
       <div style={{ fontSize: 11, letterSpacing: '0.05em', color: '#64748b', fontWeight: 700 }}>{label}</div>
       <div style={{ marginTop: 6, fontSize: 24, fontWeight: 800, color: accent, lineHeight: 1.15, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>{value}</div>
       {sub ? <div style={{ marginTop: 4, fontSize: 11, color: '#64748b', fontWeight: 600 }}>{sub}</div> : null}
+    </div>
+  );
+}
+
+function SmallKpiCard({ label, value, accent, sub }: { label: string; value: string; accent: string; sub?: string }) {
+  return (
+    <div style={{ border: '1px solid #eef2f7', borderRadius: 10, padding: '10px 12px', background: '#fcfcfd', minWidth: 0 }}>
+      <div style={{ fontSize: 10, letterSpacing: '0.05em', color: '#64748b', fontWeight: 700 }}>{label}</div>
+      <div style={{ marginTop: 4, fontSize: 19, fontWeight: 800, color: accent, lineHeight: 1.15, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>{value}</div>
+      {sub ? <div style={{ marginTop: 3, fontSize: 10, color: '#64748b', fontWeight: 600 }}>{sub}</div> : null}
     </div>
   );
 }
