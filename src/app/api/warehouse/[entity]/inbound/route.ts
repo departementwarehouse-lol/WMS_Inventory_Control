@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, ilike, lte, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, ilike, inArray, lte, or, sql } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 
 import { inboundLog, masterBarang, pengajuanOrder, pengajuanOrderItems } from '@/db/schema/warehouse';
@@ -390,14 +390,24 @@ export async function PATCH(
 
     // Sinkronisasi realisasi PO secara berurutan (neon-http: tanpa transaksi).
     if (existing.pengajuanItemId !== null && existing.pengajuanItemId !== undefined) {
+      // Akumulasi qty lolos QC dari SEMUA baris inbound milik item PO yang sama (bukan overwrite).
+      // Baris RECEIVED dengan qty_lolos_qc = 0 otomatis tidak menambah realisasi.
+      const realizedRows = await db
+        .select({ total: sql<string>`coalesce(sum(${inboundLog.qtyLolosQc}), 0)` })
+        .from(inboundLog)
+        .where(and(
+          eq(inboundLog.pengajuanItemId, existing.pengajuanItemId),
+          sql`upper(trim(replace(${inboundLog.statusQc}, '_', ' '))) in ('PASSED', 'PARTIAL', 'RECEIVED', 'PUTAWAY COMPLETED')`
+        ));
+      const totalLolos = toNum(realizedRows[0]?.total);
       await db
         .update(pengajuanOrderItems)
-        .set({ qtyTerealisasi: String(effectiveQtyLolosQc) })
+        .set({ qtyTerealisasi: String(totalLolos) })
         .where(eq(pengajuanOrderItems.id, existing.pengajuanItemId));
 
       if (existing.pengajuanId !== null && existing.pengajuanId !== undefined) {
         const poItems = await db
-          .select({ qtyTerealisasi: pengajuanOrderItems.qtyTerealisasi })
+          .select({ qtyTerealisasi: pengajuanOrderItems.qtyTerealisasi, qtyOrder: pengajuanOrderItems.qtyOrder })
           .from(pengajuanOrderItems)
           .where(eq(pengajuanOrderItems.pengajuanId, existing.pengajuanId));
         if (poItems.length > 0) {
@@ -406,6 +416,37 @@ export async function PATCH(
             .update(pengajuanOrder)
             .set({ qtyTerealisasi: String(agg) })
             .where(eq(pengajuanOrder.id, existing.pengajuanId));
+
+          // Update status PO otomatis (hanya untuk status yang sedang berjalan).
+          const poRows = await db
+            .select({ status: pengajuanOrder.status, qtyOrder: pengajuanOrder.qtyOrder })
+            .from(pengajuanOrder)
+            .where(eq(pengajuanOrder.id, existing.pengajuanId))
+            .limit(1);
+          const po = poRows[0];
+          const currentStatus = String(po?.status || '').trim().toUpperCase();
+          if (currentStatus === 'APPROVED' || currentStatus === 'ON_PROGRESS' || currentStatus === 'PARTIAL') {
+            const totalOrder = poItems.reduce((acc, it) => acc + toNum(it.qtyOrder), 0) || toNum(po?.qtyOrder);
+            const manageable = ['APPROVED', 'ON_PROGRESS', 'PARTIAL'];
+            if (totalOrder > 0 && agg >= totalOrder) {
+              await db
+                .update(pengajuanOrder)
+                .set({ status: 'COMPLETED' })
+                .where(and(eq(pengajuanOrder.id, existing.pengajuanId), inArray(pengajuanOrder.status, manageable)));
+            } else if (agg > 0) {
+              await db
+                .update(pengajuanOrder)
+                .set({ status: 'PARTIAL' })
+                .where(and(eq(pengajuanOrder.id, existing.pengajuanId), inArray(pengajuanOrder.status, manageable)));
+            } else if (currentStatus === 'PARTIAL') {
+              // Realisasi kembali 0 (mis. QC direset): turunkan PARTIAL ke ON_PROGRESS.
+              await db
+                .update(pengajuanOrder)
+                .set({ status: 'ON_PROGRESS' })
+                .where(and(eq(pengajuanOrder.id, existing.pengajuanId), inArray(pengajuanOrder.status, manageable)));
+            }
+            // agg = 0 dan status belum PARTIAL: biarkan status berjalan (APPROVED / ON_PROGRESS).
+          }
         }
       }
     }
