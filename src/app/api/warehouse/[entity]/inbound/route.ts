@@ -15,7 +15,7 @@ function isViewer(role: unknown): boolean {
   return String(role ?? '').trim().toUpperCase() === 'VIEWER';
 }
 
-const ALLOWED_QC_STATUS = ['PENDING_QC', 'PENDING_PUTAWAY', 'PASSED', 'PARTIAL', 'REJECTED'] as const;
+const ALLOWED_QC_STATUS = ['PENDING_QC', 'PENDING_PUTAWAY', 'RECEIVED', 'PASSED', 'PARTIAL', 'REJECTED'] as const;
 function normalizeQcStatus(value: unknown): string | null {
   const s = String(value ?? '').trim().toUpperCase();
   return (ALLOWED_QC_STATUS as readonly string[]).includes(s) ? s : null;
@@ -51,7 +51,7 @@ export async function GET(
     const specialStatus = rawStatus === 'PUTAWAY_QUEUE' || rawStatus === 'KARANTINA';
     if (rawStatus && rawStatus !== 'ALL') {
       if (!specialStatus && !(ALLOWED_QC_STATUS as readonly string[]).includes(rawStatus)) {
-        return jsonError('Parameter status tidak valid. Gunakan ALL, PENDING_QC, PENDING_PUTAWAY, PASSED, PARTIAL, REJECTED, PUTAWAY_QUEUE, atau KARANTINA.');
+        return jsonError('Parameter status tidak valid. Gunakan ALL, PENDING_QC, PENDING_PUTAWAY, RECEIVED, PASSED, PARTIAL, REJECTED, PUTAWAY_QUEUE, atau KARANTINA.');
       }
       statusFilter = rawStatus;
     }
@@ -124,12 +124,12 @@ export async function GET(
         .where(dateWhere),
     ]);
 
-    const counts = { PENDING_QC: 0, PENDING_PUTAWAY: 0, PASSED: 0, PARTIAL: 0, REJECTED: 0, PUTAWAY_QUEUE: 0, KARANTINA: 0, ALL: 0 };
+    const counts = { PENDING_QC: 0, PENDING_PUTAWAY: 0, RECEIVED: 0, PASSED: 0, PARTIAL: 0, REJECTED: 0, PUTAWAY_QUEUE: 0, KARANTINA: 0, ALL: 0 };
     for (const g of statusGroups) {
       const key = String(g.statusQc || '').toUpperCase();
       const total = toNum(g.total);
       counts.ALL += total;
-      if (key === 'PENDING_QC' || key === 'PENDING_PUTAWAY' || key === 'PASSED' || key === 'PARTIAL' || key === 'REJECTED') {
+      if (key === 'PENDING_QC' || key === 'PENDING_PUTAWAY' || key === 'RECEIVED' || key === 'PASSED' || key === 'PARTIAL' || key === 'REJECTED') {
         (counts as any)[key] += total;
       }
     }
@@ -282,8 +282,15 @@ export async function PATCH(
     const existing = existingRows[0];
     if (!existing) return jsonError('Data inbound tidak ditemukan.', 404);
 
+    const hasExplicitStatus = body.statusQc !== undefined && body.statusQc !== null && body.statusQc !== '';
+    const explicitStatus = hasExplicitStatus ? normalizeQcStatus(body.statusQc) : null;
+    if (hasExplicitStatus && !explicitStatus) return jsonError('statusQc tidak valid.');
+
     const qtyDiterima = normalizeNumber(body.qtyDiterima, NaN);
-    const qtyLolosQc = normalizeNumber(body.qtyLolosQc, NaN);
+    // Tahap RCV (RECEIVED): qty lolos QC boleh kosong / 0 karena stok baru bertambah setelah QC selesai.
+    const qtyLolosQcRaw = body.qtyLolosQc;
+    const qtyLolosQcEmpty = qtyLolosQcRaw === undefined || qtyLolosQcRaw === null || String(qtyLolosQcRaw).trim() === '';
+    const qtyLolosQc = qtyLolosQcEmpty && explicitStatus === 'RECEIVED' ? 0 : normalizeNumber(qtyLolosQcRaw, NaN);
     const qtyReject = normalizeNumber(body.qtyReject, 0);
     if (!Number.isFinite(qtyDiterima) || qtyDiterima < 0) return jsonError('qtyDiterima tidak valid.');
     if (!Number.isFinite(qtyLolosQc) || qtyLolosQc < 0) return jsonError('qtyLolosQc tidak valid.');
@@ -292,9 +299,6 @@ export async function PATCH(
       return jsonError('qtyLolosQc + qtyReject tidak boleh melebihi qtyDiterima.');
     }
 
-    const hasExplicitStatus = body.statusQc !== undefined && body.statusQc !== null && body.statusQc !== '';
-    const explicitStatus = hasExplicitStatus ? normalizeQcStatus(body.statusQc) : null;
-    if (hasExplicitStatus && !explicitStatus) return jsonError('statusQc tidak valid.');
     const statusQc = explicitStatus ?? (qtyDiterima > 0 ? (qtyReject > 0 ? 'PARTIAL' : 'PASSED') : 'PENDING_QC');
 
     const tanggal = normalizeDateToWitaIso(body.tanggal) || existing.tanggal;

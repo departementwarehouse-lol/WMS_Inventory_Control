@@ -43,11 +43,38 @@ function fmtRupiah(n: number) {
   return `Rp ${n.toLocaleString('id-ID', { maximumFractionDigits: 2 })}`;
 }
 
+type HubView = 'menu' | 'rcv' | 'qc' | 'riwayat';
+type HubIconName = 'rcv' | 'qc' | 'history';
+
+function HubIcon({ name, size = 20 }: { name: HubIconName; size?: number }) {
+  const common = { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true };
+  switch (name) {
+    case 'rcv':
+      return <svg {...common}><path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" /></svg>;
+    case 'qc':
+      return <svg {...common}><path d="M9 11l3 3 8-8" /><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9" /></svg>;
+    case 'history':
+      return <svg {...common}><path d="M3 12a9 9 0 1 0 3-6.7" /><path d="M3 4v5h5" /><path d="M12 7v5l3 2" /></svg>;
+  }
+}
+
+function iconBox(color: string): React.CSSProperties {
+  return { width: 38, height: 38, borderRadius: 10, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: `color-mix(in srgb, ${color} 10%, transparent)`, color, border: `1px solid color-mix(in srgb, ${color} 22%, transparent)` };
+}
+
 function QcStatusPill({ status }: { status: string }) {
-  if (String(status || '').toUpperCase() === 'PENDING_QC') {
+  const s = String(status || '').toUpperCase();
+  if (s === 'PENDING_QC') {
     return (
       <span style={{ display: 'inline-block', padding: '5px 10px', borderRadius: 999, fontSize: 11, fontWeight: 700, color: '#D97706', background: '#FEF3C7', border: '1px solid #FDE68A' }}>
         PENDING_QC
+      </span>
+    );
+  }
+  if (s === 'RECEIVED' || s === 'PENDING_PUTAWAY') {
+    return (
+      <span style={{ display: 'inline-block', padding: '5px 10px', borderRadius: 999, fontSize: 11, fontWeight: 700, color: '#2563EB', background: '#EFF6FF', border: '1px solid #BFDBFE' }}>
+        {s}
       </span>
     );
   }
@@ -55,7 +82,7 @@ function QcStatusPill({ status }: { status: string }) {
 }
 
 export default function InboundTab({
-  color, busy, rows, query, onQueryChange, onSearch, onSubmit, onQcSubmit, stockOptions, user,
+  entity, color, busy, rows, query, onQueryChange, onSearch, onSubmit, onQcSubmit, stockOptions, user,
   kpi, counts, statusFilter, onStatusChange, fromDate, toDate, onFromDateChange, onToDateChange, onResetDate, onImport,
 }: {
   entity: WarehouseEntity;
@@ -81,6 +108,8 @@ export default function InboundTab({
   onImport: (rows: TabularRow[]) => Promise<{ success: number; failed: number; errors?: string[] }>;
 }) {
   const viewer = String(user?.role || '').toUpperCase() === 'VIEWER';
+  const entityLabel = entity === 'EPIC' ? 'CV. EPIC' : 'PT. GEA';
+  const [hubView, setHubView] = useState<HubView>('menu');
   const [open, setOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [form, setForm] = useState<InboundForm>(makeEmptyForm);
@@ -88,7 +117,10 @@ export default function InboundTab({
   const [qcRow, setQcRow] = useState<InboundItem | null>(null);
   const [qcForm, setQcForm] = useState<QcForm | null>(null);
   const [quick, setQuick] = useState<{ mode: 'putaway' | 'karantina'; row: InboundItem } | null>(null);
-  useEffect(() => { setPage(1); }, [query, rows]);
+  const [rcvQuery, setRcvQuery] = useState('');
+  const [rcvRow, setRcvRow] = useState<InboundItem | null>(null);
+  const [rcvForm, setRcvForm] = useState<{ qtyDiterima: string; tanggal: string; statusQc: string; catatan: string } | null>(null);
+  useEffect(() => { setPage(1); }, [query, rows, hubView]);
 
   const skuOptions = useMemo<SearchableOption[]>(() => {
     return stockOptions.map((s) => ({
@@ -164,7 +196,56 @@ export default function InboundTab({
     if (ok) setQuick(null);
   }
 
-  const paged = paginate(rows, page, 10);
+  const rcvRows = useMemo(() => rows.filter((r) => {
+    const s = String(r.statusQc || '').toUpperCase();
+    return s === 'PENDING_QC' && (!!r.pengajuanId || !!r.noDokumen);
+  }), [rows]);
+
+  const qcRows = useMemo(() => rows.filter((r) => {
+    const s = String(r.statusQc || '').toUpperCase();
+    return s === 'RECEIVED' || s === 'PENDING_PUTAWAY';
+  }), [rows]);
+
+  const filteredRcv = useMemo(() => {
+    const q = rcvQuery.trim().toLowerCase();
+    if (!q) return rcvRows;
+    return rcvRows.filter((r) => `${r.kodeBarang} ${r.namaBarang || ''} ${r.noDokumen} ${r.supplier || ''}`.toLowerCase().includes(q));
+  }, [rcvRows, rcvQuery]);
+
+  const receivedCount = Number((counts as any)?.RECEIVED ?? 0);
+
+  function openRcv(r: InboundItem) {
+    setRcvRow(r);
+    setRcvForm({
+      qtyDiterima: String(r.qtyTarget ?? r.qtyDiterima ?? 0),
+      tanggal: todayWitaIso(),
+      statusQc: 'RECEIVED',
+      catatan: '',
+    });
+  }
+
+  async function handleRcvSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!rcvRow || !rcvForm) return;
+    const qty = Number(rcvForm.qtyDiterima);
+    if (!Number.isFinite(qty) || qty < 0) return;
+    const ok = await onQcSubmit({
+      id: rcvRow.id,
+      tanggal: rcvForm.tanggal,
+      qtyDiterima: qty,
+      qtyLolosQc: 0,
+      qtyReject: 0,
+      statusQc: rcvForm.statusQc,
+      pic: rcvRow.pic || user?.namaLengkap || '',
+      catatan: rcvForm.catatan,
+    });
+    if (ok) {
+      setRcvRow(null);
+      setRcvForm(null);
+    }
+  }
+
+  const paged = paginate(hubView === 'qc' ? qcRows : rows, page, 10);
 
   const statusTabs = [
     { value: '', label: 'Semua', count: counts?.ALL ?? 0 },
@@ -173,22 +254,101 @@ export default function InboundTab({
     { value: 'PASSED', label: 'Lolos QC', count: counts?.PASSED ?? 0 },
   ];
 
+  const MENU: Array<{ key: Exclude<HubView, 'menu'>; label: string; desc: string; icon: HubIconName; meta: string }> = [
+    { key: 'rcv', label: 'RCV (Penerimaan Barang)', desc: 'Antrean SKU dari pengajuan approved. Klik produk untuk mencatat qty diterima lalu pindah ke QC.', icon: 'rcv', meta: `${rcvRows.length} SKU antrean` },
+    { key: 'qc', label: 'QC & Putaway', desc: 'Barang sudah diterima: isi hasil QC, selesaikan putaway, atau pindahkan ke karantina.', icon: 'qc', meta: `${receivedCount} RECEIVED · ${counts?.PENDING_PUTAWAY ?? 0} putaway` },
+    { key: 'riwayat', label: 'Riwayat Inbound', desc: 'Seluruh data inbound: KPI, filter status & tanggal, input manual, import, dan aksi QC lama.', icon: 'history', meta: `${counts?.ALL ?? rows.length} baris` },
+  ];
+  const VIEW_TITLE: Record<Exclude<HubView, 'menu'>, string> = {
+    rcv: 'RCV (Penerimaan Barang)',
+    qc: 'QC & Putaway',
+    riwayat: 'Riwayat Inbound',
+  };
+
   return (
     <section style={{ marginTop: 14 }}>
-      <div style={{ ...kpiGrid, gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, marginBottom: 12 }}>
-        {[
-          { label: 'ANTREAN PUTAWAY', value: fmtNum(kpi?.pendingQc ?? 0), accent: '#D97706' },
-          { label: 'TOTAL QC PASS', value: fmtNum(kpi?.totalLolosQc ?? 0), accent: 'var(--success)' },
-          { label: 'TOTAL KARANTINA', value: fmtNum(kpi?.totalReject ?? 0), accent: 'var(--danger)' },
-          { label: 'SUPPLIER', value: fmtNum(kpi?.totalSupplier ?? 0), accent: '#0B419C' },
-        ].map((k) => (
-          <div key={k.label} style={{ ...panel, padding: '14px 16px', minWidth: 0 }}>
-            <div style={{ fontSize: 11, letterSpacing: '0.05em', color: 'var(--text-subtle)', fontWeight: 700 }}>{k.label}</div>
-            <div style={{ marginTop: 6, fontSize: 24, fontWeight: 800, color: k.accent, lineHeight: 1.15, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>{k.value}</div>
-          </div>
-        ))}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
+        {hubView !== 'menu' && (
+          <button type="button" style={buttonGhost} onClick={() => setHubView('menu')}>← Kembali</button>
+        )}
+        <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-main)' }}>
+          Inbound &amp; QC{hubView !== 'menu' ? ` / ${VIEW_TITLE[hubView]}` : ''}
+        </div>
+        <span style={{ fontSize: 10, fontWeight: 800, color, background: 'var(--surface-muted)', border: '1px solid var(--brand-border)', borderRadius: 999, padding: '2px 8px' }}>{entityLabel}</span>
+        {busy ? <span style={{ fontSize: 11, color: 'var(--text-subtle)' }}>Memuat…</span> : null}
       </div>
 
+      {hubView === 'menu' && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: 12 }}>
+          {MENU.map((m) => (
+            <button
+              key={m.key}
+              type="button"
+              onClick={() => setHubView(m.key)}
+              style={{ ...panel, textAlign: 'left', cursor: 'pointer', display: 'grid', gap: 8 }}
+            >
+              <span style={iconBox(color)}><HubIcon name={m.icon} size={20} /></span>
+              <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text-main)' }}>{m.label}</div>
+              <div style={{ fontSize: 11, color: 'var(--text-subtle)', lineHeight: 1.5 }}>{m.desc}</div>
+              <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-subtle)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{m.meta}</div>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {hubView === 'rcv' && (
+        <div style={panel}>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', marginBottom: 12 }}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--text-muted)', fontWeight: 600, flex: 1, minWidth: 220, maxWidth: 380 }}>
+              Cari SKU / Nama / No PO
+              <input style={inputStyle} placeholder="Cari SKU, nama produk, No PO, supplier..." value={rcvQuery} onChange={(e) => setRcvQuery(e.target.value)} />
+            </label>
+            <div style={{ fontSize: 12, color: 'var(--text-subtle)' }}>{filteredRcv.length} SKU menunggu penerimaan</div>
+          </div>
+          <div style={{ display: 'grid', gap: 8 }}>
+            {filteredRcv.length === 0 ? (
+              <div style={{ border: '1px dashed var(--border-subtle)', borderRadius: 12, padding: '28px 14px', textAlign: 'center', color: 'var(--text-subtle)', fontSize: 12, background: 'var(--surface-muted)' }}>
+                Tidak ada antrean RCV. Antrean muncul dari pengajuan yang sudah di-approve.
+              </div>
+            ) : filteredRcv.map((r) => (
+              <button
+                key={r.id}
+                type="button"
+                onClick={() => openRcv(r)}
+                disabled={busy}
+                style={{ ...panel, background: 'var(--surface-muted)', boxShadow: 'none', width: '100%', textAlign: 'left', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', padding: '12px 14px' }}
+              >
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text-main)' }}>{r.kodeBarang} — {r.namaBarang || '-'}</div>
+                  <div style={{ marginTop: 4, fontSize: 11, color: 'var(--text-subtle)', fontWeight: 600 }}>PO {r.noDokumen} · {r.supplier || '-'}</div>
+                </div>
+                <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                  <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.05em', color: 'var(--text-subtle)' }}>TARGET QTY PO</div>
+                  <div style={{ marginTop: 2, fontSize: 18, fontWeight: 800, color, fontVariantNumeric: 'tabular-nums' }}>{fmtNum(r.qtyTarget ?? 0)}</div>
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {hubView === 'riwayat' && (
+        <div style={{ ...kpiGrid, gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, marginBottom: 12 }}>
+          {[
+            { label: 'ANTREAN PUTAWAY', value: fmtNum(kpi?.pendingQc ?? 0), accent: '#D97706' },
+            { label: 'TOTAL QC PASS', value: fmtNum(kpi?.totalLolosQc ?? 0), accent: 'var(--success)' },
+            { label: 'TOTAL KARANTINA', value: fmtNum(kpi?.totalReject ?? 0), accent: 'var(--danger)' },
+            { label: 'SUPPLIER', value: fmtNum(kpi?.totalSupplier ?? 0), accent: '#0B419C' },
+          ].map((k) => (
+            <div key={k.label} style={{ ...panel, padding: '14px 16px', minWidth: 0 }}>
+              <div style={{ fontSize: 11, letterSpacing: '0.05em', color: 'var(--text-subtle)', fontWeight: 700 }}>{k.label}</div>
+              <div style={{ marginTop: 6, fontSize: 24, fontWeight: 800, color: k.accent, lineHeight: 1.15, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>{k.value}</div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {(hubView === 'qc' || hubView === 'riwayat') && (
       <div style={panel}>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', marginBottom: 10 }}>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end', flex: 1 }}>
@@ -215,6 +375,7 @@ export default function InboundTab({
           )}
         </div>
 
+        {hubView === 'riwayat' && (
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
           {statusTabs.map((t) => {
             const active = (statusFilter || '') === t.value;
@@ -232,6 +393,15 @@ export default function InboundTab({
             );
           })}
         </div>
+        )}
+
+        {hubView === 'qc' && (
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '5px 10px', borderRadius: 999, fontSize: 11, fontWeight: 700, color: '#2563EB', background: '#EFF6FF', border: '1px solid #BFDBFE' }}>RECEIVED: {fmtNum(receivedCount)}</span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '5px 10px', borderRadius: 999, fontSize: 11, fontWeight: 700, color: '#D97706', background: '#FEF3C7', border: '1px solid #FDE68A' }}>PENDING PUTAWAY: {fmtNum(counts?.PENDING_PUTAWAY ?? 0)}</span>
+            <span style={{ fontSize: 11, color: 'var(--text-subtle)' }}>Gunakan aksi Terima &amp; QC, Selesai Putaway, atau Karantina pada baris.</span>
+          </div>
+        )}
 
         <div style={{ overflowX: 'auto' }}>
           <table style={tableStyle}>
@@ -252,10 +422,10 @@ export default function InboundTab({
             </thead>
             <tbody>
               {paged.length === 0 ? (
-                <tr><td style={td} colSpan={11}><span style={{ color: 'var(--text-subtle)' }}>Belum ada data inbound.</span></td></tr>
+                <tr><td style={td} colSpan={11}><span style={{ color: 'var(--text-subtle)' }}>{hubView === 'qc' ? 'Belum ada barang diterima yang menunggu QC.' : 'Belum ada data inbound.'}</span></td></tr>
               ) : paged.map((r) => {
                 const statusUpper = String(r.statusQc || '').toUpperCase();
-                const pendingQc = statusUpper === 'PENDING_QC' || statusUpper === 'PENDING_PUTAWAY';
+                const pendingQc = statusUpper === 'PENDING_QC' || statusUpper === 'PENDING_PUTAWAY' || statusUpper === 'RECEIVED';
                 return (
                   <tr key={r.id}>
                     <td style={td}>{r.tanggal}</td>
@@ -303,8 +473,9 @@ export default function InboundTab({
             </tbody>
           </table>
         </div>
-        <TablePagination total={rows.length} page={page} pageSize={10} onPageChange={setPage} />
+        <TablePagination total={hubView === 'qc' ? qcRows.length : rows.length} page={page} pageSize={10} onPageChange={setPage} />
       </div>
+      )}
 
       <DialogModal
         open={open}
@@ -376,6 +547,7 @@ export default function InboundTab({
                   <option value="PASSED">PASSED</option>
                   <option value="PARTIAL">PARTIAL</option>
                   <option value="REJECTED">REJECTED</option>
+                  <option value="RECEIVED">RECEIVED</option>
                   <option value="PENDING_QC">PENDING_QC</option>
                 </select>
               </Field>
@@ -385,7 +557,48 @@ export default function InboundTab({
               </div>
             </form>
             <div style={{ fontSize: 11, color: 'var(--text-subtle)' }}>
-              Stok hanya bertambah jika Status QC <b>PASSED</b> (atau RECEIVED/PUTAWAY_COMPLETED). Status <b>PENDING_QC</b> menyimpan penerimaan tanpa menambah stok.
+              Stok hanya bertambah jika Status QC <b>PASSED</b> (atau RECEIVED/PUTAWAY_COMPLETED dengan qty lolos QC &gt; 0). Status <b>PENDING_QC</b> menyimpan penerimaan tanpa menambah stok.
+            </div>
+          </div>
+        )}
+      </DialogModal>
+
+      <DialogModal
+        open={!!rcvRow}
+        title="Penerimaan Barang (RCV)"
+        description={rcvRow ? `${rcvRow.noDokumen} — ${rcvRow.kodeBarang}` : undefined}
+        onClose={() => { if (!busy) { setRcvRow(null); setRcvForm(null); } }}
+        confirmLabel="Simpan & Pindah ke QC"
+        cancelLabel="Batal"
+        onConfirm={() => { const formEl = document.getElementById('inbound-rcv-form') as HTMLFormElement | null; formEl?.requestSubmit(); }}
+        busy={busy}
+        maxWidth={760}
+      >
+        {rcvRow && rcvForm && (
+          <div style={{ display: 'grid', gap: 14 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10 }}>
+              <Info label="No PO" value={rcvRow.noDokumen} />
+              <Info label="Supplier" value={rcvRow.supplier || '-'} />
+              <Info label="SKU" value={rcvRow.kodeBarang} />
+              <Info label="Nama Produk" value={rcvRow.namaBarang || '-'} />
+              <Info label="Target Qty PO" value={rcvRow.qtyTarget === null ? '-' : `${fmtNum(rcvRow.qtyTarget)} unit`} />
+            </div>
+
+            <form id="inbound-rcv-form" onSubmit={handleRcvSubmit} style={formGrid}>
+              <Field label="Qty RCV"><input style={inputStyle} type="number" step="any" min={0} value={rcvForm.qtyDiterima} onChange={(e) => setRcvForm({ ...rcvForm, qtyDiterima: e.target.value })} required /></Field>
+              <Field label="Tanggal Terima"><input style={inputStyle} type="date" value={rcvForm.tanggal} onChange={(e) => setRcvForm({ ...rcvForm, tanggal: e.target.value })} required /></Field>
+              <Field label="Status">
+                <select style={inputStyle} value={rcvForm.statusQc} onChange={(e) => setRcvForm({ ...rcvForm, statusQc: e.target.value })}>
+                  <option value="RECEIVED">RECEIVED (lanjut ke QC)</option>
+                  <option value="PENDING_QC">PENDING_QC (tahan di RCV)</option>
+                </select>
+              </Field>
+              <div style={{ gridColumn: '1 / -1' }}>
+                <Field label="Catatan"><textarea style={{ ...inputStyle, minHeight: 70, height: 'auto', resize: 'vertical' }} value={rcvForm.catatan} onChange={(e) => setRcvForm({ ...rcvForm, catatan: e.target.value })} placeholder="Catatan penerimaan (opsional)" /></Field>
+              </div>
+            </form>
+            <div style={{ fontSize: 11, color: 'var(--text-subtle)' }}>
+              Menyimpan dengan status <b>RECEIVED</b> tidak menambah stok. Stok bertambah setelah QC selesai (PASSED).
             </div>
           </div>
         )}
