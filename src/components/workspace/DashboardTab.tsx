@@ -45,12 +45,10 @@ function fmtPct(n: number | null): string {
 function KpiCard({
   label,
   value,
-  sub,
   accent,
 }: {
   label: string;
   value: string;
-  sub?: string;
   accent: string;
 }) {
   return (
@@ -59,29 +57,23 @@ function KpiCard({
       <div style={{ marginTop: 6, fontSize: 'clamp(15px, 1.3vw, 21px)', fontWeight: 800, lineHeight: 1.15, fontVariantNumeric: 'tabular-nums', color: accent, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
         {value}
       </div>
-      {sub ? <div style={{ marginTop: 4, fontSize: 11, fontWeight: 600, color: 'var(--text-subtle)' }}>{sub}</div> : null}
     </div>
   );
 }
 
 function ChartCard({
   title,
-  subtitle,
   right,
   children,
 }: {
   title: string;
-  subtitle: string;
   right?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
     <div style={{ ...panel, minWidth: 0 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap', marginBottom: 9 }}>
-        <div>
-          <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--text-main)' }}>{title}</div>
-          <div style={{ fontSize: 11, color: 'var(--text-subtle)', marginTop: 2 }}>{subtitle}</div>
-        </div>
+        <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--text-main)' }}>{title}</div>
         {right}
       </div>
       {children}
@@ -133,13 +125,12 @@ function OutflowChart({ data, color }: { data: DashboardOutflowMonth[]; color: s
 
   return (
     <ChartCard
-      title="Grafik Outbound Tahunan (Jan–Des)"
-      subtitle={mode === 'nilai' ? 'Nilai pengeluaran (Qty × HPP master barang)' : 'Qty pengeluaran (PICKED / DISPATCHED / DELIVERED)'}
+      title="Outbound Tahunan"
       right={<div style={{ display: 'flex', gap: 2, padding: 2, background: 'var(--surface-muted)', border: '1px solid var(--border-subtle)', borderRadius: 8 }}>{toggleBtn('nilai', 'Nilai (Rp)')}{toggleBtn('qty', 'Qty')}</div>}
     >
       {!hasData ? (
         <div style={{ border: '1px dashed var(--border-subtle)', borderRadius: 12, padding: '28px 14px', textAlign: 'center', color: 'var(--text-subtle)', fontSize: 12, background: 'var(--surface-muted)' }}>
-          Belum ada data outbound pada tahun ini.
+          Belum ada data outbound.
         </div>
       ) : null}
       <div style={{ overflowX: 'auto' }}>
@@ -209,16 +200,16 @@ function AccuracyChart({ data }: { data: DashboardAccuracyMonth[] }) {
 
   if (validCount === 0) {
     return (
-      <ChartCard title="Grafik Akurasi Stock Opname Tahunan (Jan–Des)" subtitle="Akurasi = 1 − (Σ|selisih| ÷ Σ stok sistem) × 100%">
+      <ChartCard title="Akurasi Stock Opname Tahunan">
         <div style={{ border: '1px dashed var(--border-subtle)', borderRadius: 12, padding: '28px 14px', textAlign: 'center', color: 'var(--text-subtle)', fontSize: 12, background: 'var(--surface-muted)' }}>
-          Belum ada data Stock Opname APPROVED pada tahun ini.
+          Belum ada data opname approved.
         </div>
       </ChartCard>
     );
   }
 
   return (
-    <ChartCard title="Grafik Akurasi Stock Opname Tahunan (Jan–Des)" subtitle="Akurasi = 1 − (Σ|selisih| ÷ Σ stok sistem) × 100% (skala 0–100%)">
+    <ChartCard title="Akurasi Stock Opname Tahunan">
       <div style={{ overflowX: 'auto' }}>
         <svg
           viewBox={`0 0 ${CHART_W} ${CHART_H}`}
@@ -299,12 +290,7 @@ export default function DashboardTab({
   const outbound = data?.outboundPengeluaran ?? { totalQty: 0, totalNilai: 0 };
   const accuracy = data?.stockOpnameAccuracy ?? null;
   const stockAvailable = data?.stockAvailable ?? null;
-  const qtyProyeksi = stockAvailable?.totalQtyProyeksi ?? 0;
-  const sisaStok = stockAvailable?.totalSisaStok ?? 0;
   const persenAvailable = stockAvailable?.persen ?? null;
-  const availableSub = qtyProyeksi > 0
-    ? `Sisa stok ${fmtQty(sisaStok)} ÷ proyeksi ${fmtQty(qtyProyeksi)}${stockAvailable?.persenAktual != null && stockAvailable.persenAktual > 100 ? ` (aktual ${fmtPct(stockAvailable.persenAktual)})` : ''}`
-    : 'Belum ada data proyeksi tahun ini';
 
   return (
     <section style={{ marginTop: 14, display: 'grid', gap: 12 }}>
@@ -344,21 +330,21 @@ export default function DashboardTab({
 
       {!data && busy ? (
         <div style={{ ...panel, padding: '36px 16px', textAlign: 'center', color: 'var(--text-subtle)', fontSize: 13 }}>
-          Memuat analitik dashboard gudang…
+          Memuat data…
         </div>
       ) : !data ? (
         <div style={{ ...panel, padding: '36px 16px', textAlign: 'center', color: 'var(--text-subtle)', fontSize: 13 }}>
-          Data analitik belum tersedia. Klik Muat Ulang untuk mencoba lagi.
+          Belum ada data analitik.
         </div>
       ) : (
         <>
           <div className="wms-kpi-grid-6">
-            <KpiCard label="INBOUND PEMBELIAN (QTY)" value={fmtQty(toNum(inbound.totalQty))} sub="Qty lolos QC (semua produk)" accent={color} />
-            <KpiCard label="INBOUND PEMBELIAN (NILAI)" value={fmtRupiah(toNum(inbound.totalNilai))} sub="Qty lolos QC × harga beli / HPP" accent="var(--success)" />
-            <KpiCard label="OUTBOUND PENGELUARAN (QTY)" value={fmtQty(toNum(outbound.totalQty))} sub="PICKED / DISPATCHED / DELIVERED" accent="var(--brand-secondary)" />
-            <KpiCard label="OUTBOUND PENGELUARAN (NILAI)" value={fmtRupiah(toNum(outbound.totalNilai))} sub="Qty keluar × HPP master barang" accent="var(--success)" />
-            <KpiCard label="AKURASI STOCK OPNAME" value={fmtPct(accuracy)} sub="1 − (Σ|selisih| ÷ Σ stok sistem)" accent={accuracy === null ? 'var(--text-subtle)' : accuracy >= 98 ? '#059669' : accuracy >= 95 ? '#D97706' : '#DC2626'} />
-            <KpiCard label="STOCK AVAILABLE (PROYEKSI)" value={fmtPct(persenAvailable)} sub={availableSub} accent={persenAvailable === null ? 'var(--text-subtle)' : persenAvailable >= 75 ? '#059669' : persenAvailable >= 50 ? '#D97706' : '#DC2626'} />
+            <KpiCard label="INBOUND PEMBELIAN (QTY)" value={fmtQty(toNum(inbound.totalQty))} accent={color} />
+            <KpiCard label="INBOUND PEMBELIAN (NILAI)" value={fmtRupiah(toNum(inbound.totalNilai))} accent="var(--success)" />
+            <KpiCard label="OUTBOUND PENGELUARAN (QTY)" value={fmtQty(toNum(outbound.totalQty))} accent="var(--brand-secondary)" />
+            <KpiCard label="OUTBOUND PENGELUARAN (NILAI)" value={fmtRupiah(toNum(outbound.totalNilai))} accent="var(--success)" />
+            <KpiCard label="AKURASI STOCK OPNAME" value={fmtPct(accuracy)} accent={accuracy === null ? 'var(--text-subtle)' : accuracy >= 98 ? '#059669' : accuracy >= 95 ? '#D97706' : '#DC2626'} />
+            <KpiCard label="STOCK AVAILABLE (PROYEKSI)" value={fmtPct(persenAvailable)} accent={persenAvailable === null ? 'var(--text-subtle)' : persenAvailable >= 75 ? '#059669' : persenAvailable >= 50 ? '#D97706' : '#DC2626'} />
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(330px, 1fr))', gap: 12 }}>
