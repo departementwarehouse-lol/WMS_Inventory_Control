@@ -305,16 +305,30 @@ export async function PATCH(
     const pic = String(body.pic ?? '').trim() || session.namaLengkap || session.username;
     const catatan = body.catatan !== undefined ? (String(body.catatan ?? '').trim() || null) : existing.catatan;
 
+    // Split RCV (penerimaan bertahap): bila qty diterima lebih kecil dari target, sisa target dibuat sebagai antrean baru.
+    const splitRemainder = body.splitRemainder === true;
+    const existingStatus = String(existing.statusQc ?? '').trim().toUpperCase();
+    const targetQty = existing.qtyTarget === null || existing.qtyTarget === undefined ? null : toNum(existing.qtyTarget);
+    const shouldSplit = statusQc === 'RECEIVED'
+      && (existingStatus === 'PENDING_QC' || splitRemainder)
+      && qtyDiterima > 0
+      && targetQty !== null
+      && targetQty > 0
+      && qtyDiterima < targetQty;
+    const sisaQty = shouldSplit && targetQty !== null ? targetQty - qtyDiterima : 0;
+    const effectiveQtyLolosQc = shouldSplit ? 0 : qtyLolosQc;
+
     const updated = await db
       .update(inboundLog)
       .set({
         tanggal,
         qtyDiterima: String(qtyDiterima),
-        qtyLolosQc: String(qtyLolosQc),
-        qtyReject: String(qtyReject),
+        qtyLolosQc: String(effectiveQtyLolosQc),
+        qtyReject: String(shouldSplit ? 0 : qtyReject),
         statusQc,
         pic,
         catatan,
+        ...(shouldSplit ? { qtyTarget: String(qtyDiterima) } : {}),
       })
       .where(eq(inboundLog.id, id))
       .returning({
@@ -337,11 +351,48 @@ export async function PATCH(
       });
     const row = updated[0];
 
+    let splitCreated = false;
+    if (shouldSplit) {
+      try {
+        await db.insert(inboundLog).values({
+          noDokumen: existing.noDokumen,
+          tanggal,
+          supplier: existing.supplier ?? null,
+          kodeBarang: existing.kodeBarang,
+          namaBarang: existing.namaBarang ?? null,
+          qtyTarget: String(sisaQty),
+          qtyDiterima: '0',
+          qtyLolosQc: '0',
+          qtyReject: '0',
+          statusQc: 'PENDING_QC',
+          hargaSatuan: String(toNum(existing.hargaSatuan)),
+          pengajuanId: existing.pengajuanId,
+          pengajuanItemId: existing.pengajuanItemId,
+          pic: existing.pic ?? null,
+          catatan: 'Sisa penerimaan bertahap dari ' + existing.noDokumen,
+        });
+        splitCreated = true;
+      } catch (insertError) {
+        // Best-effort rollback (neon-http tanpa transaksi): kembalikan baris agar target tidak hilang/duplikat.
+        await db.update(inboundLog).set({
+          tanggal: existing.tanggal,
+          qtyTarget: existing.qtyTarget,
+          qtyDiterima: existing.qtyDiterima,
+          qtyLolosQc: existing.qtyLolosQc,
+          qtyReject: existing.qtyReject,
+          statusQc: existing.statusQc,
+          pic: existing.pic,
+          catatan: existing.catatan,
+        }).where(eq(inboundLog.id, id));
+        throw insertError;
+      }
+    }
+
     // Sinkronisasi realisasi PO secara berurutan (neon-http: tanpa transaksi).
     if (existing.pengajuanItemId !== null && existing.pengajuanItemId !== undefined) {
       await db
         .update(pengajuanOrderItems)
-        .set({ qtyTerealisasi: String(qtyLolosQc) })
+        .set({ qtyTerealisasi: String(effectiveQtyLolosQc) })
         .where(eq(pengajuanOrderItems.id, existing.pengajuanItemId));
 
       if (existing.pengajuanId !== null && existing.pengajuanId !== undefined) {
@@ -362,6 +413,8 @@ export async function PATCH(
     return NextResponse.json({
       ok: true,
       entity,
+      splitCreated,
+      sisaQty,
       row: row
         ? {
             ...row,

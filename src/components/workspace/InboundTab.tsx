@@ -28,6 +28,7 @@ export type InboundQcPayload = {
   statusQc: string;
   pic: string;
   catatan: string;
+  splitRemainder?: boolean;
 };
 
 function makeEmptyForm(): InboundForm {
@@ -120,6 +121,7 @@ export default function InboundTab({
   const [rcvQuery, setRcvQuery] = useState('');
   const [rcvRow, setRcvRow] = useState<InboundItem | null>(null);
   const [rcvForm, setRcvForm] = useState<{ qtyDiterima: string; tanggal: string; statusQc: string; catatan: string } | null>(null);
+  const [rcvNotice, setRcvNotice] = useState<{ qty: number; sisa: number } | null>(null);
   useEffect(() => { setPage(1); }, [query, rows, hubView]);
 
   const skuOptions = useMemo<SearchableOption[]>(() => {
@@ -214,7 +216,12 @@ export default function InboundTab({
 
   const receivedCount = Number((counts as any)?.RECEIVED ?? 0);
 
+  const rcvQtyNum = Number(rcvForm?.qtyDiterima ?? 0);
+  const rcvTargetNum = Number(rcvRow?.qtyTarget ?? 0);
+  const rcvWillSplit = !!rcvForm && rcvForm.statusQc === 'RECEIVED' && rcvQtyNum > 0 && rcvTargetNum > 0 && rcvQtyNum < rcvTargetNum;
+
   function openRcv(r: InboundItem) {
+    setRcvNotice(null);
     setRcvRow(r);
     setRcvForm({
       qtyDiterima: String(r.qtyTarget ?? r.qtyDiterima ?? 0),
@@ -229,6 +236,8 @@ export default function InboundTab({
     if (!rcvRow || !rcvForm) return;
     const qty = Number(rcvForm.qtyDiterima);
     if (!Number.isFinite(qty) || qty < 0) return;
+    const target = Number(rcvRow.qtyTarget ?? 0);
+    const isSplit = rcvForm.statusQc === 'RECEIVED' && qty > 0 && target > 0 && qty < target;
     const ok = await onQcSubmit({
       id: rcvRow.id,
       tanggal: rcvForm.tanggal,
@@ -238,8 +247,10 @@ export default function InboundTab({
       statusQc: rcvForm.statusQc,
       pic: rcvRow.pic || user?.namaLengkap || '',
       catatan: rcvForm.catatan,
+      splitRemainder: isSplit,
     });
     if (ok) {
+      if (isSplit) setRcvNotice({ qty, sisa: target - qty });
       setRcvRow(null);
       setRcvForm(null);
     }
@@ -298,6 +309,12 @@ export default function InboundTab({
 
       {hubView === 'rcv' && (
         <div style={panel}>
+          {rcvNotice && (
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '10px 12px', borderRadius: 10, background: 'var(--success-soft)', border: '1px solid color-mix(in srgb, var(--success) 35%, transparent)', color: 'var(--success)', fontSize: 12, fontWeight: 600, marginBottom: 12 }}>
+              <span>{fmtNum(rcvNotice.qty)} unit pindah ke antrean QC. Sisa {fmtNum(rcvNotice.sisa)} unit tetap di antrean RCV.</span>
+              <button type="button" onClick={() => setRcvNotice(null)} style={{ border: 'none', background: 'transparent', color: 'inherit', cursor: 'pointer', fontSize: 15, lineHeight: 1, padding: 2 }} aria-label="Tutup notifikasi">×</button>
+            </div>
+          )}
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', marginBottom: 12 }}>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--text-muted)', fontWeight: 600, flex: 1, minWidth: 220, maxWidth: 380 }}>
               Cari SKU / Nama / No PO
@@ -586,6 +603,11 @@ export default function InboundTab({
 
             <form id="inbound-rcv-form" onSubmit={handleRcvSubmit} style={formGrid}>
               <Field label="Qty RCV"><input style={inputStyle} type="number" step="any" min={0} value={rcvForm.qtyDiterima} onChange={(e) => setRcvForm({ ...rcvForm, qtyDiterima: e.target.value })} required /></Field>
+              {rcvWillSplit && (
+                <div style={{ gridColumn: '1 / -1', padding: '9px 11px', borderRadius: 9, background: 'var(--brand-soft)', border: '1px solid var(--brand-border)', color: 'var(--text-muted)', fontSize: 11.5, lineHeight: 1.55 }}>
+                  Pengiriman bertahap: <b style={{ color: 'var(--text-main)' }}>{fmtNum(rcvQtyNum)}</b> unit pindah ke antrean <b style={{ color: 'var(--text-main)' }}>QC</b>, sisa <b style={{ color: 'var(--text-main)' }}>{fmtNum(rcvTargetNum - rcvQtyNum)}</b> unit tetap di antrean <b style={{ color: 'var(--text-main)' }}>RCV</b>.
+                </div>
+              )}
               <Field label="Tanggal Terima"><input style={inputStyle} type="date" value={rcvForm.tanggal} onChange={(e) => setRcvForm({ ...rcvForm, tanggal: e.target.value })} required /></Field>
               <Field label="Status">
                 <select style={inputStyle} value={rcvForm.statusQc} onChange={(e) => setRcvForm({ ...rcvForm, statusQc: e.target.value })}>
