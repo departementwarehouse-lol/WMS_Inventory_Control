@@ -1,0 +1,653 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { useRouter } from 'next/navigation';
+
+import MobileScannerModal from './MobileScannerModal';
+
+type MobileEntity = 'EPIC' | 'GEA';
+type MobileTab = 'rcv' | 'qc' | 'so';
+
+type MobileUser = {
+  id: number;
+  username: string;
+  namaLengkap: string;
+  role: string;
+  warehouseScope?: string;
+};
+
+type MobileInboundRow = {
+  id: number;
+  tanggal: string;
+  noDokumen: string;
+  supplier: string | null;
+  kodeBarang: string;
+  namaBarang: string | null;
+  qtyDiterima: number;
+  qtyLolosQc: number;
+  qtyReject: number;
+  statusQc: string;
+  pic: string | null;
+  catatan: string | null;
+  pengajuanId: number | null;
+  qtyTarget: number | null;
+  hargaSatuan: number;
+};
+
+type MobileOpnameRow = {
+  id: number;
+  periode: string;
+  tanggalSo: string;
+  kodeBarang: string;
+  namaBarang: string | null;
+  stokFisik: number;
+  selisih: number;
+  statusRekonsiliasi: string;
+  pic: string | null;
+};
+
+function todayWitaIso(): string {
+  return new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+function fmtNum(n: number): string {
+  if (!Number.isFinite(n)) return '0';
+  return n.toLocaleString('id-ID', { maximumFractionDigits: 3 });
+}
+
+function autoQcStatus(lolos: number, reject: number): { status: string; label: string } | null {
+  if (lolos > 0 && reject === 0) return { status: 'PUTAWAY_COMPLETED', label: 'Selesai QC & Putaway Rak' };
+  if (lolos > 0 && reject > 0) return { status: 'PARTIAL', label: 'Sebagian Putaway, Sebagian Reject' };
+  if (lolos === 0 && reject > 0) return { status: 'REJECTED', label: 'Reject / Karantina' };
+  return null;
+}
+
+function matchesQuery(row: MobileInboundRow, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  return `${row.kodeBarang} ${row.namaBarang || ''} ${row.noDokumen} ${row.supplier || ''}`.toLowerCase().includes(q);
+}
+
+function StatusBadge({ status }: { status: string }) {
+  const s = String(status || '').toUpperCase();
+  const tone = s === 'PENDING_QC'
+    ? { fg: '#B45309', bg: '#FEF3C7', bd: '#FDE68A' }
+    : s === 'RECEIVED' || s === 'PENDING_PUTAWAY'
+      ? { fg: '#1D4ED8', bg: '#EFF6FF', bd: '#BFDBFE' }
+      : s === 'PARTIAL'
+        ? { fg: '#B45309', bg: '#FEF3C7', bd: '#FDE68A' }
+        : s === 'REJECTED' || s === 'CANCELLED'
+          ? { fg: '#B91C1C', bg: '#FEF2F2', bd: '#FECACA' }
+          : s === 'PASSED' || s === 'PUTAWAY_COMPLETED'
+            ? { fg: '#047857', bg: '#ECFDF5', bd: '#A7F3D0' }
+            : { fg: 'var(--text-muted)', bg: 'var(--surface-muted)', bd: 'var(--border-subtle)' };
+  return (
+    <span style={{ display: 'inline-block', padding: '3px 9px', borderRadius: 999, fontSize: 10, fontWeight: 800, letterSpacing: '0.03em', color: tone.fg, background: tone.bg, border: `1px solid ${tone.bd}`, whiteSpace: 'nowrap' }}>
+      {s || '-'}
+    </span>
+  );
+}
+
+export default function MobileWmsApp({
+  user,
+  initialEntity,
+  allowedEntities,
+}: {
+  user: MobileUser;
+  initialEntity: MobileEntity;
+  allowedEntities: MobileEntity[];
+}) {
+  const router = useRouter();
+  const [entity, setEntity] = useState<MobileEntity>(initialEntity);
+  const [tab, setTab] = useState<MobileTab>('rcv');
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const [scanOpen, setScanOpen] = useState(false);
+  const [scanTarget, setScanTarget] = useState<'header' | 'rcv' | 'qc' | 'so'>('header');
+
+  const [rcvRows, setRcvRows] = useState<MobileInboundRow[]>([]);
+  const [qcRows, setQcRows] = useState<MobileInboundRow[]>([]);
+  const [soRows, setSoRows] = useState<MobileOpnameRow[]>([]);
+  const [rcvLoading, setRcvLoading] = useState(false);
+  const [qcLoading, setQcLoading] = useState(false);
+  const [rcvQuery, setRcvQuery] = useState('');
+  const [qcQuery, setQcQuery] = useState('');
+
+  const [rcvSheet, setRcvSheet] = useState<MobileInboundRow | null>(null);
+  const [rcvQty, setRcvQty] = useState('');
+  const [rcvNote, setRcvNote] = useState('');
+
+  const [qcSheet, setQcSheet] = useState<MobileInboundRow | null>(null);
+  const [qcLolos, setQcLolos] = useState('');
+  const [qcReject, setQcReject] = useState('0');
+  const [qcSplit, setQcSplit] = useState(true);
+  const [qcNote, setQcNote] = useState('');
+
+  const [soSku, setSoSku] = useState('');
+  const [soQty, setSoQty] = useState('');
+  const [soReason, setSoReason] = useState('');
+
+  const [saving, setSaving] = useState(false);
+  const [sheetError, setSheetError] = useState<string | null>(null);
+  const [soError, setSoError] = useState<string | null>(null);
+
+  const apiBase = `/api/warehouse/${entity.toLowerCase()}`;
+
+  useEffect(() => {
+    try {
+      const mode = window.localStorage.getItem('wms.color.mode');
+      if (mode === 'dark' || mode === 'light') document.documentElement.setAttribute('data-color-mode', mode);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  const fetchJson = useCallback(async (url: string, init?: RequestInit) => {
+    const res = await fetch(url, { cache: 'no-store', ...init });
+    if (res.status === 401) {
+      router.push('/login');
+      throw new Error('Sesi habis. Silakan login kembali.');
+    }
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json?.ok) throw new Error(json?.error || 'Permintaan gagal.');
+    return json;
+  }, [router]);
+
+  const loadRcv = useCallback(async () => {
+    setRcvLoading(true);
+    try {
+      const json = await fetchJson(`${apiBase}/inbound?status=PENDING_QC&limit=200`);
+      setRcvRows(Array.isArray(json.rows) ? (json.rows as MobileInboundRow[]) : []);
+    } catch (e: any) {
+      setNotice(e?.message || 'Gagal memuat antrean RCV.');
+    } finally {
+      setRcvLoading(false);
+    }
+  }, [apiBase, fetchJson]);
+
+  const loadQc = useCallback(async () => {
+    setQcLoading(true);
+    try {
+      const [received, putaway] = await Promise.all([
+        fetchJson(`${apiBase}/inbound?status=RECEIVED&limit=200`),
+        fetchJson(`${apiBase}/inbound?status=PENDING_PUTAWAY&limit=200`),
+      ]);
+      const byId = new Map<number, MobileInboundRow>();
+      for (const r of [...(received.rows || []), ...(putaway.rows || [])] as MobileInboundRow[]) byId.set(Number(r.id), r);
+      setQcRows(Array.from(byId.values()));
+    } catch (e: any) {
+      setNotice(e?.message || 'Gagal memuat antrean QC.');
+    } finally {
+      setQcLoading(false);
+    }
+  }, [apiBase, fetchJson]);
+
+  const loadSoHistory = useCallback(async () => {
+    try {
+      const periode = todayWitaIso().slice(0, 7);
+      const json = await fetchJson(`${apiBase}/opname?periode=${periode}&pageSize=50`);
+      setSoRows(Array.isArray(json.rows) ? (json.rows as MobileOpnameRow[]) : []);
+    } catch (e: any) {
+      setNotice(e?.message || 'Gagal memuat riwayat opname.');
+    }
+  }, [apiBase, fetchJson]);
+
+  useEffect(() => {
+    void loadRcv();
+    void loadQc();
+    void loadSoHistory();
+  }, [loadRcv, loadQc, loadSoHistory]);
+
+  const filteredRcv = useMemo(() => rcvRows.filter((r) => matchesQuery(r, rcvQuery)), [rcvRows, rcvQuery]);
+  const filteredQc = useMemo(() => qcRows.filter((r) => matchesQuery(r, qcQuery)), [qcRows, qcQuery]);
+
+  const rcvTarget = Number(rcvSheet?.qtyTarget ?? 0);
+  const rcvQtyNum = Number(rcvQty || 0);
+  const rcvWillSplit = !!rcvSheet && rcvQtyNum > 0 && rcvTarget > 0 && rcvQtyNum < rcvTarget;
+
+  const qcQtyDiterima = Number(qcSheet?.qtyDiterima ?? 0);
+  const qcProcessed = Number(qcLolos || 0) + Number(qcReject || 0);
+  const qcCanSplit = !!qcSheet && qcProcessed > 0 && qcProcessed < qcQtyDiterima;
+  const qcWillSplit = qcCanSplit && qcSplit;
+  const qcDiff = qcProcessed - qcQtyDiterima;
+  const qcAdjusted = !!qcSheet && !qcWillSplit && Math.abs(qcDiff) > 0.0001;
+  const qcAuto = autoQcStatus(Number(qcLolos || 0), Number(qcReject || 0));
+  const qcNeedsNote = qcAdjusted && !qcNote.trim();
+
+  const today = todayWitaIso();
+  const soToday = soRows.filter((r) => String(r.tanggalSo || '') === today);
+
+  function switchEntity(next: MobileEntity) {
+    if (next === entity) return;
+    setEntity(next);
+    setNotice(null);
+    router.replace(`/m?entity=${next}`, { scroll: false });
+  }
+
+  function openScanner(target: 'header' | 'rcv' | 'qc' | 'so') {
+    setScanTarget(target);
+    setScanOpen(true);
+  }
+
+  function handleScanResult(text: string) {
+    const value = String(text || '').trim();
+    setScanOpen(false);
+    const target = scanTarget === 'header' ? tab : scanTarget;
+    if (target === 'rcv') setRcvQuery(value);
+    else if (target === 'qc') setQcQuery(value);
+    else setSoSku(value);
+  }
+
+  function openRcvSheet(r: MobileInboundRow) {
+    setSheetError(null);
+    setRcvSheet(r);
+    setRcvQty(String(r.qtyTarget ?? r.qtyDiterima ?? 0));
+    setRcvNote('');
+  }
+
+  function openQcSheet(r: MobileInboundRow) {
+    setSheetError(null);
+    setQcSheet(r);
+    setQcLolos(String(r.qtyDiterima ?? 0));
+    setQcReject('0');
+    setQcSplit(true);
+    setQcNote('');
+  }
+
+  async function saveRcv() {
+    if (!rcvSheet) return;
+    const qty = Number(rcvQty);
+    if (!Number.isFinite(qty) || qty <= 0) { setSheetError('Qty RCV harus lebih dari 0.'); return; }
+    setSaving(true);
+    setSheetError(null);
+    try {
+      await fetchJson(`${apiBase}/inbound`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: rcvSheet.id,
+          tanggal: todayWitaIso(),
+          qtyDiterima: qty,
+          qtyLolosQc: 0,
+          qtyReject: 0,
+          statusQc: 'RECEIVED',
+          pic: user.namaLengkap || user.username,
+          catatan: rcvNote,
+          splitRemainder: rcvWillSplit,
+        }),
+      });
+      setNotice(rcvWillSplit
+        ? `RCV ${fmtNum(qty)} tersimpan. Sisa ${fmtNum(rcvTarget - qty)} tetap di antrean RCV.`
+        : `RCV ${fmtNum(qty)} tersimpan dan masuk antrean QC.`);
+      setRcvSheet(null);
+      await Promise.all([loadRcv(), loadQc()]);
+    } catch (e: any) {
+      setSheetError(e?.message || 'Gagal menyimpan RCV.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function saveQc() {
+    if (!qcSheet || !qcAuto) return;
+    if (qcNeedsNote) { setSheetError('Catatan wajib diisi saat qty disesuaikan (kurang / lebih kirim).'); return; }
+    setSaving(true);
+    setSheetError(null);
+    try {
+      await fetchJson(`${apiBase}/inbound`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: qcSheet.id,
+          tanggal: todayWitaIso(),
+          qtyDiterima: qcQtyDiterima,
+          qtyLolosQc: Number(qcLolos || 0),
+          qtyReject: Number(qcReject || 0),
+          statusQc: qcAuto.status,
+          pic: user.namaLengkap || user.username,
+          catatan: qcNote,
+          splitQcRemainder: qcWillSplit,
+          allowQtyAdjustment: qcAdjusted,
+        }),
+      });
+      setNotice(qcWillSplit
+        ? `QC ${fmtNum(qcProcessed)} tersimpan. Sisa ${fmtNum(qcQtyDiterima - qcProcessed)} tetap di antrean QC.`
+        : `QC ${fmtNum(qcProcessed)} tersimpan (${qcAuto.status}).`);
+      setQcSheet(null);
+      await Promise.all([loadQc(), loadRcv()]);
+    } catch (e: any) {
+      setSheetError(e?.message || 'Gagal menyimpan QC.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function saveSo() {
+    const sku = soSku.trim();
+    const qty = Number(soQty);
+    setSoError(null);
+    if (!sku) { setSoError('SKU wajib diisi (scan atau ketik manual).'); return; }
+    if (!Number.isFinite(qty) || qty < 0) { setSoError('Stok fisik hitungan tidak valid.'); return; }
+    setSaving(true);
+    try {
+      await fetchJson(`${apiBase}/opname`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kodeBarang: sku, stokFisik: qty, alasanSelisih: soReason }),
+      });
+      setNotice(`Hasil opname ${sku} tersimpan (status OPEN).`);
+      setSoQty('');
+      setSoReason('');
+      await loadSoHistory();
+    } catch (e: any) {
+      setSoError(e?.message || 'Gagal menyimpan hasil opname.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div style={{ minHeight: '100vh', background: 'var(--bg-app)', color: 'var(--text-main)', paddingBottom: 92 }}>
+      <header style={{ position: 'sticky', top: 0, zIndex: 40, background: 'var(--surface)', borderBottom: '1px solid var(--border-subtle)', padding: '12px 14px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 15, fontWeight: 800, letterSpacing: -0.2 }}>WMS Mobile</div>
+            <div style={{ fontSize: 10.5, color: 'var(--text-subtle)', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{user.namaLengkap} · {user.role}</div>
+          </div>
+          <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+            <button type="button" onClick={() => openScanner('header')} style={{ ...btnGhost, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2" /><path d="M7 12h10" /></svg>
+              Scan
+            </button>
+            <a href={`/${entity.toLowerCase()}`} style={{ ...btnGhost, textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}>Desktop</a>
+          </div>
+        </div>
+        {allowedEntities.length > 1 && (
+          <div style={{ display: 'flex', gap: 6, marginTop: 10 }}>
+            {allowedEntities.map((e) => {
+              const active = e === entity;
+              return (
+                <button key={e} type="button" onClick={() => switchEntity(e)} style={{ flex: 1, padding: '8px 10px', borderRadius: 10, border: `1px solid ${active ? 'var(--brand-primary)' : 'var(--border-strong)'}`, background: active ? 'var(--brand-soft)' : 'var(--surface)', color: active ? 'var(--brand-primary)' : 'var(--text-muted)', fontSize: 12, fontWeight: 800, cursor: 'pointer' }}>
+                  {e === 'EPIC' ? 'CV. EPIC' : 'PT. GEA'}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </header>
+
+      <main style={{ padding: '12px 14px 0', display: 'grid', gap: 12 }}>
+        {notice && (
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '10px 12px', borderRadius: 10, background: 'var(--success-soft)', border: '1px solid color-mix(in srgb, var(--success) 35%, transparent)', color: 'var(--success)', fontSize: 12, fontWeight: 600 }}>
+            <span>{notice}</span>
+            <button type="button" onClick={() => setNotice(null)} aria-label="Tutup notifikasi" style={{ border: 'none', background: 'transparent', color: 'inherit', fontSize: 16, lineHeight: 1, cursor: 'pointer' }}>×</button>
+          </div>
+        )}
+
+        {tab === 'rcv' && (
+          <>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <input value={rcvQuery} onChange={(e) => setRcvQuery(e.target.value)} placeholder="Cari SKU / Nama / No PO" style={{ ...mobileInput, flex: 1 }} />
+              <button type="button" onClick={() => openScanner('rcv')} aria-label="Scan barcode RCV" style={{ ...btnScan }}>▣</button>
+            </div>
+            <div style={{ fontSize: 11.5, color: 'var(--text-subtle)', fontWeight: 600 }}>{filteredRcv.length} SKU antrean RCV{rcvLoading ? ' · Memuat…' : ''}</div>
+            {filteredRcv.length === 0 ? (
+              <EmptyMobile>{rcvLoading ? 'Memuat antrean RCV…' : 'Tidak ada antrean RCV.'}</EmptyMobile>
+            ) : filteredRcv.map((r) => (
+              <MobileCard key={r.id} onClick={() => openRcvSheet(r)}>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 13.5, fontWeight: 800 }}>{r.kodeBarang} — {r.namaBarang || '-'}</div>
+                  <div style={{ marginTop: 3, fontSize: 11, color: 'var(--text-subtle)', fontWeight: 600 }}>PO {r.noDokumen} · {r.supplier || '-'}</div>
+                </div>
+                <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                  <div style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: '0.05em', color: 'var(--text-subtle)' }}>TARGET</div>
+                  <div style={{ fontSize: 17, fontWeight: 800, color: 'var(--brand-primary)', fontVariantNumeric: 'tabular-nums' }}>{fmtNum(r.qtyTarget ?? 0)}</div>
+                </div>
+              </MobileCard>
+            ))}
+          </>
+        )}
+
+        {tab === 'qc' && (
+          <>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <input value={qcQuery} onChange={(e) => setQcQuery(e.target.value)} placeholder="Cari SKU / Nama / No PO" style={{ ...mobileInput, flex: 1 }} />
+              <button type="button" onClick={() => openScanner('qc')} aria-label="Scan barcode QC" style={{ ...btnScan }}>▣</button>
+            </div>
+            <div style={{ fontSize: 11.5, color: 'var(--text-subtle)', fontWeight: 600 }}>{filteredQc.length} baris antrean QC{qcLoading ? ' · Memuat…' : ''}</div>
+            {filteredQc.length === 0 ? (
+              <EmptyMobile>{qcLoading ? 'Memuat antrean QC…' : 'Tidak ada barang di antrean QC & Putaway.'}</EmptyMobile>
+            ) : filteredQc.map((r) => (
+              <MobileCard key={r.id} onClick={() => openQcSheet(r)}>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 13.5, fontWeight: 800 }}>{r.kodeBarang} — {r.namaBarang || '-'}</div>
+                  <div style={{ marginTop: 3, fontSize: 11, color: 'var(--text-subtle)', fontWeight: 600 }}>PO {r.noDokumen} · {r.supplier || '-'}</div>
+                  <div style={{ marginTop: 6 }}><StatusBadge status={r.statusQc} /></div>
+                </div>
+                <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                  <div style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: '0.05em', color: 'var(--text-subtle)' }}>QTY DITERIMA</div>
+                  <div style={{ fontSize: 17, fontWeight: 800, color: 'var(--brand-primary)', fontVariantNumeric: 'tabular-nums' }}>{fmtNum(r.qtyDiterima)}</div>
+                </div>
+              </MobileCard>
+            ))}
+          </>
+        )}
+
+        {tab === 'so' && (
+          <>
+            <button type="button" onClick={() => openScanner('so')} style={{ ...btnPrimary, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2" /><path d="M7 12h10" /></svg>
+              Scan Barcode SKU
+            </button>
+
+            <div style={{ ...cardStyle, display: 'grid', gap: 10 }}>
+              <label style={mobileLabel}>
+                SKU
+                <input value={soSku} onChange={(e) => setSoSku(e.target.value)} placeholder="Scan atau ketik SKU manual" style={mobileInput} />
+              </label>
+              <label style={mobileLabel}>
+                Stok Fisik Hitungan
+                <input value={soQty} onChange={(e) => setSoQty(e.target.value)} inputMode="numeric" type="number" min={0} step="any" placeholder="0" style={mobileInput} />
+              </label>
+              <label style={mobileLabel}>
+                Alasan Selisih (opsional)
+                <textarea value={soReason} onChange={(e) => setSoReason(e.target.value)} rows={2} placeholder="Contoh: barang rusak / salah input" style={{ ...mobileInput, minHeight: 64, height: 'auto', resize: 'vertical' }} />
+              </label>
+              {soError ? <div style={{ fontSize: 12, color: 'var(--danger)', fontWeight: 600 }}>{soError}</div> : null}
+              <button type="button" onClick={() => void saveSo()} disabled={saving} style={{ ...btnPrimary, opacity: saving ? 0.7 : 1 }}>
+                {saving ? 'Menyimpan…' : 'Simpan Hasil Opname'}
+              </button>
+              <div style={{ fontSize: 10.5, color: 'var(--text-subtle)' }}>Blind count: stok sistem tidak ditampilkan saat penginputan.</div>
+            </div>
+
+            <div style={{ fontSize: 12, fontWeight: 800, color: 'var(--text-main)', marginTop: 4 }}>Riwayat Opname Hari Ini</div>
+            {soToday.length === 0 ? (
+              <EmptyMobile>Belum ada opname hari ini.</EmptyMobile>
+            ) : soToday.map((r) => (
+              <div key={r.id} style={{ ...cardStyle, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 13, fontWeight: 800 }}>{r.kodeBarang} — {r.namaBarang || '-'}</div>
+                  <div style={{ marginTop: 3, fontSize: 11, color: 'var(--text-subtle)', fontWeight: 600 }}>{r.tanggalSo} · {r.pic || '-'}</div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <div style={{ textAlign: 'right' }}>
+                    <div style={{ fontSize: 9.5, fontWeight: 700, color: 'var(--text-subtle)' }}>FISIK</div>
+                    <div style={{ fontSize: 16, fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{fmtNum(r.stokFisik)}</div>
+                  </div>
+                  <StatusBadge status={r.statusRekonsiliasi} />
+                </div>
+              </div>
+            ))}
+          </>
+        )}
+      </main>
+
+      <nav style={{ position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 50, background: 'var(--surface)', borderTop: '1px solid var(--border-subtle)', display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6, padding: '8px 10px calc(8px + env(safe-area-inset-bottom))' }}>
+        {([
+          { key: 'rcv' as const, label: 'RCV' },
+          { key: 'qc' as const, label: 'QC' },
+          { key: 'so' as const, label: 'SO' },
+        ]).map((t) => {
+          const active = tab === t.key;
+          return (
+            <button key={t.key} type="button" onClick={() => setTab(t.key)} style={{ minHeight: 48, borderRadius: 12, border: `1px solid ${active ? 'var(--brand-primary)' : 'transparent'}`, background: active ? 'var(--brand-soft)' : 'transparent', color: active ? 'var(--brand-primary)' : 'var(--text-muted)', fontSize: 13, fontWeight: 800, cursor: 'pointer' }}>
+              {t.label}
+            </button>
+          );
+        })}
+      </nav>
+
+      <MobileScannerModal open={scanOpen} onClose={() => setScanOpen(false)} onResult={handleScanResult} />
+
+      <BottomSheet
+        open={!!rcvSheet}
+        title="Input RCV"
+        onClose={() => { if (!saving) setRcvSheet(null); }}
+      >
+        {rcvSheet && (
+          <div style={{ display: 'grid', gap: 10 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 8 }}>
+              <InfoMini label="SKU" value={rcvSheet.kodeBarang} />
+              <InfoMini label="Nama Produk" value={rcvSheet.namaBarang || '-'} />
+              <InfoMini label="No PO" value={rcvSheet.noDokumen} />
+              <InfoMini label="Supplier" value={rcvSheet.supplier || '-'} />
+              <InfoMini label="Target Qty PO" value={`${fmtNum(rcvTarget)} unit`} />
+            </div>
+            <label style={mobileLabel}>
+              Qty Diterima (RCV)
+              <input value={rcvQty} onChange={(e) => setRcvQty(e.target.value)} inputMode="numeric" type="number" min={0} step="any" style={mobileInput} />
+            </label>
+            {rcvWillSplit && (
+              <div style={infoBox}>
+                Split RCV: <b>{fmtNum(rcvQtyNum)}</b> unit masuk antrean QC, sisa <b>{fmtNum(rcvTarget - rcvQtyNum)}</b> tetap di antrean RCV.
+              </div>
+            )}
+            <label style={mobileLabel}>
+              Catatan
+              <textarea value={rcvNote} onChange={(e) => setRcvNote(e.target.value)} rows={2} placeholder="Opsional" style={{ ...mobileInput, minHeight: 64, height: 'auto', resize: 'vertical' }} />
+            </label>
+            {sheetError ? <div style={{ fontSize: 12, color: 'var(--danger)', fontWeight: 600 }}>{sheetError}</div> : null}
+            <button type="button" onClick={() => void saveRcv()} disabled={saving} style={{ ...btnPrimary, opacity: saving ? 0.7 : 1 }}>{saving ? 'Menyimpan…' : 'Simpan RCV'}</button>
+          </div>
+        )}
+      </BottomSheet>
+
+      <BottomSheet
+        open={!!qcSheet}
+        title="QC & Putaway"
+        onClose={() => { if (!saving) setQcSheet(null); }}
+      >
+        {qcSheet && (
+          <div style={{ display: 'grid', gap: 10 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 8 }}>
+              <InfoMini label="SKU" value={qcSheet.kodeBarang} />
+              <InfoMini label="Nama Produk" value={qcSheet.namaBarang || '-'} />
+              <InfoMini label="No PO" value={qcSheet.noDokumen} />
+              <InfoMini label="Supplier" value={qcSheet.supplier || '-'} />
+              <InfoMini label="Qty Diterima" value={`${fmtNum(qcQtyDiterima)} unit`} />
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <label style={mobileLabel}>
+                Qty Lolos QC
+                <input value={qcLolos} onChange={(e) => setQcLolos(e.target.value)} inputMode="numeric" type="number" min={0} step="any" style={mobileInput} />
+              </label>
+              <label style={mobileLabel}>
+                Qty Reject
+                <input value={qcReject} onChange={(e) => setQcReject(e.target.value)} inputMode="numeric" type="number" min={0} step="any" style={mobileInput} />
+              </label>
+            </div>
+
+            {qcCanSplit && (
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, fontWeight: 700, color: 'var(--text-muted)' }}>
+                <input type="checkbox" checked={qcSplit} onChange={(e) => setQcSplit(e.target.checked)} />
+                Split sisa ke antrean QC
+              </label>
+            )}
+            {qcWillSplit && (
+              <div style={infoBox}>
+                QC bertahap: <b>{fmtNum(qcProcessed)}</b> unit diproses, sisa <b>{fmtNum(qcQtyDiterima - qcProcessed)}</b> unit tetap di antrean QC &amp; Putaway.
+              </div>
+            )}
+            {!qcWillSplit && Math.abs(qcDiff) > 0.0001 && (
+              <div style={{ ...infoBox, background: 'var(--warning-soft)', border: '1px solid color-mix(in srgb, var(--warning) 35%, transparent)', color: 'var(--warning)' }}>
+                {qcDiff < 0 ? `Kurang ${fmtNum(Math.abs(qcDiff))} unit` : `Lebih ${fmtNum(qcDiff)} unit`} dari Qty Diterima. Catatan wajib diisi.
+              </div>
+            )}
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', padding: '9px 11px', borderRadius: 10, background: 'var(--surface-muted)', border: '1px solid var(--border-subtle)' }}>
+              <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-subtle)' }}>STATUS OTOMATIS</span>
+              {qcAuto ? <StatusBadge status={qcAuto.status} /> : <span style={{ fontSize: 11.5, color: 'var(--text-subtle)' }}>Isi Qty Lolos QC / Reject</span>}
+              {qcAuto ? <span style={{ fontSize: 11.5, color: 'var(--text-muted)', fontWeight: 600 }}>{qcAuto.label}</span> : null}
+            </div>
+
+            <label style={mobileLabel}>
+              Catatan {qcAdjusted ? '(wajib)' : ''}
+              <textarea value={qcNote} onChange={(e) => setQcNote(e.target.value)} rows={2} placeholder={qcAdjusted ? 'Wajib: jelaskan selisih kurang / lebih kirim' : 'Opsional'} style={{ ...mobileInput, minHeight: 64, height: 'auto', resize: 'vertical' }} />
+            </label>
+            {sheetError ? <div style={{ fontSize: 12, color: 'var(--danger)', fontWeight: 600 }}>{sheetError}</div> : null}
+            <button type="button" onClick={() => void saveQc()} disabled={saving || !qcAuto || qcNeedsNote} style={{ ...btnPrimary, opacity: saving || !qcAuto || qcNeedsNote ? 0.6 : 1 }}>
+              {saving ? 'Menyimpan…' : 'Simpan QC'}
+            </button>
+          </div>
+        )}
+      </BottomSheet>
+    </div>
+  );
+}
+
+function BottomSheet({ open, title, onClose, children }: { open: boolean; title: string; onClose: () => void; children: ReactNode }) {
+  if (!open) return null;
+  return (
+    <div style={{ position: 'fixed', inset: 0, zIndex: 120, background: 'rgba(2, 6, 23, 0.55)', display: 'flex', alignItems: 'flex-end' }} onClick={onClose}>
+      <div
+        onClick={(e) => e.stopPropagation()}
+        style={{ width: '100%', maxHeight: '88vh', overflowY: 'auto', background: 'var(--surface)', borderTopLeftRadius: 20, borderTopRightRadius: 20, border: '1px solid var(--border-subtle)', padding: '16px 16px calc(24px + env(safe-area-inset-bottom))' }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 12 }}>
+          <div style={{ fontSize: 15, fontWeight: 800 }}>{title}</div>
+          <button type="button" onClick={onClose} aria-label="Tutup" style={{ width: 36, height: 36, borderRadius: 999, border: '1px solid var(--border-subtle)', background: 'var(--surface)', color: 'var(--text-muted)', fontSize: 16, cursor: 'pointer' }}>✕</button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function MobileCard({ children, onClick }: { children: ReactNode; onClick?: () => void }) {
+  return (
+    <div
+      onClick={onClick}
+      role={onClick ? 'button' : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      onKeyDown={onClick ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick(); } } : undefined}
+      style={{ ...cardStyle, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', cursor: onClick ? 'pointer' : 'default' }}
+    >
+      {children}
+    </div>
+  );
+}
+
+function EmptyMobile({ children }: { children: ReactNode }) {
+  return (
+    <div style={{ border: '1px dashed var(--border-subtle)', borderRadius: 12, padding: '26px 14px', textAlign: 'center', color: 'var(--text-subtle)', fontSize: 12, background: 'var(--surface-muted)' }}>
+      {children}
+    </div>
+  );
+}
+
+function InfoMini({ label, value }: { label: string; value: string }) {
+  return (
+    <div style={{ padding: '8px 10px', borderRadius: 10, background: 'var(--surface-muted)', border: '1px solid var(--border-subtle)' }}>
+      <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-subtle)' }}>{label}</div>
+      <div style={{ marginTop: 2, fontSize: 12.5, fontWeight: 700, color: 'var(--text-main)', wordBreak: 'break-word' }}>{value}</div>
+    </div>
+  );
+}
+
+const cardStyle: CSSProperties = { background: 'var(--surface)', border: '1px solid var(--border-subtle)', borderRadius: 14, padding: '12px 14px', boxShadow: '0 1px 2px rgba(15, 23, 42, 0.04)' };
+const btnPrimary: CSSProperties = { minHeight: 48, borderRadius: 12, border: 'none', background: 'var(--brand-primary)', color: '#FFFFFF', fontSize: 14, fontWeight: 800, cursor: 'pointer', padding: '10px 14px' };
+const btnGhost: CSSProperties = { minHeight: 38, borderRadius: 10, border: '1px solid var(--border-strong)', background: 'var(--surface)', color: 'var(--text-muted)', fontSize: 12, fontWeight: 700, cursor: 'pointer', padding: '7px 10px' };
+const btnScan: CSSProperties = { width: 48, minHeight: 46, borderRadius: 12, border: '1px solid var(--brand-border)', background: 'var(--brand-soft)', color: 'var(--brand-primary)', fontSize: 18, fontWeight: 800, cursor: 'pointer', flexShrink: 0 };
+const mobileInput: CSSProperties = { width: '100%', minHeight: 46, padding: '10px 12px', borderRadius: 12, border: '1px solid var(--border-strong)', background: 'var(--surface)', color: 'var(--text-main)', fontSize: 16, boxSizing: 'border-box', outline: 'none' };
+const mobileLabel: CSSProperties = { display: 'grid', gap: 4, fontSize: 12, fontWeight: 700, color: 'var(--text-muted)' };
+const infoBox: CSSProperties = { padding: '9px 11px', borderRadius: 10, background: 'var(--brand-soft)', border: '1px solid var(--brand-border)', color: 'var(--text-muted)', fontSize: 11.5, lineHeight: 1.55 };

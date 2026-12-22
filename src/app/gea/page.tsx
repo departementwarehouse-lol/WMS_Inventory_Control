@@ -14,15 +14,21 @@ export default async function GeaPage() {
   }
 
   return (
-    <WarehouseWorkspace
-      entity="GEA"
-      user={{
-        id: session.id,
-        username: session.username,
-        namaLengkap: session.namaLengkap,
-        role: session.role,
-        warehouseScope: normalizeWarehouseScope(session.warehouseScope),
-      }}
-    />
+    <>
+      <style>{`@media (min-width: 768px) { .wms-mobile-only { display: none !important; } }`}</style>
+      <div className="wms-mobile-only" style={{ padding: '9px 14px', background: 'var(--brand-soft)', borderBottom: '1px solid var(--brand-border)', fontSize: 12, color: 'var(--text-muted)', textAlign: 'center' }}>
+        Sedang pakai HP? <a href="/m?entity=GEA" style={{ color: 'var(--brand-primary)', fontWeight: 800, textDecoration: 'none' }}>Buka Mode Mobile (/m)</a>
+      </div>
+      <WarehouseWorkspace
+        entity="GEA"
+        user={{
+          id: session.id,
+          username: session.username,
+          namaLengkap: session.namaLengkap,
+          role: session.role,
+          warehouseScope: normalizeWarehouseScope(session.warehouseScope),
+        }}
+      />
+    </>
   );
 }

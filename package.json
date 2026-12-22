@@ -16,6 +16,7 @@
     "@neondatabase/serverless": "^0.10.4",
     "bcryptjs": "^2.4.3",
     "drizzle-orm": "^0.38.4",
+    "html5-qrcode": "^2.3.9",
     "next": "^15.2.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
