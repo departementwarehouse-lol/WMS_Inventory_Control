@@ -145,8 +145,21 @@ button:disabled { cursor: not-allowed; opacity: 0.72; }
 .wms-card {
   background: var(--surface);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-card);
-  box-shadow: var(--shadow-sm);
+  border-radius: 12px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+/* KPI 6 kolom rapi dalam 1 baris (desktop lebar) */
+.wms-kpi-grid-6 {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (max-width: 1279px) {
+  .wms-kpi-grid-6 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 767px) {
+  .wms-kpi-grid-6 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 .wms-table-wrap {
@@ -166,9 +179,9 @@ button:disabled { cursor: not-allowed; opacity: 0.72; }
 
 .wms-input, .wms-select, .wms-textarea {
   width: 100%;
-  min-height: 38px;
-  padding: 8px 14px;
-  border-radius: var(--radius-lg);
+  min-height: 34px;
+  padding: 5px 10px;
+  border-radius: 8px;
   border: 1px solid var(--border-strong);
   background: var(--surface);
   color: var(--text-main);
@@ -176,7 +189,7 @@ button:disabled { cursor: not-allowed; opacity: 0.72; }
   outline: none;
   transition: border-color .15s ease, box-shadow .15s ease, background-color .15s ease;
 }
-.wms-input, .wms-select { height: 38px; }
+.wms-input, .wms-select { height: 34px; }
 .wms-textarea { min-height: 84px; height: auto; resize: vertical; }
 .wms-input::placeholder, .wms-textarea::placeholder { color: var(--text-subtle); }
 .wms-input:focus, .wms-select:focus, .wms-textarea:focus {
@@ -185,9 +198,9 @@ button:disabled { cursor: not-allowed; opacity: 0.72; }
 }
 
 .wms-btn {
-  min-height: 38px;
-  padding: 8px 14px;
-  border-radius: var(--radius-md);
+  min-height: 34px;
+  padding: 5px 12px;
+  border-radius: 8px;
   border: 1px solid var(--border-strong);
   background: var(--surface);
   color: var(--text-main);
@@ -214,13 +227,13 @@ button:disabled { cursor: not-allowed; opacity: 0.72; }
   font-size: 11px; font-weight: 700; border: 1px solid transparent; background: var(--surface-muted); color: var(--text-muted); white-space: nowrap;
 }
 
-/* Soft floating rows table system (global) */
-table { width: 100%; border-collapse: separate; border-spacing: 0 6px; }
+/* Dense enterprise table system (global) */
+table { width: 100%; border-collapse: separate; border-spacing: 0 2px; }
 thead th {
   text-align: left;
-  padding: 8px 14px;
+  padding: 8px 12px;
   border: none;
-  border-bottom: 0;
+  border-bottom: 1px solid var(--border-subtle);
   color: var(--text-subtle);
   font-size: 11px;
   font-weight: 700;
@@ -230,21 +243,22 @@ thead th {
   background: transparent;
 }
 tbody td {
-  padding: 14px 14px;
+  padding: 10px 12px;
   border: none;
+  border-top: 1px solid var(--border-subtle);
   background: var(--surface);
   color: var(--text-main);
   font-size: 13px;
   vertical-align: middle;
   white-space: nowrap;
-  box-shadow: var(--shadow-float);
+  box-shadow: none;
 }
 tbody td:first-child { border-top-left-radius: 12px; border-bottom-left-radius: 12px; }
 tbody td:last-child { border-top-right-radius: 12px; border-bottom-right-radius: 12px; }
 tbody tr:hover td { background: var(--surface-muted); }
 tbody tr.wms-row-clickable { cursor: pointer; }
-tbody tr.wms-row-clickable:hover td { box-shadow: var(--shadow-float-hover); }
-tbody tr.wms-row-empty td { background: transparent; box-shadow: none; border-radius: 0; padding: 10px 4px; }
+tbody tr.wms-row-clickable:hover td { background: var(--surface-muted); }
+tbody tr.wms-row-empty td { background: transparent; box-shadow: none; border-top: none; border-radius: 0; padding: 10px 4px; }
 
 /* Modal */
 .wms-modal-backdrop { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.42); display: flex; align-items: flex-start; justify-content: center; padding: 20px 16px; overflow-y: auto; z-index: 1000; }
@@ -292,7 +306,7 @@ tbody tr.wms-row-empty td { background: transparent; box-shadow: none; border-ra
 .wms-shell-main.is-collapsed { margin-left: 102px; }
 .wms-shell-topbar {
   position: sticky; top: 0; z-index: 20; min-height: 60px; background: color-mix(in srgb, var(--bg-app) 86%, transparent);
-  backdrop-filter: blur(10px); border-bottom: 1px solid var(--border-subtle);
+  backdrop-filter: blur(10px); border-top: 3px solid var(--brand-primary); border-bottom: 1px solid var(--border-subtle);
   display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 20px;
   min-width: 0; flex-wrap: wrap;
 }

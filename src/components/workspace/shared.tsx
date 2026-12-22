@@ -13,9 +13,9 @@ export function Field({ label, children }: { label: string; children: React.Reac
 
 export function KpiCard({ label, value, accent }: { label: string; value: number | string; accent: string }) {
   return (
-    <div style={{ ...panel, padding: 14 }}>
-      <div style={{ fontSize: 12, color: 'var(--text-subtle)', fontWeight: 600 }}>{label}</div>
-      <div style={{ marginTop: 6, fontSize: 26, fontWeight: 800, color: accent, fontVariantNumeric: 'tabular-nums' }}>{value}</div>
+    <div style={{ ...panel, padding: '10px 12px', borderTop: '2px solid ' + accent }}>
+      <div style={{ fontSize: 11, color: 'var(--text-subtle)', fontWeight: 600 }}>{label}</div>
+      <div style={{ marginTop: 6, fontSize: 20, fontWeight: 700, color: 'var(--text-main)', fontVariantNumeric: 'tabular-nums' }}>{value}</div>
     </div>
   );
 }
@@ -50,18 +50,18 @@ export function StatusPill({ status }: { status: string }) {
   );
 }
 
-export const panel: React.CSSProperties = { background: 'var(--surface)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-lg)', padding: 18, boxShadow: 'var(--shadow-sm)', color: 'var(--text-main)' };
+export const panel: React.CSSProperties = { background: 'var(--surface)', border: '1px solid var(--border-subtle)', borderRadius: 12, padding: 14, boxShadow: '0 1px 2px rgba(15, 23, 42, 0.04)', color: 'var(--text-main)' };
 export const h3: React.CSSProperties = { margin: '0 0 10px', fontSize: 15, color: 'var(--text-main)' };
 export const kpiGrid: React.CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12 };
 export const formGrid: React.CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 };
 export const controlLabel: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12, color: 'var(--text-subtle)', fontWeight: 600 };
-export const inputStyle: React.CSSProperties = { padding: '9px 14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-strong)', background: 'var(--surface)', fontSize: 13, color: 'var(--text-main)', minWidth: 0, minHeight: 38, height: 38 };
-export const buttonPrimary = (color: string): React.CSSProperties => ({ padding: '9px 14px', borderRadius: 'var(--radius-md)', border: `1px solid ${color}`, background: color, color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer', minHeight: 38 });
-export const buttonGhost: React.CSSProperties = { padding: '9px 14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-strong)', background: 'var(--surface)', color: 'var(--text-muted)', fontSize: 13, fontWeight: 600, cursor: 'pointer', minHeight: 38 };
+export const inputStyle: React.CSSProperties = { padding: '5px 12px', borderRadius: 8, border: '1px solid var(--border-strong)', background: 'var(--surface)', fontSize: 13, color: 'var(--text-main)', minWidth: 0, minHeight: 34, height: 34 };
+export const buttonPrimary = (color: string): React.CSSProperties => ({ padding: '5px 12px', borderRadius: 8, border: `1px solid ${color}`, background: color, color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer', minHeight: 34, height: 34 });
+export const buttonGhost: React.CSSProperties = { padding: '5px 12px', borderRadius: 8, border: '1px solid var(--border-strong)', background: 'var(--surface)', color: 'var(--text-muted)', fontSize: 13, fontWeight: 600, cursor: 'pointer', minHeight: 34, height: 34 };
 export const smallBtn = (color: string): React.CSSProperties => ({ padding: '6px 10px', borderRadius: 'var(--radius-sm)', border: `1px solid ${color}`, background: 'var(--surface)', color, fontSize: 12, fontWeight: 700, cursor: 'pointer', minHeight: 32 });
-export const tableStyle: React.CSSProperties = { width: '100%', borderCollapse: 'separate', borderSpacing: '0 6px', fontSize: 13 };
-export const th: React.CSSProperties = { textAlign: 'left', padding: '8px 14px', borderBottom: 'none', color: 'var(--text-subtle)', fontWeight: 700, whiteSpace: 'nowrap', fontSize: 11, letterSpacing: '0.05em', textTransform: 'uppercase' as const, background: 'transparent' };
-export const td: React.CSSProperties = { padding: '14px 14px', borderBottom: 'none', background: 'var(--surface)', color: 'var(--text-main)', verticalAlign: 'middle', whiteSpace: 'nowrap', boxShadow: 'var(--shadow-float)' };
+export const tableStyle: React.CSSProperties = { width: '100%', borderCollapse: 'separate', borderSpacing: '0 2px', fontSize: 13 };
+export const th: React.CSSProperties = { textAlign: 'left', padding: '8px 12px', borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-subtle)', fontWeight: 700, whiteSpace: 'nowrap', fontSize: 11, letterSpacing: '0.05em', textTransform: 'uppercase' as const, background: 'transparent' };
+export const td: React.CSSProperties = { padding: '10px 12px', borderTop: '1px solid var(--border-subtle)', background: 'var(--surface)', color: 'var(--text-main)', verticalAlign: 'middle', whiteSpace: 'nowrap' };
 
 export function entityColor(entity: 'EPIC' | 'GEA' | 'ANEMONE') {
   return entity === 'EPIC' ? '#EA3A15' : entity === 'GEA' ? '#0B419C' : '#23A8C1';

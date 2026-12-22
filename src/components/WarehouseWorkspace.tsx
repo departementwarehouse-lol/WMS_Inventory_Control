@@ -359,9 +359,9 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--text-subtle)', fontWeight: 600 }}>
             <span className="wms-hide-mobile">Bulan Kerja</span>
-            <input type="month" value={month} onChange={(e) => { setMonth(e.target.value); setOutboundAllDates(false); setOutboundPage(1); }} className="wms-input" style={{ width: 150, minHeight: 34, padding: '6px 10px' }} />
+            <input type="month" value={month} onChange={(e) => { setMonth(e.target.value); setOutboundAllDates(false); setOutboundPage(1); }} className="wms-input" style={{ width: 150, minHeight: 32, height: 32, padding: '4px 10px', borderRadius: 8, fontSize: 12 }} />
           </label>
-          <button type="button" onClick={refreshCurrent} className="wms-btn" disabled={busy} style={{ minHeight: 34, padding: '6px 10px', borderColor: color, color }}>
+          <button type="button" onClick={refreshCurrent} className="wms-btn" disabled={busy} style={{ minHeight: 32, height: 32, padding: '4px 10px', borderRadius: 8, fontSize: 12, borderColor: color, color }}>
             {busy ? 'Memuat…' : '↻ Refresh'}
           </button>
         </div>

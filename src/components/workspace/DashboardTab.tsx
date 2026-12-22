@@ -54,12 +54,12 @@ function MetricCard({
   accent: string;
 }) {
   return (
-    <div style={{ ...panel, padding: '14px 16px', minWidth: 0 }}>
-      <div style={{ fontSize: 11, letterSpacing: '0.04em', color: 'var(--text-subtle)', fontWeight: 700 }}>{label}</div>
-      <div style={{ marginTop: 6, fontSize: 22, fontWeight: 800, color: accent, lineHeight: 1.15, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>
+    <div style={{ ...panel, padding: '12px 14px', minWidth: 0, borderRadius: 10, boxShadow: '0 1px 2px rgba(15, 23, 42, 0.04)', borderTop: '2.5px solid ' + accent }}>
+      <div style={{ fontSize: 10.5, letterSpacing: '0.04em', color: 'var(--text-subtle)', fontWeight: 700, textTransform: 'uppercase' }}>{label}</div>
+      <div style={{ marginTop: 6, fontSize: 20, fontWeight: 700, color: 'var(--text-main)', lineHeight: 1.15, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>
         {value}
       </div>
-      {sub ? <div style={{ marginTop: 4, fontSize: 11, color: 'var(--text-subtle)', fontWeight: 600 }}>{sub}</div> : null}
+      {sub ? <div style={{ marginTop: 4, fontSize: 10.5, color: 'var(--text-subtle)', fontWeight: 600 }}>{sub}</div> : null}
     </div>
   );
 }
@@ -114,12 +114,13 @@ function OutflowChart({ data, color }: { data: DashboardOutflowMonth[]; color: s
         type="button"
         onClick={() => setMode(value)}
         style={{
-          minHeight: 30,
-          padding: '5px 10px',
-          borderRadius: 8,
-          border: `1px solid ${active ? barColor : 'var(--border-strong)'}`,
-          background: active ? 'var(--surface)' : 'var(--surface-muted)',
-          color: active ? barColor : '#64748b',
+          minHeight: 28,
+          padding: '4px 10px',
+          borderRadius: 6,
+          border: 'none',
+          background: active ? 'var(--surface)' : 'transparent',
+          color: active ? 'var(--brand-primary)' : 'var(--text-muted)',
+          boxShadow: active ? '0 1px 2px rgba(15, 23, 42, 0.08)' : 'none',
           fontSize: 11,
           fontWeight: 700,
           cursor: 'pointer',
@@ -134,7 +135,7 @@ function OutflowChart({ data, color }: { data: DashboardOutflowMonth[]; color: s
     <ChartCard
       title="Grafik Outbound Tahunan (Jan–Des)"
       subtitle={mode === 'nilai' ? 'Nilai pengeluaran (Qty × HPP master barang)' : 'Qty pengeluaran (PICKED / DISPATCHED / DELIVERED)'}
-      right={<div style={{ display: 'flex', gap: 6 }}>{toggleBtn('nilai', 'Nilai (Rp)')}{toggleBtn('qty', 'Qty')}</div>}
+      right={<div style={{ display: 'flex', gap: 2, padding: 2, background: 'var(--surface-muted)', border: '1px solid var(--border-subtle)', borderRadius: 8 }}>{toggleBtn('nilai', 'Nilai (Rp)')}{toggleBtn('qty', 'Qty')}</div>}
     >
       {!hasData ? (
         <div style={{ border: '1px dashed var(--border-subtle)', borderRadius: 12, padding: '28px 14px', textAlign: 'center', color: 'var(--text-subtle)', fontSize: 12, background: 'var(--surface-muted)' }}>
@@ -307,7 +308,7 @@ export default function DashboardTab({
 
   return (
     <section style={{ marginTop: 14, display: 'grid', gap: 12 }}>
-      <div style={{ ...panel, padding: '12px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+      <div style={{ ...panel, padding: '10px 14px', borderRadius: 12, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--text-main)' }}>Dashboard Analitik Gudang</div>
           <span style={{ fontSize: 10, fontWeight: 800, color: 'var(--brand-primary, ' + color + ')', background: 'var(--brand-soft, #fff7ed)', border: '1px solid var(--brand-border, #fed7aa)', borderRadius: 999, padding: '2px 8px' }}>
@@ -322,7 +323,7 @@ export default function DashboardTab({
               className="wms-input"
               value={year}
               onChange={(e) => onYearChange(e.target.value)}
-              style={{ width: 110, minHeight: 34, padding: '6px 10px' }}
+              style={{ width: 110, minHeight: 32, height: 32, padding: '4px 10px', borderRadius: 8 }}
             >
               {yearOptions.map((y) => (
                 <option key={y} value={String(y)}>{y}</option>
@@ -334,7 +335,7 @@ export default function DashboardTab({
             className="wms-btn"
             onClick={onReload}
             disabled={busy}
-            style={{ minHeight: 34, padding: '6px 10px', borderColor: color, color }}
+            style={{ minHeight: 32, height: 32, padding: '4px 10px', borderRadius: 8, borderColor: color, color }}
           >
             ↻ Muat Ulang
           </button>
@@ -351,7 +352,7 @@ export default function DashboardTab({
         </div>
       ) : (
         <>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 12 }}>
+          <div className="wms-kpi-grid-6">
             <MetricCard label="INBOUND PEMBELIAN (QTY)" value={fmtQty(toNum(inbound.totalQty))} sub="Qty lolos QC (semua produk)" accent={color} />
             <MetricCard label="INBOUND PEMBELIAN (NILAI)" value={fmtRupiah(toNum(inbound.totalNilai))} sub="Qty lolos QC × harga beli / HPP" accent={color} />
             <MetricCard label="OUTBOUND PENGELUARAN (QTY)" value={fmtQty(toNum(outbound.totalQty))} sub="PICKED / DISPATCHED / DELIVERED" accent="var(--brand-secondary)" />
