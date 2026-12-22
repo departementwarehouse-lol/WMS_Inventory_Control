@@ -901,7 +901,7 @@ export default function ProcurementTab({
                       const subtotal = Math.max(0, toNum(it.qtyOrder)) * Math.max(0, toNum(it.hargaSatuan));
                       return (
                         <tr key={it.key}>
-                          <td style={{ ...td, minWidth: 240 }}><SearchableSelect value={it.kodeBarang} onChange={(v) => onSelectSku(it.key, v)} options={skuOptions} placeholder="Cari kode / nama barang..." /></td>
+                          <td style={{ ...td, minWidth: 240 }} className="proc-sku-select"><SearchableSelect value={it.kodeBarang} onChange={(v) => onSelectSku(it.key, v)} options={skuOptions} placeholder="Cari kode / nama barang..." /></td>
                           <td style={{ ...td, whiteSpace: 'normal', minWidth: 160 }}>{it.namaBarang || '-'}</td>
                           <td style={{ ...td, minWidth: 110 }}><input style={inputStyle} type="number" step="any" min={0} value={it.qtyOrder} onChange={(e) => setLine(it.key, { qtyOrder: e.target.value })} placeholder="0" /></td>
                           <td style={{ ...td, minWidth: 150 }}><input style={inputStyle} type="number" step="any" min={0} value={it.hargaSatuan} onChange={(e) => setLine(it.key, { hargaSatuan: e.target.value })} placeholder="0" /></td>
@@ -1232,6 +1232,21 @@ const PROC_CSS = `
 .proc-items-scroll { overflow: visible; }
 @media (max-width: 900px) {
   .proc-items-scroll { overflow-x: auto; }
+}
+.proc-sku-select [role="listbox"] {
+  min-width: 360px !important;
+  width: max-content !important;
+  max-width: min(480px, 85vw) !important;
+}
+.proc-sku-select [role="option"] {
+  padding: 8px 12px !important;
+}
+.proc-sku-select [role="option"] > div:first-child {
+  white-space: normal !important;
+  word-break: break-word;
+  overflow: visible !important;
+  text-overflow: clip !important;
+  line-height: 1.35;
 }
 `;
 const lbl: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--text-muted)', fontWeight: 600 };
