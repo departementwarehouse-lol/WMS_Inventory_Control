@@ -15,7 +15,7 @@ function isViewer(role: unknown): boolean {
   return String(role ?? '').trim().toUpperCase() === 'VIEWER';
 }
 
-const ALLOWED_QC_STATUS = ['PENDING_QC', 'PENDING_PUTAWAY', 'RECEIVED', 'PASSED', 'PARTIAL', 'REJECTED'] as const;
+const ALLOWED_QC_STATUS = ['PENDING_QC', 'PENDING_PUTAWAY', 'RECEIVED', 'PASSED', 'PARTIAL', 'REJECTED', 'PUTAWAY_COMPLETED'] as const;
 function normalizeQcStatus(value: unknown): string | null {
   const s = String(value ?? '').trim().toUpperCase();
   return (ALLOWED_QC_STATUS as readonly string[]).includes(s) ? s : null;
@@ -295,11 +295,26 @@ export async function PATCH(
     if (!Number.isFinite(qtyDiterima) || qtyDiterima < 0) return jsonError('qtyDiterima tidak valid.');
     if (!Number.isFinite(qtyLolosQc) || qtyLolosQc < 0) return jsonError('qtyLolosQc tidak valid.');
     if (!Number.isFinite(qtyReject) || qtyReject < 0) return jsonError('qtyReject tidak valid.');
-    if (qtyLolosQc + qtyReject > qtyDiterima + 0.0001) {
-      return jsonError('qtyLolosQc + qtyReject tidak boleh melebihi qtyDiterima.');
-    }
 
     const statusQc = explicitStatus ?? (qtyDiterima > 0 ? (qtyReject > 0 ? 'PARTIAL' : 'PASSED') : 'PENDING_QC');
+    const allowQtyAdjustment = body.allowQtyAdjustment === true;
+    const splitQcRemainder = body.splitQcRemainder === true;
+    const processedQty = qtyLolosQc + qtyReject;
+    const existingStatus = String(existing.statusQc ?? '').trim().toUpperCase();
+    const existingQtyDiterima = toNum(existing.qtyDiterima);
+    const shouldSplitQc = splitQcRemainder
+      && existingStatus === 'RECEIVED'
+      && ['PASSED', 'PARTIAL', 'REJECTED', 'PUTAWAY_COMPLETED'].includes(statusQc)
+      && processedQty > 0
+      && processedQty < existingQtyDiterima;
+    const isQtyAdjusted = allowQtyAdjustment && !shouldSplitQc && Math.abs(processedQty - qtyDiterima) > 0.0001;
+
+    if (!shouldSplitQc && !isQtyAdjusted && processedQty > qtyDiterima + 0.0001) {
+      return jsonError('qtyLolosQc + qtyReject tidak boleh melebihi qtyDiterima. Aktifkan allowQtyAdjustment untuk selisih kirim.');
+    }
+    if (isQtyAdjusted && !String(body.catatan ?? '').trim()) {
+      return jsonError('Catatan wajib diisi saat qty diterima disesuaikan (kurang / lebih kirim).');
+    }
 
     const tanggal = normalizeDateToWitaIso(body.tanggal) || existing.tanggal;
     const pic = String(body.pic ?? '').trim() || session.namaLengkap || session.username;
@@ -307,7 +322,6 @@ export async function PATCH(
 
     // Split RCV (penerimaan bertahap): bila qty diterima lebih kecil dari target, sisa target dibuat sebagai antrean baru.
     const splitRemainder = body.splitRemainder === true;
-    const existingStatus = String(existing.statusQc ?? '').trim().toUpperCase();
     const targetQty = existing.qtyTarget === null || existing.qtyTarget === undefined ? null : toNum(existing.qtyTarget);
     const shouldSplit = statusQc === 'RECEIVED'
       && (existingStatus === 'PENDING_QC' || splitRemainder)
@@ -315,20 +329,24 @@ export async function PATCH(
       && targetQty !== null
       && targetQty > 0
       && qtyDiterima < targetQty;
-    const sisaQty = shouldSplit && targetQty !== null ? targetQty - qtyDiterima : 0;
-    const effectiveQtyLolosQc = shouldSplit ? 0 : qtyLolosQc;
+    let sisaQty = shouldSplit && targetQty !== null ? targetQty - qtyDiterima : 0;
+    const isRcvReceive = statusQc === 'RECEIVED' && existingStatus === 'PENDING_QC';
+    // RECEIVED dianggap sudah masuk stok aktif: qty lolos QC memakai qty diterima (reject 0).
+    const effectiveQtyLolosQc = shouldSplit || isRcvReceive ? qtyDiterima : qtyLolosQc;
+    const effectiveQtyReject = shouldSplit || isRcvReceive ? 0 : qtyReject;
+    const nextQtyDiterima = shouldSplitQc || isQtyAdjusted ? processedQty : qtyDiterima;
 
     const updated = await db
       .update(inboundLog)
       .set({
         tanggal,
-        qtyDiterima: String(qtyDiterima),
+        qtyDiterima: String(nextQtyDiterima),
         qtyLolosQc: String(effectiveQtyLolosQc),
-        qtyReject: String(shouldSplit ? 0 : qtyReject),
+        qtyReject: String(effectiveQtyReject),
         statusQc,
         pic,
         catatan,
-        ...(shouldSplit ? { qtyTarget: String(qtyDiterima) } : {}),
+        ...(shouldSplit ? { qtyTarget: String(qtyDiterima) } : shouldSplitQc ? { qtyTarget: String(processedQty) } : {}),
       })
       .where(eq(inboundLog.id, id))
       .returning({
@@ -374,6 +392,43 @@ export async function PATCH(
         splitCreated = true;
       } catch (insertError) {
         // Best-effort rollback (neon-http tanpa transaksi): kembalikan baris agar target tidak hilang/duplikat.
+        await db.update(inboundLog).set({
+          tanggal: existing.tanggal,
+          qtyTarget: existing.qtyTarget,
+          qtyDiterima: existing.qtyDiterima,
+          qtyLolosQc: existing.qtyLolosQc,
+          qtyReject: existing.qtyReject,
+          statusQc: existing.statusQc,
+          pic: existing.pic,
+          catatan: existing.catatan,
+        }).where(eq(inboundLog.id, id));
+        throw insertError;
+      }
+    }
+
+    if (shouldSplitQc) {
+      sisaQty = existingQtyDiterima - processedQty;
+      try {
+        await db.insert(inboundLog).values({
+          noDokumen: existing.noDokumen,
+          tanggal,
+          supplier: existing.supplier ?? null,
+          kodeBarang: existing.kodeBarang,
+          namaBarang: existing.namaBarang ?? null,
+          qtyTarget: String(sisaQty),
+          qtyDiterima: String(sisaQty),
+          qtyLolosQc: String(sisaQty),
+          qtyReject: '0',
+          statusQc: 'RECEIVED',
+          hargaSatuan: String(toNum(existing.hargaSatuan)),
+          pengajuanId: existing.pengajuanId,
+          pengajuanItemId: existing.pengajuanItemId,
+          pic: existing.pic ?? null,
+          catatan: 'Sisa QC bertahap dari ' + existing.noDokumen,
+        });
+        splitCreated = true;
+      } catch (insertError) {
+        // Best-effort rollback (neon-http tanpa transaksi): kembalikan baris agar qty tidak hilang/duplikat.
         await db.update(inboundLog).set({
           tanggal: existing.tanggal,
           qtyTarget: existing.qtyTarget,

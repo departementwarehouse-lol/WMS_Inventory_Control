@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import DialogModal from '@/components/ui/DialogModal';
 import SearchableSelect, { type SearchableOption } from '@/components/ui/SearchableSelect';
 import TablePagination, { paginate } from '@/components/ui/TablePagination';
@@ -16,7 +16,7 @@ type InboundForm = {
 
 type QcForm = {
   id: number; tanggal: string; qtyDiterima: string; qtyLolosQc: string; qtyReject: string;
-  statusQc: string; pic: string; catatan: string;
+  statusQc: string; pic: string; catatan: string; splitQc: boolean;
 };
 
 export type InboundQcPayload = {
@@ -29,6 +29,8 @@ export type InboundQcPayload = {
   pic: string;
   catatan: string;
   splitRemainder?: boolean;
+  splitQcRemainder?: boolean;
+  allowQtyAdjustment?: boolean;
 };
 
 function makeEmptyForm(): InboundForm {
@@ -122,6 +124,10 @@ export default function InboundTab({
   const [rcvRow, setRcvRow] = useState<InboundItem | null>(null);
   const [rcvForm, setRcvForm] = useState<{ qtyDiterima: string; tanggal: string; statusQc: string; catatan: string } | null>(null);
   const [rcvNotice, setRcvNotice] = useState<{ qty: number; sisa: number } | null>(null);
+  const [qcQueue, setQcQueue] = useState<InboundItem[]>([]);
+  const [qcLoading, setQcLoading] = useState(false);
+  const [qcQuery, setQcQuery] = useState('');
+  const [qcNotice, setQcNotice] = useState<string | null>(null);
   useEffect(() => { setPage(1); }, [query, rows, hubView]);
 
   const skuOptions = useMemo<SearchableOption[]>(() => {
@@ -148,17 +154,19 @@ export default function InboundTab({
       id: r.id,
       tanggal: r.tanggal || todayWitaIso(),
       qtyDiterima: String(Number(r.qtyDiterima) > 0 ? r.qtyDiterima : (r.qtyTarget ?? 0)),
-      qtyLolosQc: String(r.qtyLolosQc ?? 0),
+      qtyLolosQc: String(String(r.statusQc || '').toUpperCase() === 'RECEIVED' ? Number(r.qtyDiterima || 0) : Number(r.qtyLolosQc || 0)),
       qtyReject: String(r.qtyReject ?? 0),
-      statusQc: r.statusQc || 'PENDING_QC',
+      statusQc: 'PASSED',
       pic: r.pic || user?.namaLengkap || '',
       catatan: r.catatan || '',
+      splitQc: true,
     });
   }
 
   async function handleQcSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!qcForm) return;
+    if (qcAdjusted && !qcForm.catatan.trim()) return;
     const payload: InboundQcPayload = {
       id: qcForm.id,
       tanggal: qcForm.tanggal,
@@ -168,11 +176,17 @@ export default function InboundTab({
       statusQc: qcForm.statusQc,
       pic: qcForm.pic,
       catatan: qcForm.catatan,
+      splitQcRemainder: qcWillSplit,
+      allowQtyAdjustment: qcAdjusted,
     };
     const ok = await onQcSubmit(payload);
     if (ok) {
+      setQcNotice(qcWillSplit
+        ? `QC bertahap: ${fmtNum(qcProcessed)} unit diproses, sisa ${fmtNum(qcQtyDiterima - qcProcessed)} unit tetap di antrean QC & Putaway.`
+        : `QC disimpan: ${fmtNum(qcProcessed)} unit (${qcForm.statusQc}).`);
       setQcRow(null);
       setQcForm(null);
+      await loadQcQueue();
     }
   }
 
@@ -195,7 +209,7 @@ export default function InboundTab({
         : [r.catatan || '', '[Dipindahkan ke karantina via web]'].filter(Boolean).join(' ').trim(),
     };
     const ok = await onQcSubmit(payload);
-    if (ok) setQuick(null);
+    if (ok) { setQuick(null); void loadQcQueue(); }
   }
 
   const rcvRows = useMemo(() => rows.filter((r) => {
@@ -203,10 +217,32 @@ export default function InboundTab({
     return s === 'PENDING_QC' && (!!r.pengajuanId || !!r.noDokumen);
   }), [rows]);
 
-  const qcRows = useMemo(() => rows.filter((r) => {
-    const s = String(r.statusQc || '').toUpperCase();
-    return s === 'RECEIVED' || s === 'PENDING_PUTAWAY';
-  }), [rows]);
+  const loadQcQueue = useCallback(async () => {
+    setQcLoading(true);
+    try {
+      const fetchQueue = async (status: string) => {
+        const res = await fetch(`/api/warehouse/${entity.toLowerCase()}/inbound?status=${status}&limit=200`, { cache: 'no-store' });
+        const json = await res.json().catch(() => ({}));
+        return res.ok && json?.ok && Array.isArray(json.rows) ? (json.rows as InboundItem[]) : [];
+      };
+      const [received, putaway] = await Promise.all([fetchQueue('RECEIVED'), fetchQueue('PENDING_PUTAWAY')]);
+      const byId = new Map<number, InboundItem>();
+      for (const r of [...received, ...putaway]) byId.set(r.id, r);
+      setQcQueue(Array.from(byId.values()));
+    } catch {
+      /* diam */
+    } finally {
+      setQcLoading(false);
+    }
+  }, [entity]);
+
+  useEffect(() => { if (hubView === 'qc') void loadQcQueue(); }, [hubView, loadQcQueue]);
+
+  const filteredQcQueue = useMemo(() => {
+    const q = qcQuery.trim().toLowerCase();
+    if (!q) return qcQueue;
+    return qcQueue.filter((r) => `${r.kodeBarang} ${r.namaBarang || ''} ${r.noDokumen} ${r.supplier || ''}`.toLowerCase().includes(q));
+  }, [qcQueue, qcQuery]);
 
   const filteredRcv = useMemo(() => {
     const q = rcvQuery.trim().toLowerCase();
@@ -219,6 +255,15 @@ export default function InboundTab({
   const rcvQtyNum = Number(rcvForm?.qtyDiterima ?? 0);
   const rcvTargetNum = Number(rcvRow?.qtyTarget ?? 0);
   const rcvWillSplit = !!rcvForm && rcvForm.statusQc === 'RECEIVED' && rcvQtyNum > 0 && rcvTargetNum > 0 && rcvQtyNum < rcvTargetNum;
+
+  const qcRowStatus = String(qcRow?.statusQc || '').toUpperCase();
+  const qcProcessed = Number(qcForm?.qtyLolosQc || 0) + Number(qcForm?.qtyReject || 0);
+  const qcQtyDiterima = Number(qcForm?.qtyDiterima || 0);
+  const qcCanSplit = qcRowStatus === 'RECEIVED' && qcProcessed > 0 && qcProcessed < qcQtyDiterima;
+  const qcWillSplit = qcCanSplit && !!qcForm?.splitQc;
+  const qcDiff = qcProcessed - qcQtyDiterima;
+  const qcAdjusted = !!qcForm && !qcWillSplit && Math.abs(qcDiff) > 0.0001;
+  const qcNeedsNote = qcAdjusted && !String(qcForm?.catatan || '').trim();
 
   function openRcv(r: InboundItem) {
     setRcvNotice(null);
@@ -251,12 +296,13 @@ export default function InboundTab({
     });
     if (ok) {
       if (isSplit) setRcvNotice({ qty, sisa: target - qty });
+      void loadQcQueue();
       setRcvRow(null);
       setRcvForm(null);
     }
   }
 
-  const paged = paginate(hubView === 'qc' ? qcRows : rows, page, 10);
+  const paged = paginate(rows, page, 10);
 
   const statusTabs = [
     { value: '', label: 'Semua', count: counts?.ALL ?? 0 },
@@ -349,6 +395,51 @@ export default function InboundTab({
         </div>
       )}
 
+      {hubView === 'qc' && (
+        <div style={panel}>
+          {qcNotice && (
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '10px 12px', borderRadius: 10, background: 'var(--success-soft)', border: '1px solid color-mix(in srgb, var(--success) 35%, transparent)', color: 'var(--success)', fontSize: 12, fontWeight: 600, marginBottom: 12 }}>
+              <span>{qcNotice}</span>
+              <button type="button" onClick={() => setQcNotice(null)} style={{ border: 'none', background: 'transparent', color: 'inherit', cursor: 'pointer', fontSize: 15, lineHeight: 1, padding: 2 }} aria-label="Tutup notifikasi">×</button>
+            </div>
+          )}
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', marginBottom: 12 }}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--text-muted)', fontWeight: 600, flex: 1, minWidth: 220, maxWidth: 380 }}>
+              Cari SKU / Nama / No PO / Supplier
+              <input style={inputStyle} placeholder="Cari SKU, nama produk, No PO, supplier..." value={qcQuery} onChange={(e) => setQcQuery(e.target.value)} />
+            </label>
+            <div style={{ fontSize: 12, color: 'var(--text-subtle)' }}>{filteredQcQueue.length} baris antrean{qcLoading ? ' · Memuat…' : ''}</div>
+          </div>
+          <div style={{ display: 'grid', gap: 8 }}>
+            {filteredQcQueue.length === 0 ? (
+              <div style={{ border: '1px dashed var(--border-subtle)', borderRadius: 12, padding: '28px 14px', textAlign: 'center', color: 'var(--text-subtle)', fontSize: 12, background: 'var(--surface-muted)' }}>
+                Tidak ada barang di antrean QC &amp; Putaway.
+              </div>
+            ) : filteredQcQueue.map((r) => (
+              <button
+                key={r.id}
+                type="button"
+                onClick={() => openQc(r)}
+                disabled={busy}
+                style={{ ...panel, background: 'var(--surface-muted)', boxShadow: 'none', width: '100%', textAlign: 'left', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', padding: '12px 14px' }}
+              >
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text-main)' }}>{r.kodeBarang} — {r.namaBarang || '-'}</div>
+                  <div style={{ marginTop: 4, fontSize: 11, color: 'var(--text-subtle)', fontWeight: 600 }}>PO {r.noDokumen} · {r.supplier || '-'}</div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                  <div style={{ textAlign: 'right' }}>
+                    <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.05em', color: 'var(--text-subtle)' }}>QTY DITERIMA</div>
+                    <div style={{ marginTop: 2, fontSize: 18, fontWeight: 800, color, fontVariantNumeric: 'tabular-nums' }}>{fmtNum(r.qtyDiterima)}</div>
+                  </div>
+                  <QcStatusPill status={r.statusQc} />
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {hubView === 'riwayat' && (
         <div style={{ ...kpiGrid, gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, marginBottom: 12 }}>
           {[
@@ -365,7 +456,7 @@ export default function InboundTab({
         </div>
       )}
 
-      {(hubView === 'qc' || hubView === 'riwayat') && (
+      {hubView === 'riwayat' && (
       <div style={panel}>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', marginBottom: 10 }}>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end', flex: 1 }}>
@@ -412,14 +503,6 @@ export default function InboundTab({
         </div>
         )}
 
-        {hubView === 'qc' && (
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '5px 10px', borderRadius: 999, fontSize: 11, fontWeight: 700, color: '#2563EB', background: '#EFF6FF', border: '1px solid #BFDBFE' }}>RECEIVED: {fmtNum(receivedCount)}</span>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '5px 10px', borderRadius: 999, fontSize: 11, fontWeight: 700, color: '#D97706', background: '#FEF3C7', border: '1px solid #FDE68A' }}>PENDING PUTAWAY: {fmtNum(counts?.PENDING_PUTAWAY ?? 0)}</span>
-            <span style={{ fontSize: 11, color: 'var(--text-subtle)' }}>Gunakan aksi Terima &amp; QC, Selesai Putaway, atau Karantina pada baris.</span>
-          </div>
-        )}
-
         <div style={{ overflowX: 'auto' }}>
           <table style={tableStyle}>
             <thead>
@@ -439,7 +522,7 @@ export default function InboundTab({
             </thead>
             <tbody>
               {paged.length === 0 ? (
-                <tr><td style={td} colSpan={11}><span style={{ color: 'var(--text-subtle)' }}>{hubView === 'qc' ? 'Belum ada barang diterima yang menunggu QC.' : 'Belum ada data inbound.'}</span></td></tr>
+                <tr><td style={td} colSpan={11}><span style={{ color: 'var(--text-subtle)' }}>Belum ada data inbound.</span></td></tr>
               ) : paged.map((r) => {
                 const statusUpper = String(r.statusQc || '').toUpperCase();
                 const pendingQc = statusUpper === 'PENDING_QC' || statusUpper === 'PENDING_PUTAWAY' || statusUpper === 'RECEIVED';
@@ -490,7 +573,7 @@ export default function InboundTab({
             </tbody>
           </table>
         </div>
-        <TablePagination total={hubView === 'qc' ? qcRows.length : rows.length} page={page} pageSize={10} onPageChange={setPage} />
+        <TablePagination total={rows.length} page={page} pageSize={10} onPageChange={setPage} />
       </div>
       )}
 
@@ -534,47 +617,67 @@ export default function InboundTab({
 
       <DialogModal
         open={!!qcRow}
-        title="Terima & QC Inbound"
+        title="QC & Putaway Inbound"
         description={qcRow ? `${qcRow.noDokumen} — ${qcRow.kodeBarang}` : undefined}
         onClose={() => { if (!busy) { setQcRow(null); setQcForm(null); } }}
         confirmLabel="Simpan QC"
         cancelLabel="Batal"
         onConfirm={() => { const formEl = document.getElementById('inbound-qc-form') as HTMLFormElement | null; formEl?.requestSubmit(); }}
         busy={busy}
+        confirmDisabled={qcNeedsNote}
         maxWidth={760}
       >
         {qcRow && qcForm && (
           <div style={{ display: 'grid', gap: 14 }}>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10 }}>
-              <Info label="No Dokumen PO" value={qcRow.noDokumen} />
+              <Info label="No PO" value={qcRow.noDokumen} />
               <Info label="Supplier" value={qcRow.supplier || '-'} />
               <Info label="SKU" value={qcRow.kodeBarang} />
-              <Info label="Nama Barang" value={qcRow.namaBarang || '-'} />
-              <Info label="Target Qty Order" value={qcRow.qtyTarget === null ? '-' : `${fmtNum(qcRow.qtyTarget)} unit`} />
+              <Info label="Nama Produk" value={qcRow.namaBarang || '-'} />
+              <Info label="Qty Diterima saat ini" value={`${fmtNum(qcQtyDiterima)} unit`} />
               <Info label="Harga Satuan (Rp)" value={fmtRupiah(qcRow.hargaSatuan)} />
             </div>
 
             <form id="inbound-qc-form" onSubmit={handleQcSubmit} style={formGrid}>
               <Field label="Tanggal Terima"><input style={inputStyle} type="date" value={qcForm.tanggal} onChange={(e) => setQcForm({ ...qcForm, tanggal: e.target.value })} /></Field>
-              <Field label="Qty Diterima"><input style={inputStyle} type="number" step="any" min={0} value={qcForm.qtyDiterima} onChange={(e) => setQcForm({ ...qcForm, qtyDiterima: e.target.value })} required /></Field>
+              {qcRowStatus === 'PENDING_QC' && (
+                <Field label="Qty Diterima"><input style={inputStyle} type="number" step="any" min={0} value={qcForm.qtyDiterima} onChange={(e) => setQcForm({ ...qcForm, qtyDiterima: e.target.value })} required /></Field>
+              )}
               <Field label="Qty Lolos QC"><input style={inputStyle} type="number" step="any" min={0} value={qcForm.qtyLolosQc} onChange={(e) => setQcForm({ ...qcForm, qtyLolosQc: e.target.value })} required /></Field>
               <Field label="Qty Reject"><input style={inputStyle} type="number" step="any" min={0} value={qcForm.qtyReject} onChange={(e) => setQcForm({ ...qcForm, qtyReject: e.target.value })} /></Field>
-              <Field label="Status QC">
+
+              {qcCanSplit && (
+                <label style={{ gridColumn: '1 / -1', display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, fontWeight: 600, color: 'var(--text-muted)', cursor: 'pointer' }}>
+                  <input type="checkbox" checked={qcForm.splitQc} onChange={(e) => setQcForm({ ...qcForm, splitQc: e.target.checked })} />
+                  Split sisa ke antrean QC
+                </label>
+              )}
+              {qcWillSplit && (
+                <div style={{ gridColumn: '1 / -1', padding: '9px 11px', borderRadius: 9, background: 'var(--brand-soft)', border: '1px solid var(--brand-border)', color: 'var(--text-muted)', fontSize: 11.5, lineHeight: 1.55 }}>
+                  QC bertahap: <b style={{ color: 'var(--text-main)' }}>{fmtNum(qcProcessed)}</b> unit diproses, sisa <b style={{ color: 'var(--text-main)' }}>{fmtNum(qcQtyDiterima - qcProcessed)}</b> unit tetap di antrean <b style={{ color: 'var(--text-main)' }}>QC &amp; Putaway</b>.
+                </div>
+              )}
+              {!qcWillSplit && Math.abs(qcDiff) > 0.0001 && (
+                <div style={{ gridColumn: '1 / -1', padding: '9px 11px', borderRadius: 9, background: 'var(--warning-soft)', border: '1px solid color-mix(in srgb, var(--warning) 35%, transparent)', color: 'var(--warning)', fontSize: 11.5, fontWeight: 600, lineHeight: 1.55 }}>
+                  {qcDiff < 0 ? `Kurang ${fmtNum(Math.abs(qcDiff))} unit` : `Lebih ${fmtNum(qcDiff)} unit`} dari Qty Diterima saat ini. Qty Diterima akan disinkronkan ke {fmtNum(qcProcessed)} dan <b>Catatan wajib diisi</b>.
+                </div>
+              )}
+
+              <Field label="Status QC & Putaway">
                 <select style={inputStyle} value={qcForm.statusQc} onChange={(e) => setQcForm({ ...qcForm, statusQc: e.target.value })}>
+                  <option value="PUTAWAY_COMPLETED">PUTAWAY_COMPLETED</option>
                   <option value="PASSED">PASSED</option>
                   <option value="PARTIAL">PARTIAL</option>
                   <option value="REJECTED">REJECTED</option>
-                  <option value="RECEIVED">RECEIVED</option>
-                  <option value="PENDING_QC">PENDING_QC</option>
                 </select>
               </Field>
               <Field label="PIC"><input style={inputStyle} value={qcForm.pic} onChange={(e) => setQcForm({ ...qcForm, pic: e.target.value })} placeholder="Nama pemeriksa" /></Field>
               <div style={{ gridColumn: '1 / -1' }}>
-                <Field label="Catatan"><textarea style={{ ...inputStyle, minHeight: 70, height: 'auto', resize: 'vertical' }} value={qcForm.catatan} onChange={(e) => setQcForm({ ...qcForm, catatan: e.target.value })} placeholder="Catatan hasil penerimaan / QC (opsional)" /></Field>
+                <Field label="Catatan"><textarea style={{ ...inputStyle, minHeight: 70, height: 'auto', resize: 'vertical' }} value={qcForm.catatan} onChange={(e) => setQcForm({ ...qcForm, catatan: e.target.value })} placeholder="Catatan hasil QC (wajib jika ada selisih qty)" /></Field>
               </div>
             </form>
             <div style={{ fontSize: 11, color: 'var(--text-subtle)' }}>
-              Stok hanya bertambah jika Status QC <b>PASSED</b> (atau RECEIVED/PUTAWAY_COMPLETED dengan qty lolos QC &gt; 0). Status <b>PENDING_QC</b> menyimpan penerimaan tanpa menambah stok.
+              RECEIVED dihitung sebagai stok aktif. QC dapat memproses sebagian (split) atau menyesuaikan qty diterima (kurang / lebih kirim).
             </div>
           </div>
         )}
