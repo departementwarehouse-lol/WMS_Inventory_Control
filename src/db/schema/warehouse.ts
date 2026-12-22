@@ -150,6 +150,19 @@ export const pengajuanOrderItems = pgTable('pengajuan_order_items', {
   totalNilai: numeric('total_nilai', { precision: 18, scale: 2 }).notNull().default('0'),
 });
 
+export const suppliers = pgTable('suppliers', {
+  id: serial('id').primaryKey(),
+  kodeSupplier: varchar('kode_supplier', { length: 50 }).notNull().unique(),
+  namaSupplier: varchar('nama_supplier', { length: 255 }).notNull(),
+  picVendor: varchar('pic_vendor', { length: 255 }),
+  jabatanAtauUsaha: varchar('jabatan_atau_usaha', { length: 255 }),
+  noTelp: varchar('no_telp', { length: 50 }),
+  alamat: text('alamat'),
+  catatan: text('catatan'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const fatAccounts = pgTable('fat_accounts', {
   id: serial('id').primaryKey(),
   code: varchar('code', { length: 50 }).notNull().unique(),
@@ -256,6 +269,8 @@ export type PengajuanOrder = typeof pengajuanOrder.$inferSelect;
 export type NewPengajuanOrder = typeof pengajuanOrder.$inferInsert;
 export type PengajuanOrderItem = typeof pengajuanOrderItems.$inferSelect;
 export type NewPengajuanOrderItem = typeof pengajuanOrderItems.$inferInsert;
+export type SupplierRow = typeof suppliers.$inferSelect;
+export type NewSupplierRow = typeof suppliers.$inferInsert;
 export type FatAccount = typeof fatAccounts.$inferSelect;
 export type NewFatAccount = typeof fatAccounts.$inferInsert;
 export type FatJournalEntry = typeof fatJournalEntries.$inferSelect;

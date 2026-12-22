@@ -127,7 +127,7 @@ export default async function ProcurementPrintPage({ params, searchParams }: Pag
   const title = hidePrice
     ? 'SURAT PENGAJUAN ORDER (TANPA HARGA)'
     : (row.jenisDokumen === 'DENGAN_KESEPAKATAN' ? 'SURAT KESEPAKATAN PENGADAAN' : 'PENGAJUAN INTERNAL (PR)');
-  const kopEntity = entity === 'GEA' ? 'PT GEA' : 'CV EPIC';
+  const kopEntity = entity === 'GEA' ? 'PT GUDANG EDUKASI ANAK' : 'CV EDUKASI PRATAMA INSAN CEMERLANG';
 
   const totalQty = items.reduce((a, it) => a + toNum(it.qtyOrder), 0);
   const totalNilai = items.reduce((a, it) => a + toNum(it.totalNilai), 0);
@@ -151,7 +151,7 @@ export default async function ProcurementPrintPage({ params, searchParams }: Pag
           <img src={profile.logoPath} alt={profile.shortName} style={{ width: 72, height: 72, objectFit: 'contain' }} />
           <div style={{ flex: 1 }}>
             <div style={{ fontSize: 20, fontWeight: 800, letterSpacing: 0.2 }}>{kopEntity}</div>
-            <div style={{ fontSize: 12, fontWeight: 700, marginTop: 2 }}>{profile.legalName}</div>
+            <div style={{ fontSize: 12, fontWeight: 700, marginTop: 2 }}>{profile.shortName}</div>
             <div style={{ fontSize: 11, lineHeight: 1.5, marginTop: 4, whiteSpace: 'pre-line' }}>{profile.address}</div>
             <div style={{ fontSize: 11, lineHeight: 1.5 }}>{profile.city}</div>
             <div style={{ fontSize: 11, lineHeight: 1.5 }}>Telp: {profile.phone}  |  Email: {profile.email}</div>
