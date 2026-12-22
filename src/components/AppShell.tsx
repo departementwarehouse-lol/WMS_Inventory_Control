@@ -134,8 +134,8 @@ export default function AppShell({
   // Menu placeholder "Segera Hadir" disembunyikan sementara sampai modul siap.
 
   const brandName = activeModule === 'epic' ? 'CV. EPIC' : activeModule === 'gea' ? 'PT. GEA' : 'WMS Anemone';
-  const brandColor = activeModule === 'epic' ? '#EA580C' : activeModule === 'gea' ? '#1D4ED8' : '#0f172a';
-  const brandSoft = activeModule === 'epic' ? '#FFF7ED' : activeModule === 'gea' ? '#EFF6FF' : '#F8FAFC';
+  const brandColor = activeModule === 'epic' ? '#EA3A15' : activeModule === 'gea' ? '#0B419C' : '#23A8C1';
+  const brandSoft = activeModule === 'epic' ? '#FFF9F6' : activeModule === 'gea' ? '#F0F6FF' : '#ECFEFF';
   const brandLogo = activeModule === 'epic' ? '/images/logo-epic.png' : activeModule === 'gea' ? '/images/logo-gea.png' : '/images/logo-anemone.png';
   const activeBg = darkSidebar ? '#1E293B' : brandSoft;
   const activeBorder = darkSidebar ? '#334155' : 'transparent';
@@ -169,7 +169,7 @@ export default function AppShell({
     return <a href={href} className={className} style={style} title={label} onClick={() => setMobileOpen(false)}>{content}</a>;
   };
 
-  const theme = activeModule === 'epic' ? 'epic' : activeModule === 'gea' ? 'gea' : undefined;
+  const theme = activeModule === 'epic' ? 'epic' : activeModule === 'gea' ? 'gea' : 'anemone';
   return (
     <div className="wms-shell" data-entity-theme={theme}>
       <div className={`wms-shell-overlay ${mobileOpen ? 'is-mobile-open' : ''}`} onClick={() => setMobileOpen(false)} />

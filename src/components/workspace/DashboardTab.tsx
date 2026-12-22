@@ -103,7 +103,7 @@ function OutflowChart({ data, color }: { data: DashboardOutflowMonth[]; color: s
   const maxVal = Math.max(0, ...values);
   const safeMax = maxVal > 0 ? maxVal : 1;
   const hasData = maxVal > 0;
-  const barColor = mode === 'nilai' ? '#047857' : color;
+  const barColor = 'var(--brand-primary, ' + color + ')';
   const barW = Math.min(30, MONTH_STEP * 0.58);
 
   const toggleBtn = (value: 'nilai' | 'qty', label: string) => {
@@ -250,14 +250,14 @@ function AccuracyChart({ data }: { data: DashboardAccuracyMonth[] }) {
           {segments.map((seg, si) => {
             if (seg.length < 2) return null;
             const path = seg.map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
-            return <path key={`acc-seg-${si}`} d={path} fill="none" stroke="#047857" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" />;
+            return <path key={`acc-seg-${si}`} d={path} fill="none" stroke="var(--brand-secondary, #047857)" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" />;
           })}
           {segments.flat().map((p, idx) => (
             <g key={`acc-pt-${p.label}-${idx}`}>
-              <circle cx={p.x} cy={p.y} r={4.3} fill="#ffffff" stroke="#047857" strokeWidth={2.3}>
+              <circle cx={p.x} cy={p.y} r={4.3} fill="#ffffff" stroke="var(--brand-secondary, #047857)" strokeWidth={2.3}>
                 <title>{`${p.label}: ${fmtPct(p.akurasi)}`}</title>
               </circle>
-              <text x={p.x} y={Math.max(PAD.top - 3, p.y - 8)} textAnchor="middle" fontSize={9.5} fontWeight={700} fill="#047857">
+              <text x={p.x} y={Math.max(PAD.top - 3, p.y - 8)} textAnchor="middle" fontSize={9.5} fontWeight={700} fill="var(--brand-secondary, #047857)">
                 {fmtPct(p.akurasi)}
               </text>
             </g>
@@ -310,7 +310,7 @@ export default function DashboardTab({
       <div style={{ ...panel, padding: '12px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           <div style={{ fontSize: 14, fontWeight: 800, color: '#0f172a' }}>Dashboard Analitik Gudang</div>
-          <span style={{ fontSize: 10, fontWeight: 800, color, background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 999, padding: '2px 8px' }}>
+          <span style={{ fontSize: 10, fontWeight: 800, color: 'var(--brand-primary, ' + color + ')', background: 'var(--brand-soft, #fff7ed)', border: '1px solid var(--brand-border, #fed7aa)', borderRadius: 999, padding: '2px 8px' }}>
             {entityName}
           </span>
           {busy ? <span style={{ fontSize: 11, color: '#64748b' }}>Memuat…</span> : null}

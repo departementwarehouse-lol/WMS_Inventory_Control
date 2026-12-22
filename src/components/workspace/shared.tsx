@@ -64,7 +64,7 @@ export const th: React.CSSProperties = { textAlign: 'left', padding: '8px 14px',
 export const td: React.CSSProperties = { padding: '14px 14px', borderBottom: 'none', background: '#FFFFFF', color: '#334155', verticalAlign: 'middle', whiteSpace: 'nowrap', boxShadow: '0 1px 3px rgba(15,23,42,0.03)' };
 
 export function entityColor(entity: 'EPIC' | 'GEA') {
-  return entity === 'EPIC' ? '#EA580C' : '#1D4ED8';
+  return entity === 'EPIC' ? '#EA3A15' : entity === 'GEA' ? '#0B419C' : '#23A8C1';
 }
 export function entityLabel(entity: 'EPIC' | 'GEA') {
   return entity === 'EPIC' ? 'CV. EPIC' : 'PT. GEA';
