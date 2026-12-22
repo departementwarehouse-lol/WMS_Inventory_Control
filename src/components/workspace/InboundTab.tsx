@@ -16,7 +16,7 @@ type InboundForm = {
 
 type QcForm = {
   id: number; tanggal: string; qtyDiterima: string; qtyLolosQc: string; qtyReject: string;
-  statusQc: string; pic: string; catatan: string; splitQc: boolean;
+  pic: string; catatan: string; splitQc: boolean;
 };
 
 export type InboundQcPayload = {
@@ -156,7 +156,6 @@ export default function InboundTab({
       qtyDiterima: String(Number(r.qtyDiterima) > 0 ? r.qtyDiterima : (r.qtyTarget ?? 0)),
       qtyLolosQc: String(String(r.statusQc || '').toUpperCase() === 'RECEIVED' ? Number(r.qtyDiterima || 0) : Number(r.qtyLolosQc || 0)),
       qtyReject: String(r.qtyReject ?? 0),
-      statusQc: 'PASSED',
       pic: r.pic || user?.namaLengkap || '',
       catatan: r.catatan || '',
       splitQc: true,
@@ -166,6 +165,7 @@ export default function InboundTab({
   async function handleQcSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!qcForm) return;
+    if (!qcAutoStatus) return;
     if (qcAdjusted && !qcForm.catatan.trim()) return;
     const payload: InboundQcPayload = {
       id: qcForm.id,
@@ -173,7 +173,7 @@ export default function InboundTab({
       qtyDiterima: Number(qcForm.qtyDiterima),
       qtyLolosQc: Number(qcForm.qtyLolosQc),
       qtyReject: qcForm.qtyReject === '' ? 0 : Number(qcForm.qtyReject),
-      statusQc: qcForm.statusQc,
+      statusQc: qcAutoStatus,
       pic: qcForm.pic,
       catatan: qcForm.catatan,
       splitQcRemainder: qcWillSplit,
@@ -183,7 +183,7 @@ export default function InboundTab({
     if (ok) {
       setQcNotice(qcWillSplit
         ? `QC bertahap: ${fmtNum(qcProcessed)} unit diproses, sisa ${fmtNum(qcQtyDiterima - qcProcessed)} unit tetap di antrean QC & Putaway.`
-        : `QC disimpan: ${fmtNum(qcProcessed)} unit (${qcForm.statusQc}).`);
+        : `QC disimpan: ${fmtNum(qcProcessed)} unit (${qcAutoStatus}).`);
       setQcRow(null);
       setQcForm(null);
       await loadQcQueue();
@@ -264,6 +264,22 @@ export default function InboundTab({
   const qcDiff = qcProcessed - qcQtyDiterima;
   const qcAdjusted = !!qcForm && !qcWillSplit && Math.abs(qcDiff) > 0.0001;
   const qcNeedsNote = qcAdjusted && !String(qcForm?.catatan || '').trim();
+  const qcLolosNum = Number(qcForm?.qtyLolosQc || 0);
+  const qcRejectNum = Number(qcForm?.qtyReject || 0);
+  const qcAutoStatus = qcLolosNum > 0 && qcRejectNum === 0
+    ? 'PUTAWAY_COMPLETED'
+    : qcLolosNum > 0 && qcRejectNum > 0
+      ? 'PARTIAL'
+      : qcLolosNum === 0 && qcRejectNum > 0
+        ? 'REJECTED'
+        : '';
+  const qcAutoStatusLabel = qcAutoStatus === 'PUTAWAY_COMPLETED'
+    ? 'Selesai QC & Putaway Rak'
+    : qcAutoStatus === 'PARTIAL'
+      ? 'Sebagian Putaway, Sebagian Reject'
+      : qcAutoStatus === 'REJECTED'
+        ? 'Reject / Karantina'
+        : 'Isi Qty Lolos QC / Qty Reject';
 
   function openRcv(r: InboundItem) {
     setRcvNotice(null);
@@ -624,7 +640,7 @@ export default function InboundTab({
         cancelLabel="Batal"
         onConfirm={() => { const formEl = document.getElementById('inbound-qc-form') as HTMLFormElement | null; formEl?.requestSubmit(); }}
         busy={busy}
-        confirmDisabled={qcNeedsNote}
+        confirmDisabled={qcNeedsNote || !qcAutoStatus}
         maxWidth={760}
       >
         {qcRow && qcForm && (
@@ -663,21 +679,26 @@ export default function InboundTab({
                 </div>
               )}
 
-              <Field label="Status QC & Putaway">
-                <select style={inputStyle} value={qcForm.statusQc} onChange={(e) => setQcForm({ ...qcForm, statusQc: e.target.value })}>
-                  <option value="PUTAWAY_COMPLETED">PUTAWAY_COMPLETED</option>
-                  <option value="PASSED">PASSED</option>
-                  <option value="PARTIAL">PARTIAL</option>
-                  <option value="REJECTED">REJECTED</option>
-                </select>
-              </Field>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <span style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 600 }}>Status QC &amp; Putaway (otomatis)</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', padding: '9px 11px', borderRadius: 10, border: '1px solid var(--border-subtle)', background: 'var(--surface-muted)' }}>
+                  {qcAutoStatus ? (
+                    <>
+                      <span style={{ fontSize: 11, fontWeight: 800, padding: '3px 9px', borderRadius: 999, background: 'var(--brand-soft)', border: '1px solid var(--brand-border)', color: 'var(--brand-primary)' }}>{qcAutoStatus}</span>
+                      <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)' }}>{qcAutoStatusLabel}</span>
+                    </>
+                  ) : (
+                    <span style={{ fontSize: 12, color: 'var(--text-subtle)' }}>{qcAutoStatusLabel}</span>
+                  )}
+                </div>
+              </div>
               <Field label="PIC"><input style={inputStyle} value={qcForm.pic} onChange={(e) => setQcForm({ ...qcForm, pic: e.target.value })} placeholder="Nama pemeriksa" /></Field>
               <div style={{ gridColumn: '1 / -1' }}>
                 <Field label="Catatan"><textarea style={{ ...inputStyle, minHeight: 70, height: 'auto', resize: 'vertical' }} value={qcForm.catatan} onChange={(e) => setQcForm({ ...qcForm, catatan: e.target.value })} placeholder="Catatan hasil QC (wajib jika ada selisih qty)" /></Field>
               </div>
             </form>
             <div style={{ fontSize: 11, color: 'var(--text-subtle)' }}>
-              RECEIVED dihitung sebagai stok aktif. QC dapat memproses sebagian (split) atau menyesuaikan qty diterima (kurang / lebih kirim).
+              RECEIVED dihitung sebagai stok aktif. Status otomatis: lolos tanpa reject → <b>PUTAWAY_COMPLETED</b>; ada reject → <b>PARTIAL</b>/<b>REJECTED</b>. QC dapat memproses sebagian (split) atau menyesuaikan qty diterima (kurang / lebih kirim).
             </div>
           </div>
         )}
