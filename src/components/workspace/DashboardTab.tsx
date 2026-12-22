@@ -56,7 +56,7 @@ function KpiCard({
   return (
     <div style={{ ...panel, padding: '14px 16px', minWidth: 0 }}>
       <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.05em', color: 'var(--text-subtle)', textTransform: 'uppercase' }}>{label}</div>
-      <div style={{ marginTop: 6, fontSize: 24, fontWeight: 800, lineHeight: 1.15, fontVariantNumeric: 'tabular-nums', color: accent, overflowWrap: 'anywhere' }}>
+      <div style={{ marginTop: 6, fontSize: 'clamp(15px, 1.3vw, 21px)', fontWeight: 800, lineHeight: 1.15, fontVariantNumeric: 'tabular-nums', color: accent, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
         {value}
       </div>
       {sub ? <div style={{ marginTop: 4, fontSize: 11, fontWeight: 600, color: 'var(--text-subtle)' }}>{sub}</div> : null}
@@ -354,9 +354,9 @@ export default function DashboardTab({
         <>
           <div className="wms-kpi-grid-6">
             <KpiCard label="INBOUND PEMBELIAN (QTY)" value={fmtQty(toNum(inbound.totalQty))} sub="Qty lolos QC (semua produk)" accent={color} />
-            <KpiCard label="INBOUND PEMBELIAN (NILAI)" value={fmtRupiah(toNum(inbound.totalNilai))} sub="Qty lolos QC × harga beli / HPP" accent={color} />
+            <KpiCard label="INBOUND PEMBELIAN (NILAI)" value={fmtRupiah(toNum(inbound.totalNilai))} sub="Qty lolos QC × harga beli / HPP" accent="var(--success)" />
             <KpiCard label="OUTBOUND PENGELUARAN (QTY)" value={fmtQty(toNum(outbound.totalQty))} sub="PICKED / DISPATCHED / DELIVERED" accent="var(--brand-secondary)" />
-            <KpiCard label="OUTBOUND PENGELUARAN (NILAI)" value={fmtRupiah(toNum(outbound.totalNilai))} sub="Qty keluar × HPP master barang" accent="var(--brand-secondary)" />
+            <KpiCard label="OUTBOUND PENGELUARAN (NILAI)" value={fmtRupiah(toNum(outbound.totalNilai))} sub="Qty keluar × HPP master barang" accent="var(--success)" />
             <KpiCard label="AKURASI STOCK OPNAME" value={fmtPct(accuracy)} sub="1 − (Σ|selisih| ÷ Σ stok sistem)" accent={accuracy === null ? 'var(--text-subtle)' : accuracy >= 98 ? '#059669' : accuracy >= 95 ? '#D97706' : '#DC2626'} />
             <KpiCard label="STOCK AVAILABLE (PROYEKSI)" value={fmtPct(persenAvailable)} sub={availableSub} accent={persenAvailable === null ? 'var(--text-subtle)' : persenAvailable >= 75 ? '#059669' : persenAvailable >= 50 ? '#D97706' : '#DC2626'} />
           </div>

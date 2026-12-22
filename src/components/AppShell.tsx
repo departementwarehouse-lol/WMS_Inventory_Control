@@ -14,6 +14,13 @@ function scopeLabel(scopeRaw: string) {
   return 'ALL';
 }
 
+function userInitials(name: string) {
+  const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return '?';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[1][0]).toUpperCase();
+}
+
 type IconName = 'layers' | 'inbox' | 'truck' | 'clipboard-check' | 'file-text' | 'database' | 'arrows-lr' | 'report' | 'grid' | 'bar-chart' | 'user-check' | 'users';
 
 function Icon({ name }: { name: IconName }) {
@@ -101,8 +108,15 @@ export default function AppShell({
       if (!menuRef.current) return;
       if (!menuRef.current.contains(e.target as Node)) setMenuOpen(false);
     }
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') setMenuOpen(false);
+    }
     document.addEventListener('mousedown', onDocDown);
-    return () => document.removeEventListener('mousedown', onDocDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onDocDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
   }, []);
 
   useEffect(() => {
@@ -171,19 +185,6 @@ export default function AppShell({
     return <button type="button" className={className} style={style} title={label}>{content}</button>;
   };
 
-  const EntityLink = ({ href, label, logo, active, disabled, accent }: { href?: string; label: string; logo: string; active?: boolean; disabled?: boolean; accent: string }) => {
-    const className = `wms-side-link ${active ? 'is-active' : ''} ${disabled ? 'is-disabled' : ''}`;
-    const style = active ? { color: accent, background: 'var(--brand-soft)', borderColor: 'var(--border-subtle)' } : undefined;
-    const content = (
-      <>
-        <img src={logo} alt={label} className="wms-entity-logo" style={{ borderColor: active ? 'var(--brand-border)' : 'var(--border-subtle)' }} />
-        {!collapsed && <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</span>}
-      </>
-    );
-    if (disabled) return <div className={className} style={style} title={label}>{content}</div>;
-    return <a href={href} className={className} style={style} title={label} onClick={() => setMobileOpen(false)}>{content}</a>;
-  };
-
   const theme = activeModule === 'epic' ? 'epic' : activeModule === 'gea' ? 'gea' : 'anemone';
   const colorMode = darkMode ? 'dark' : 'light';
   return (
@@ -204,16 +205,6 @@ export default function AppShell({
         </div>
 
         <div className="wms-side-nav">
-          {(canEpic || canGea) && (
-            <div className="wms-side-group">
-              {!collapsed && <div className="wms-side-group-label">Entity Switcher</div>}
-              <div style={{ display: 'grid', gap: 4 }}>
-                {canEpic && <EntityLink href="/epic" label="CV. EPIC" logo="/images/logo-epic.png" active={activeModule === 'epic'} accent="var(--epic-primary)" />}
-                {canGea && <EntityLink href="/gea" label="PT. GEA" logo="/images/logo-gea.png" active={activeModule === 'gea'} accent="var(--gea-primary)" />}
-              </div>
-            </div>
-          )}
-
           {workspaceNav && (
             <div className="wms-side-group">
               {!collapsed && <div className="wms-side-group-label">Operasional</div>}
@@ -252,32 +243,6 @@ export default function AppShell({
             </div>
           </div>
         </div>
-
-        <div className="wms-side-footer">
-          {!collapsed && isLoggedIn && (
-            <div className="wms-side-user">
-              <div className="wms-side-user-name">{user?.namaLengkap || user?.username}</div>
-              <div className="wms-side-user-meta">{role} · Scope {scopeLabel(scope)}</div>
-            </div>
-          )}
-          <button
-            type="button"
-            className="wms-btn wms-side-theme-toggle"
-            style={{ width: '100%', minHeight: 38, marginBottom: 8 }}
-            onClick={() => setDarkMode((v) => !v)}
-            aria-pressed={darkMode}
-            title={darkMode ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'}
-          >
-            {collapsed ? (darkMode ? '☀' : '◐') : (darkMode ? 'Mode Terang' : 'Mode Gelap')}
-          </button>
-          {isLoggedIn ? (
-            <button type="button" className="wms-btn" style={{ width: '100%', minHeight: 38 }} onClick={() => void handleLogout()} disabled={loggingOut} title="Logout">
-              {collapsed ? <span style={{ fontSize: 16, lineHeight: 1 }}>↪</span> : (loggingOut ? 'Logout...' : 'Logout')}
-            </button>
-          ) : (
-            <a href="/login" className="wms-btn wms-btn-primary" style={{ width: '100%', minHeight: 38 }} title="Login">{collapsed ? '→' : 'Login'}</a>
-          )}
-        </div>
       </aside>
 
       <div className={`wms-shell-main ${collapsed ? 'is-collapsed' : ''}`}>
@@ -292,8 +257,164 @@ export default function AppShell({
             </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end', marginLeft: 'auto' }}>
-            {topbarRight}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, justifyContent: 'flex-end', marginLeft: 'auto', minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end', minWidth: 0 }}>
+              {topbarRight}
+            </div>
+
+            <div ref={menuRef} style={{ position: 'relative', flexShrink: 0 }}>
+              {isLoggedIn ? (
+                <button
+                  type="button"
+                  onClick={() => setMenuOpen((v) => !v)}
+                  aria-haspopup="menu"
+                  aria-expanded={menuOpen}
+                  aria-label="Menu akun"
+                  title={user?.namaLengkap || user?.username}
+                  style={{
+                    width: 34,
+                    height: 34,
+                    borderRadius: 999,
+                    border: 'none',
+                    background: 'var(--brand-primary)',
+                    color: '#fff',
+                    fontSize: 12,
+                    fontWeight: 800,
+                    letterSpacing: '0.02em',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    cursor: 'pointer',
+                    flexShrink: 0,
+                  }}
+                >
+                  {userInitials(user?.namaLengkap || user?.username || '')}
+                </button>
+              ) : (
+                <a
+                  href="/login"
+                  aria-label="Login"
+                  title="Login"
+                  style={{
+                    width: 34,
+                    height: 34,
+                    borderRadius: 999,
+                    border: 'none',
+                    background: 'var(--brand-primary)',
+                    color: '#fff',
+                    fontSize: 15,
+                    fontWeight: 800,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    textDecoration: 'none',
+                    flexShrink: 0,
+                  }}
+                >
+                  →
+                </a>
+              )}
+
+              {menuOpen && isLoggedIn && (
+                <div
+                  role="menu"
+                  style={{
+                    position: 'absolute',
+                    right: 0,
+                    top: 'calc(100% + 8px)',
+                    minWidth: 230,
+                    zIndex: 50,
+                    background: 'var(--surface-elevated)',
+                    border: '1px solid var(--border-subtle)',
+                    borderRadius: 12,
+                    boxShadow: '0 8px 24px rgba(15, 23, 42, 0.14)',
+                    padding: 8,
+                  }}
+                >
+                  <div style={{ padding: '6px 8px 10px', borderBottom: '1px solid var(--border-subtle)' }}>
+                    <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text-main)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {user?.namaLengkap || user?.username}
+                    </div>
+                    <div style={{ marginTop: 2, fontSize: 11, color: 'var(--text-subtle)' }}>{role} · Scope {scopeLabel(scope)}</div>
+                  </div>
+
+                  {(canEpic || canGea) && (
+                    <div style={{ paddingTop: 8 }}>
+                      <div style={{ padding: '0 8px 6px', fontSize: 9.5, fontWeight: 800, letterSpacing: '0.08em', color: 'var(--text-subtle)' }}>SWITCH GUDANG</div>
+                      <div style={{ display: 'grid', gap: 2 }}>
+                        {canEpic && (
+                          <a
+                            href="/epic"
+                            onClick={() => { setMenuOpen(false); setMobileOpen(false); }}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 8,
+                              padding: '7px 8px',
+                              borderRadius: 8,
+                              textDecoration: 'none',
+                              fontSize: 12,
+                              fontWeight: 700,
+                              color: activeModule === 'epic' ? 'var(--epic-primary)' : 'var(--text-muted)',
+                              background: activeModule === 'epic' ? 'var(--brand-soft)' : 'transparent',
+                              border: `1px solid ${activeModule === 'epic' ? 'var(--border-subtle)' : 'transparent'}`,
+                            }}
+                          >
+                            <img src="/images/logo-epic.png" alt="" style={{ width: 18, height: 18, objectFit: 'contain', flexShrink: 0 }} />
+                            <span style={{ flex: 1 }}>CV. EPIC</span>
+                            {activeModule === 'epic' && <span style={{ fontSize: 9.5, fontWeight: 800, color: 'var(--epic-primary)' }}>AKTIF</span>}
+                          </a>
+                        )}
+                        {canGea && (
+                          <a
+                            href="/gea"
+                            onClick={() => { setMenuOpen(false); setMobileOpen(false); }}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 8,
+                              padding: '7px 8px',
+                              borderRadius: 8,
+                              textDecoration: 'none',
+                              fontSize: 12,
+                              fontWeight: 700,
+                              color: activeModule === 'gea' ? 'var(--gea-primary)' : 'var(--text-muted)',
+                              background: activeModule === 'gea' ? 'var(--brand-soft)' : 'transparent',
+                              border: `1px solid ${activeModule === 'gea' ? 'var(--border-subtle)' : 'transparent'}`,
+                            }}
+                          >
+                            <img src="/images/logo-gea.png" alt="" style={{ width: 18, height: 18, objectFit: 'contain', flexShrink: 0 }} />
+                            <span style={{ flex: 1 }}>PT. GEA</span>
+                            {activeModule === 'gea' && <span style={{ fontSize: 9.5, fontWeight: 800, color: 'var(--gea-primary)' }}>AKTIF</span>}
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  <div style={{ marginTop: 6, paddingTop: 6, borderTop: '1px solid var(--border-subtle)', display: 'grid', gap: 4 }}>
+                    <button
+                      type="button"
+                      className="wms-btn"
+                      onClick={() => setDarkMode((v) => !v)}
+                      aria-pressed={darkMode}
+                      style={{ width: '100%', minHeight: 34, justifyContent: 'flex-start', fontSize: 12 }}
+                    >
+                      {darkMode ? '☀ Mode Terang' : '◐ Mode Gelap'}
+                    </button>
+                    <button
+                      type="button"
+                      className="wms-btn"
+                      onClick={() => void handleLogout()}
+                      disabled={loggingOut}
+                      style={{ width: '100%', minHeight: 34, justifyContent: 'flex-start', fontSize: 12, color: 'var(--danger)', background: 'var(--danger-soft)', borderColor: 'rgba(220, 38, 38, 0.25)' }}
+                    >
+                      {loggingOut ? 'Logout...' : '↪ Logout'}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </header>
 
