@@ -3,7 +3,7 @@
 > **Tanggal audit:** 2026-12-16 (WITA)  
 > **Lingkup:** Audit read-only terhadap source code, struktur repo, skema DB, API, UI, dan tes.  
 > **Repositori:** `C:\Users\user\WMS_Inventory_Control`  
-> **Dokumen pembanding proses bisnis:** instruksi audit (fitur sistem GAS lama: `mod-users.js`, `UserService.gs`, `laporan.html`, webhook AppSheet, alur DO/OTD, transfer gudang, arsip). Catatan: source code GAS lama **tidak ada di repo ini**, sehingga perbandingan "GAS lama" didasarkan pada daftar fitur acuan yang diberikan pada brief audit + bukti implementasi aktual di repo Next.js ini.  
+> **Dokumen pembanding proses bisnis:** instruksi audit (fitur sistem GAS lama: `mod-users.js`, `UserService.gs`, `laporan.html`, alur DO/OTD, transfer gudang, arsip). Catatan: source code GAS lama **tidak ada di repo ini**, sehingga perbandingan "GAS lama" didasarkan pada daftar fitur acuan yang diberikan pada brief audit + bukti implementasi aktual di repo Next.js ini.  
 > **Batasan audit:** Tidak ada file produksi (`src/**`, `tests/**`, `package.json`, `next.config.mjs`) yang diubah. Tidak ada nilai rahasia `.env.local` (URL Neon / `SESSION_SECRET`) yang disalin ke dokumen ini.
 
 ---
@@ -79,7 +79,7 @@ tests/
 **Catatan struktur penting:**
 - Tidak ada `middleware.ts` / `middleware.js`.
 - Tidak ada `src/app/globals.css`.
-- Tidak ada route API untuk user management, master barang/outlet CRUD, laporan/export, transfer gudang, atau webhook inbound.
+- Tidak ada route API untuk user management, master barang/outlet CRUD, laporan/export, atau transfer gudang.
 - Hanya 1 komponen bersama: `WarehouseWorkspace.tsx` (dipakai EPIC & GEA).
 
 ### 1.3 Inventaris Database Neon (3 DB)
@@ -137,7 +137,7 @@ tests/
 | `/api/warehouse/[entity]/procurement` | `POST` | Wajib session login (role apa pun) | DB gudang entity: `master_barang`, `pengajuan_order` | Buat pengajuan PO supplier. |
 | `/api/warehouse/[entity]/procurement` | `PATCH` | Wajib session login (role apa pun) | DB gudang entity: `pengajuan_order` | Update realisasi/status PO. |
 
-**Endpoint yang TIDAK ADA (gap):** `/api/users/*`, `/api/master-barang/*`, `/api/master-outlet/*`, `/api/warehouse/[entity]/transfer`, `/api/warehouse/[entity]/report|export|archive`, webhook AppSheet (`INBOUND_PUTAWAY`), API cetak PDF.
+**Endpoint yang TIDAK ADA (gap):** `/api/users/*`, `/api/master-barang/*`, `/api/master-outlet/*`, `/api/warehouse/[entity]/transfer`, `/api/warehouse/[entity]/report|export|archive`, API cetak PDF.
 
 ---
 
@@ -154,7 +154,6 @@ Skala status: **Setara/Lebih Baik** = kebutuhan inti terpenuhi atau lebih kuat; 
 | **Master data (barang/outlet/lead time)** | Dikelola di sistem lama (Sheet/App) | Ada tabel master di DB, tapi **tidak ada CRUD UI/API**. Outbound hanya membaca master outlet/lead time; inbound/outbound/opname/procurement mewajibkan SKU sudah ada. | **Parsial** | Operasional terhambat saat tambah SKU/outlet baru/ubah lead time; butuh intervensi DB manual. | **Tinggi** |
 | **Inbound + QC** | Input inbound + QC | Ada endpoint + form inbound: simpan `qty_diterima`, `qty_lolos_qc`, `qty_reject`, `status_qc`, PIC otomatis dari session. Saldo stok memakai `qty_lolos_qc`. | **Setara (inti)** | Cocok untuk penerimaan dasar. Belum ada edit/void/audit log, nomor dokumen unik, dan lampiran bukti. | Sedang |
 | **Pemisahan stok aktif vs karantina** | Karantina (hold QC / rijek / lebih supplier) | Hanya angka `qtyReject`/`statusQc` di log; **tidak ada stok karantina** terpisah, tidak ada lokasi karantina, tidak ada alur release/reject disposition. | **Parsial / belum setara** | Barang reject/hold tidak terlacak sebagai posisi stok karantina; berisiko tercampur secara proses. | **Tinggi** |
-| **Integrasi AppSheet mobile (`INBOUND_PUTAWAY` / webhook)** | Ada integrasi mobile/webhook | Tidak ada endpoint webhook, tidak ada token integrasi, tidak ada mapping payload AppSheet. | **Belum Ada** | Input lapangan tetap manual di web; double entry & delay data. | **Tinggi** (jika operasional gudang bergantung mobile) |
 | **Outbound DO - alur status** | `DRAFT -> PICKED -> DISPATCHED -> DELIVERED` | Diimplementasikan (`OUTBOUND_STATUS_FLOW` + `canTransitionOutboundStatus`, endpoint PATCH). Cancel diizinkan dari DRAFT/PICKED/DISPATCHED. | **Setara** | Alur status inti sudah benar. | Rendah |
 | **Pemotongan stok (timing)** | Acuan: pemotongan saat `PICKED` (best practice WMS) vs saat input | Stok "dipotong" saat **POST DO (DRAFT dibuat)** karena saldo dihitung dari semua outbound non-cancelled (`status != CANCELLED`) dan POST menolak jika qty > saldo. | **Berbeda / perlu keputusan bisnis** | Secara kontrol oversell bagus (stok langsung di-reserve), tapi tidak sesuai definisi "potong saat PICKED". Bisa membingungkan operator & laporan. Perlu penegasan aturan bisnis. | **Tinggi** (kejelasan aturan) |
 | **Rollback stok saat CANCELLED** | Rollback saat cancel | **Efektif setara** karena saldo dihitung real-time dan CANCELLED dikecualikan dari agregasi outbound. Tidak ada mutasi stok terpisah yang perlu dibalik. | **Setara (dengan catatan desain)** | Aman secara formula; tetapi karena tidak ada ledger mutasi stok, audit "kapan dipotong/dikembalikan" terbatas. | Sedang |
@@ -182,7 +181,6 @@ Skala status: **Setara/Lebih Baik** = kebutuhan inti terpenuhi atau lebih kuat; 
 3. Audit trail (siapa buat/ubah/cancel, before-after) untuk transaksi gudang.
 4. Validasi kronologi tanggal DO (order <= pick <= dispatch <= actual tiba).
 5. Arsip/snapshot periode & kebijakan koreksi data.
-6. Webhook/AppSheet inbound putaway (jika proses mobile dipakai aktif).
 
 #### Prioritas Rendah
 1. Pagination UI server-side / virtualisasi tabel untuk data besar.
@@ -323,7 +321,6 @@ Roadmap ini disusun agar bisa langsung dipakai sebagai sprint eksekusi berikutny
 2. **Karantina & inbound lanjutan**
    - Model stok/penempatan karantina (hold QC/reject/lebih supplier).
    - Alur disposition: quarantine -> release to active / return supplier / scrap.
-   - Integrasi webhook `INBOUND_PUTAWAY` (token, signature, idempotency, mapping payload AppSheet).
 3. **Transfer antar gudang EPIC <-> GEA**
    - Dokumen transfer (draft/dispatch/receive/cancel).
    - Mutasi OUT source & IN destination dengan audit trail; strategi kompensasi karena lintas 2 DB.
@@ -377,7 +374,7 @@ Roadmap ini disusun agar bisa langsung dipakai sebagai sprint eksekusi berikutny
 - [ ] 4A4: Atomic DO create/patch + tes konkurensi.
 - [ ] 4A5: Tambah index DB (inbound/opname/procurement).
 - [ ] 4B1: CRUD master barang/outlet/lead time.
-- [ ] 4B2: Karantina + webhook inbound putaway.
+- [ ] 4B2: Karantina inbound.
 - [ ] 4B3: Transfer gudang EPIC<->GEA.
 - [ ] 4B4: Laporan + CSV/Excel + PDF.
 - [ ] 4B5: Arsip periode.
