@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import AppShell from '@/components/AppShell';
 import TablePagination, { paginate } from '@/components/ui/TablePagination';
+import { KpiCard } from '@/components/workspace/shared';
 
 type EntityMetrics = {
   totalPo: number;
@@ -254,15 +255,6 @@ export default function OverviewClient({
         <TablePagination total={delays.length} page={delayPage} pageSize={10} onPageChange={setDelayPage} />
       </section>
     </AppShell>
-  );
-}
-
-function KpiCard({ label, value, accent }: { label: string; value: number | string; accent: string }) {
-  return (
-    <div style={{ ...panelStyle, padding: 16 }}>
-      <div style={{ fontSize: 12, color: 'var(--text-subtle)', fontWeight: 600 }}>{label}</div>
-      <div style={{ marginTop: 6, fontSize: 28, fontWeight: 800, color: accent, lineHeight: 1.1 }}>{value}</div>
-    </div>
   );
 }
 

@@ -7,7 +7,7 @@ import type {
   DashboardOutflowMonth,
   WarehouseEntity,
 } from './types';
-import { panel } from './shared';
+import { KpiCard, panel } from './shared';
 
 function toNum(v: unknown): number {
   const n = typeof v === 'number' ? v : Number(v);
@@ -40,28 +40,6 @@ function fmtCompact(n: number): string {
 function fmtPct(n: number | null): string {
   if (n === null || !Number.isFinite(n)) return '—';
   return `${n.toLocaleString('id-ID', { maximumFractionDigits: 2 })}%`;
-}
-
-function MetricCard({
-  label,
-  value,
-  sub,
-  accent,
-}: {
-  label: string;
-  value: string;
-  sub?: string;
-  accent: string;
-}) {
-  return (
-    <div style={{ ...panel, padding: '12px 14px', minWidth: 0, borderRadius: 10, boxShadow: '0 1px 2px rgba(15, 23, 42, 0.04)', borderTop: '2.5px solid ' + accent }}>
-      <div style={{ fontSize: 10.5, letterSpacing: '0.04em', color: 'var(--text-subtle)', fontWeight: 700, textTransform: 'uppercase' }}>{label}</div>
-      <div style={{ marginTop: 6, fontSize: 20, fontWeight: 700, color: 'var(--text-main)', lineHeight: 1.15, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>
-        {value}
-      </div>
-      {sub ? <div style={{ marginTop: 4, fontSize: 10.5, color: 'var(--text-subtle)', fontWeight: 600 }}>{sub}</div> : null}
-    </div>
-  );
 }
 
 function ChartCard({
@@ -353,12 +331,12 @@ export default function DashboardTab({
       ) : (
         <>
           <div className="wms-kpi-grid-6">
-            <MetricCard label="INBOUND PEMBELIAN (QTY)" value={fmtQty(toNum(inbound.totalQty))} sub="Qty lolos QC (semua produk)" accent={color} />
-            <MetricCard label="INBOUND PEMBELIAN (NILAI)" value={fmtRupiah(toNum(inbound.totalNilai))} sub="Qty lolos QC × harga beli / HPP" accent={color} />
-            <MetricCard label="OUTBOUND PENGELUARAN (QTY)" value={fmtQty(toNum(outbound.totalQty))} sub="PICKED / DISPATCHED / DELIVERED" accent="var(--brand-secondary)" />
-            <MetricCard label="OUTBOUND PENGELUARAN (NILAI)" value={fmtRupiah(toNum(outbound.totalNilai))} sub="Qty keluar × HPP master barang" accent="var(--brand-secondary)" />
-            <MetricCard label="AKURASI STOCK OPNAME" value={fmtPct(accuracy)} sub="1 − (Σ|selisih| ÷ Σ stok sistem)" accent={accuracy === null ? 'var(--text-subtle)' : accuracy >= 98 ? '#059669' : accuracy >= 95 ? '#D97706' : '#DC2626'} />
-            <MetricCard label="STOCK AVAILABLE (PROYEKSI)" value={fmtPct(persenAvailable)} sub={availableSub} accent={persenAvailable === null ? 'var(--text-subtle)' : persenAvailable >= 75 ? '#059669' : persenAvailable >= 50 ? '#D97706' : '#DC2626'} />
+            <KpiCard label="INBOUND PEMBELIAN (QTY)" value={fmtQty(toNum(inbound.totalQty))} sub="Qty lolos QC (semua produk)" accent={color} />
+            <KpiCard label="INBOUND PEMBELIAN (NILAI)" value={fmtRupiah(toNum(inbound.totalNilai))} sub="Qty lolos QC × harga beli / HPP" accent={color} />
+            <KpiCard label="OUTBOUND PENGELUARAN (QTY)" value={fmtQty(toNum(outbound.totalQty))} sub="PICKED / DISPATCHED / DELIVERED" accent="var(--brand-secondary)" />
+            <KpiCard label="OUTBOUND PENGELUARAN (NILAI)" value={fmtRupiah(toNum(outbound.totalNilai))} sub="Qty keluar × HPP master barang" accent="var(--brand-secondary)" />
+            <KpiCard label="AKURASI STOCK OPNAME" value={fmtPct(accuracy)} sub="1 − (Σ|selisih| ÷ Σ stok sistem)" accent={accuracy === null ? 'var(--text-subtle)' : accuracy >= 98 ? '#059669' : accuracy >= 95 ? '#D97706' : '#DC2626'} />
+            <KpiCard label="STOCK AVAILABLE (PROYEKSI)" value={fmtPct(persenAvailable)} sub={availableSub} accent={persenAvailable === null ? 'var(--text-subtle)' : persenAvailable >= 75 ? '#059669' : persenAvailable >= 50 ? '#D97706' : '#DC2626'} />
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(330px, 1fr))', gap: 12 }}>

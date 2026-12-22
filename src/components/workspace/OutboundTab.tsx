@@ -5,7 +5,7 @@ import TablePagination from '@/components/ui/TablePagination';
 import DialogModal from '@/components/ui/DialogModal';
 import SearchableSelect, { type SearchableOption } from '@/components/ui/SearchableSelect';
 import type { OutboundCounts, OutboundItem, OutboundKpi, OutboundPagination, StockItem, WarehouseEntity, WorkspaceUser } from './types';
-import { StatusPill, Field, buttonGhost, buttonPrimary, formGrid, inputStyle, kpiGrid, panel, smallBtn, tableStyle, td, th, todayWitaIso } from './shared';
+import { StatusPill, Field, KpiCard, buttonGhost, buttonPrimary, formGrid, inputStyle, kpiGrid, panel, smallBtn, tableStyle, td, th, todayWitaIso } from './shared';
 import ImportModal from './ImportModal';
 
 type OutletOption = { kodeOutlet: string; namaOutlet: string; kotaKab: string | null; leadTimeHari: number | null };
@@ -455,11 +455,11 @@ export default function OutboundTab({
       <div style={{ ...panel, padding: '12px 16px', marginBottom: 12 }}>
         <div style={{ fontSize: 12, fontWeight: 800, color: 'var(--text-main)', marginBottom: 8 }}>Penyelesaian DO / PO</div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
-          <SmallKpiCard label="TOTAL DO" value={fmtNum(totalDoCount)} accent={color} sub="No. DO unik" />
-          <SmallKpiCard label="SELESAI" value={fmtNum(selesaiCount)} accent="var(--success)" sub="Status DELIVERED" />
-          <SmallKpiCard label="AKTIF" value={fmtNum(aktifCount)} accent="#D97706" sub="DRAFT + PICKED + DISPATCHED" />
-          <SmallKpiCard label="% SELESAI" value={`${persenSelesai.toLocaleString('id-ID', { maximumFractionDigits: 2 })}%`} accent="#0B419C" sub={`${fmtNum(selesaiCount)} dari ${fmtNum(totalDoCount)} DO`} />
-          <SmallKpiCard label="TEPAT WAKTU VS TERLAMBAT" value={`${fmtNum(tepatWaktuCount)} / ${fmtNum(terlambatCount)}`} accent={terlambatCount > 0 ? '#D97706' : 'var(--success)'} sub="On-time / Terlambat (selisih hari vs lead time)" />
+          <KpiCard compact label="TOTAL DO" value={fmtNum(totalDoCount)} accent={color} sub="No. DO unik" />
+          <KpiCard compact label="SELESAI" value={fmtNum(selesaiCount)} accent="var(--success)" sub="Status DELIVERED" />
+          <KpiCard compact label="AKTIF" value={fmtNum(aktifCount)} accent="#D97706" sub="DRAFT + PICKED + DISPATCHED" />
+          <KpiCard compact label="% SELESAI" value={`${persenSelesai.toLocaleString('id-ID', { maximumFractionDigits: 2 })}%`} accent="#0B419C" sub={`${fmtNum(selesaiCount)} dari ${fmtNum(totalDoCount)} DO`} />
+          <KpiCard compact label="TEPAT WAKTU VS TERLAMBAT" value={`${fmtNum(tepatWaktuCount)} / ${fmtNum(terlambatCount)}`} accent={terlambatCount > 0 ? '#D97706' : 'var(--success)'} sub="On-time / Terlambat (selisih hari vs lead time)" />
         </div>
       </div>
 
@@ -894,26 +894,6 @@ export default function OutboundTab({
         }}
       />
     </section>
-  );
-}
-
-function KpiCard({ label, value, accent, sub }: { label: string; value: string; accent: string; sub?: string }) {
-  return (
-    <div style={{ ...panel, padding: '14px 16px', minWidth: 0 }}>
-      <div style={{ fontSize: 11, letterSpacing: '0.05em', color: 'var(--text-subtle)', fontWeight: 700 }}>{label}</div>
-      <div style={{ marginTop: 6, fontSize: 24, fontWeight: 800, color: accent, lineHeight: 1.15, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>{value}</div>
-      {sub ? <div style={{ marginTop: 4, fontSize: 11, color: 'var(--text-subtle)', fontWeight: 600 }}>{sub}</div> : null}
-    </div>
-  );
-}
-
-function SmallKpiCard({ label, value, accent, sub }: { label: string; value: string; accent: string; sub?: string }) {
-  return (
-    <div style={{ border: '1px solid var(--border-subtle)', borderRadius: 10, padding: '10px 12px', background: 'var(--surface-muted)', minWidth: 0 }}>
-      <div style={{ fontSize: 10, letterSpacing: '0.05em', color: 'var(--text-subtle)', fontWeight: 700 }}>{label}</div>
-      <div style={{ marginTop: 4, fontSize: 19, fontWeight: 800, color: accent, lineHeight: 1.15, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>{value}</div>
-      {sub ? <div style={{ marginTop: 3, fontSize: 10, color: 'var(--text-subtle)', fontWeight: 600 }}>{sub}</div> : null}
-    </div>
   );
 }
 

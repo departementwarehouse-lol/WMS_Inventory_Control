@@ -6,7 +6,7 @@ import DialogModal from '@/components/ui/DialogModal';
 import SearchableSelect, { type SearchableOption } from '@/components/ui/SearchableSelect';
 import { downloadCsv } from '@/lib/import-export';
 import type { ReportsDetailPayload, ReportsPayload, StockItem, WarehouseEntity } from './types';
-import { buttonGhost, buttonPrimary, inputStyle, kpiGrid, panel, tableStyle, td, th } from './shared';
+import { KpiCard, buttonGhost, buttonPrimary, inputStyle, kpiGrid, panel, tableStyle, td, th } from './shared';
 
 type ReportItem = { key: string; label: string; desc: string };
 type ReportGroup = { category: string; items: ReportItem[] };
@@ -751,11 +751,11 @@ export default function ReportsTab({
             {activeReport === 'summary' ? (
               summaryData ? (
                 <div style={{ ...kpiGrid, gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
-                  <KpiCard label="VALUASI STOK (FIFO)" value={fmtRupiah(stok.totalNilaiFifo)} sub={`${fmtNum(stok.totalSku)} SKU · ${fmtNum(stok.totalQty)} unit`} accent="var(--success)" />
-                  <KpiCard label="INBOUND & QC" value={fmtNum(inbound.total)} sub={`${fmtNum(inbound.pendingQc)} menunggu QC · ${fmtNum(inbound.passed)} passed · ${fmtNum(inbound.rejected)} rejected`} accent="#D97706" />
-                  <KpiCard label="OUTBOUND DO" value={fmtNum(outbound.totalDo)} sub={`KPI OTD ${fmtNum(outbound.otdPercent)}% · ${fmtNum(outbound.otdOnTime)} on-time · ${fmtNum(outbound.otdDelay)} delay`} accent="#0B419C" />
-                  <KpiCard label="STOCK OPNAME" value={fmtNum(opname.approved)} sub={`approved · selisih ${fmtNum(opname.totalSelisihApproved)} · ${fmtNum(opname.open)} open`} accent="#7C3AED" />
-                  <KpiCard label="PROCUREMENT" value={fmtNum(procurement.total)} sub={`${fmtNum(procurement.pending)} menunggu approval · ${fmtNum(procurement.approved)} approved`} accent="#D97706" />
+                  <KpiCard className="report-card" label="VALUASI STOK (FIFO)" value={fmtRupiah(stok.totalNilaiFifo)} sub={`${fmtNum(stok.totalSku)} SKU · ${fmtNum(stok.totalQty)} unit`} accent="var(--success)" />
+                  <KpiCard className="report-card" label="INBOUND & QC" value={fmtNum(inbound.total)} sub={`${fmtNum(inbound.pendingQc)} menunggu QC · ${fmtNum(inbound.passed)} passed · ${fmtNum(inbound.rejected)} rejected`} accent="#D97706" />
+                  <KpiCard className="report-card" label="OUTBOUND DO" value={fmtNum(outbound.totalDo)} sub={`KPI OTD ${fmtNum(outbound.otdPercent)}% · ${fmtNum(outbound.otdOnTime)} on-time · ${fmtNum(outbound.otdDelay)} delay`} accent="#0B419C" />
+                  <KpiCard className="report-card" label="STOCK OPNAME" value={fmtNum(opname.approved)} sub={`approved · selisih ${fmtNum(opname.totalSelisihApproved)} · ${fmtNum(opname.open)} open`} accent="#7C3AED" />
+                  <KpiCard className="report-card" label="PROCUREMENT" value={fmtNum(procurement.total)} sub={`${fmtNum(procurement.pending)} menunggu approval · ${fmtNum(procurement.approved)} approved`} accent="#D97706" />
                 </div>
               ) : <Empty text={busy ? 'Memuat ringkasan...' : 'Belum ada data ringkasan.'} />
             ) : detailData ? (
@@ -771,6 +771,7 @@ export default function ReportsTab({
                     {Object.entries(detailData.summary).map(([key, value]) => (
                       <KpiCard
                         key={key}
+                        className="report-card"
                         label={humanizeKey(key).toUpperCase()}
                         value={key === 'isBalanced' ? (Number(value) > 0 ? 'BALANCED' : 'TIDAK BALANCE') : formatSummaryValue(key, Number(value))}
                         accent={key === 'isBalanced' ? (Number(value) > 0 ? 'var(--success)' : 'var(--danger)') : /netIncome|profit/i.test(key) ? 'var(--success)' : '#0B419C'}
@@ -885,16 +886,6 @@ export default function ReportsTab({
         </div>
       </DialogModal>
     </section>
-  );
-}
-
-function KpiCard({ label, value, sub, accent }: { label: string; value: string; sub?: string; accent: string }) {
-  return (
-    <div style={{ ...panel, padding: '14px 16px', minWidth: 0 }} className="report-card">
-      <div style={{ fontSize: 11, letterSpacing: '0.05em', color: 'var(--text-subtle)', fontWeight: 700 }}>{label}</div>
-      <div style={{ marginTop: 6, fontSize: 24, fontWeight: 800, color: accent, lineHeight: 1.15, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>{value}</div>
-      {sub ? <div style={{ marginTop: 4, fontSize: 11, color: 'var(--text-subtle)', fontWeight: 600 }}>{sub}</div> : null}
-    </div>
   );
 }
 

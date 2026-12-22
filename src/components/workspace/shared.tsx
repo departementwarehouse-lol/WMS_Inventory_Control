@@ -11,11 +11,39 @@ export function Field({ label, children }: { label: string; children: React.Reac
   );
 }
 
-export function KpiCard({ label, value, accent }: { label: string; value: number | string; accent: string }) {
+export function KpiCard({
+  label,
+  value,
+  accent,
+  sub,
+  compact = false,
+  className,
+}: {
+  label: string;
+  value: string | number;
+  accent?: string;
+  sub?: string;
+  compact?: boolean;
+  className?: string;
+}) {
+  const accentColor = accent || 'var(--brand-primary)';
   return (
-    <div style={{ ...panel, padding: '10px 12px', borderTop: '2px solid ' + accent }}>
-      <div style={{ fontSize: 11, color: 'var(--text-subtle)', fontWeight: 600 }}>{label}</div>
-      <div style={{ marginTop: 6, fontSize: 20, fontWeight: 700, color: 'var(--text-main)', fontVariantNumeric: 'tabular-nums' }}>{value}</div>
+    <div
+      className={className}
+      style={{
+        padding: compact ? '10px 12px' : '12px 14px',
+        minWidth: 0,
+        borderRadius: 10,
+        background: compact ? 'var(--surface-muted)' : 'var(--surface)',
+        border: '1px solid var(--border-subtle)',
+        borderTop: `${compact ? 2 : 2.5}px solid ${accentColor}`,
+        boxShadow: compact ? 'none' : '0 1px 2px rgba(15, 23, 42, 0.04)',
+        color: 'var(--text-main)',
+      }}
+    >
+      <div style={{ fontSize: 10.5, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-subtle)' }}>{label}</div>
+      <div style={{ marginTop: 4, fontSize: compact ? 18 : 20, fontWeight: 700, color: 'var(--text-main)', fontVariantNumeric: 'tabular-nums', lineHeight: 1.15, overflowWrap: 'anywhere' }}>{value}</div>
+      {sub ? <div style={{ marginTop: 4, fontSize: 10.5, fontWeight: 600, color: 'var(--text-subtle)' }}>{sub}</div> : null}
     </div>
   );
 }
