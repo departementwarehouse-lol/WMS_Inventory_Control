@@ -221,23 +221,23 @@ export default function OpnameTab({
           .wms-shell-sidebar, .wms-shell-topbar { display: none !important; }
           .wms-shell-main { margin-left: 0 !important; }
           .wms-shell-content { padding: 0 !important; }
-          body { background: #fff !important; }
+          body { background: var(--surface) !important; }
         }
       `}</style>
 
       <div className="opname-nav" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
         {view !== 'menu' && <button type="button" style={buttonGhost} onClick={() => setView('menu')}>← Kembali</button>}
-        <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a' }}>Stock Opname{view !== 'menu' ? ` / ${VIEW_TITLE[view]}` : ''}</div>
-        <span style={{ fontSize: 10, fontWeight: 800, color, background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 999, padding: '2px 8px' }}>{entityLabel}</span>
+        <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-main)' }}>Stock Opname{view !== 'menu' ? ` / ${VIEW_TITLE[view]}` : ''}</div>
+        <span style={{ fontSize: 10, fontWeight: 800, color, background: 'var(--surface)7ed', border: '1px solid var(--brand-border)', borderRadius: 999, padding: '2px 8px' }}>{entityLabel}</span>
       </div>
 
       {view === 'menu' && (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: 12 }}>
           {MENU.map((m) => (
             <button key={m.key} type="button" onClick={() => openView(m.key)} style={{ ...panel, textAlign: 'left', cursor: 'pointer', display: 'grid', gap: 8, border: '1px solid rgba(226,232,240,0.9)' }}>
-              <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 38, height: 38, borderRadius: 10, background: '#F8FAFC', border: '1px solid #EEF2F7', color }}><OpnameIcon name={m.icon} /></span>
-              <div style={{ fontSize: 13, fontWeight: 800, color: '#0f172a' }}>{m.label}</div>
-              <div style={{ fontSize: 11, color: '#64748b' }}>{m.desc}</div>
+              <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 38, height: 38, borderRadius: 10, background: 'var(--surface-muted)', border: '1px solid var(--border-subtle)', color }}><OpnameIcon name={m.icon} /></span>
+              <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text-main)' }}>{m.label}</div>
+              <div style={{ fontSize: 11, color: 'var(--text-subtle)' }}>{m.desc}</div>
             </button>
           ))}
         </div>
@@ -246,7 +246,7 @@ export default function OpnameTab({
       {view !== 'menu' && (
         <div style={panel}>
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
-            <div style={{ fontSize: 13, fontWeight: 800, color: '#0f172a' }}>{VIEW_TITLE[view]}</div>
+            <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text-main)' }}>{VIEW_TITLE[view]}</div>
             <div className="opname-actions" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               {!viewer && view === 'perintah' && (
                 <>
@@ -276,10 +276,10 @@ export default function OpnameTab({
             {statusTabs.map((t) => {
               const active = (statusFilter || '') === t.value;
               return (
-                <button key={t.value} type="button" onClick={() => onStatusChange(t.value)} disabled={busy} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '7px 11px', borderRadius: 999, border: `1px solid ${active ? color : '#D7DFE8'}`, background: active ? '#fff7ed' : '#fff', color: active ? color : '#475569', fontSize: 12, fontWeight: 700, cursor: 'pointer', minHeight: 34 }}>
+                <button key={t.value} type="button" onClick={() => onStatusChange(t.value)} disabled={busy} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '7px 11px', borderRadius: 999, border: `1px solid ${active ? color : 'var(--border-strong)'}`, background: active ? 'var(--surface)7ed' : 'var(--surface)', color: active ? color : 'var(--text-muted)', fontSize: 12, fontWeight: 700, cursor: 'pointer', minHeight: 34 }}>
                   {t.label}
                   {t.count !== undefined && (
-                    <span style={{ minWidth: 20, textAlign: 'center', padding: '1px 7px', borderRadius: 999, fontSize: 10, fontWeight: 800, background: active ? color : '#EEF2F7', color: active ? '#fff' : '#475569' }}>{fmtNum(t.count)}</span>
+                    <span style={{ minWidth: 20, textAlign: 'center', padding: '1px 7px', borderRadius: 999, fontSize: 10, fontWeight: 800, background: active ? color : 'var(--border-subtle)', color: active ? 'var(--surface)' : 'var(--text-muted)' }}>{fmtNum(t.count)}</span>
                   )}
                 </button>
               );
@@ -296,14 +296,14 @@ export default function OpnameTab({
             <table style={tableStyle}>
               <thead><tr><th style={th}>Periode</th><th style={th}>Tanggal</th><th style={th}>Kode</th><th style={th}>Nama</th><th style={{ ...th, textAlign: 'right' }}>Sistem</th><th style={{ ...th, textAlign: 'right' }}>Fisik</th><th style={{ ...th, textAlign: 'right' }}>Selisih</th><th style={th}>Status</th>{view !== 'riwayat' && <th style={th}>Aksi</th>}</tr></thead>
               <tbody>
-                {rows.length === 0 ? <tr><td style={td} colSpan={view === 'riwayat' ? 8 : 9}><span style={{ color: '#6b7280' }}>Belum ada data opname.</span></td></tr> : rows.map((r) => {
+                {rows.length === 0 ? <tr><td style={td} colSpan={view === 'riwayat' ? 8 : 9}><span style={{ color: 'var(--text-subtle)' }}>Belum ada data opname.</span></td></tr> : rows.map((r) => {
                   const statusUpper = String(r.statusRekonsiliasi || '').toUpperCase();
                   const editable = statusUpper === 'OPEN' || statusUpper === 'PENDING';
                   return (
                     <tr key={r.id}>
                       <td style={td}>{r.periode}</td><td style={td}>{r.tanggalSo}</td><td style={td}>{r.kodeBarang}</td><td style={{ ...td, whiteSpace: 'normal' }}>{r.namaBarang || '-'}</td>
                       <td style={numTd}>{fmtNum(r.stokSistem)}</td><td style={numTd}>{fmtNum(r.stokFisik)}</td>
-                      <td style={{ ...numTd, fontWeight: 700, color: r.selisih < 0 ? '#B91C1C' : r.selisih > 0 ? '#047857' : '#111827' }}>{fmtNum(r.selisih)}</td>
+                      <td style={{ ...numTd, fontWeight: 700, color: r.selisih < 0 ? 'var(--danger)' : r.selisih > 0 ? 'var(--success)' : 'var(--text-main)' }}>{fmtNum(r.selisih)}</td>
                       <td style={td}><StatusPill status={r.statusRekonsiliasi} /></td>
                       {view !== 'riwayat' && (
                         <td style={td}>
@@ -315,7 +315,7 @@ export default function OpnameTab({
                               <>
                                 <button type="button" style={buttonGhost} onClick={() => void submitResync(r)} disabled={busy || actionBusy}>Re-sync</button>
                                 <button type="button" style={smallBtn(color)} onClick={() => { const parsed = parseCause(r.alasanSelisih); setApproveModal({ row: r, kategori: parsed.kategori, analisa: parsed.analisa }); }} disabled={busy}>Approve</button>
-                                <button type="button" style={{ ...smallBtn('#B91C1C'), color: '#B91C1C' }} onClick={() => setCancelModal({ row: r, reason: '' })} disabled={busy}>Batal</button>
+                                <button type="button" style={{ ...smallBtn('var(--danger)'), color: 'var(--danger)' }} onClick={() => setCancelModal({ row: r, reason: '' })} disabled={busy}>Batal</button>
                               </>
                             )}
                           </div>
@@ -356,17 +356,17 @@ export default function OpnameTab({
         {approveModal && (
           <div style={{ display: 'grid', gap: 12 }}>
             <label className="wms-field-label">
-              Kategori Penyebab Selisih <span style={{ color: '#dc2626' }}>*</span>
+              Kategori Penyebab Selisih <span style={{ color: 'var(--danger)' }}>*</span>
               <select className="wms-input" style={{ minHeight: 38 }} value={approveModal.kategori} onChange={(e) => setApproveModal({ ...approveModal, kategori: e.target.value })} required>
                 <option value="">— Pilih kategori penyebab —</option>
                 {CAUSE_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
               </select>
             </label>
             <label className="wms-field-label">
-              Analisa Detail (Wajib) <span style={{ color: '#dc2626' }}>*</span>
+              Analisa Detail (Wajib) <span style={{ color: 'var(--danger)' }}>*</span>
               <textarea className="wms-input" style={{ minHeight: 90, resize: 'vertical' }} value={approveModal.analisa} onChange={(e) => setApproveModal({ ...approveModal, analisa: e.target.value })} placeholder="Jelaskan penyebab selisih dan tindak lanjutnya..." required />
             </label>
-            <div style={{ fontSize: 11, color: '#64748b' }}>
+            <div style={{ fontSize: 11, color: 'var(--text-subtle)' }}>
               Tersimpan sebagai: [Kategori] Analisa detail (kompatibel dengan export CSV/Excel).
             </div>
           </div>
@@ -410,6 +410,6 @@ export default function OpnameTab({
   );
 }
 
-const filterLabel: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: '#4b5563', fontWeight: 600 };
+const filterLabel: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--text-muted)', fontWeight: 600 };
 const numTd: React.CSSProperties = { ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' };
-const chipStyle: React.CSSProperties = { display: 'inline-block', padding: '3px 9px', borderRadius: 999, fontSize: 11, fontWeight: 700, color: '#475569', background: '#F1F5F9', border: '1px solid #E2E8F0' };
+const chipStyle: React.CSSProperties = { display: 'inline-block', padding: '3px 9px', borderRadius: 999, fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', background: 'var(--surface-muted)', border: '1px solid var(--border-subtle)' };

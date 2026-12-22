@@ -172,9 +172,9 @@ export default function SearchableSelect({
               width: 28,
               height: 28,
               borderRadius: 8,
-              border: '1px solid #e2e8f0',
-              background: '#fff',
-              color: '#64748b',
+              border: '1px solid var(--border-subtle)',
+              background: 'var(--surface)',
+              color: 'var(--text-subtle)',
               fontSize: 16,
               lineHeight: 1,
               display: 'inline-flex',
@@ -200,15 +200,15 @@ export default function SearchableSelect({
             right: 0,
             maxHeight: 280,
             overflowY: 'auto',
-            background: '#fff',
-            border: '1px solid #d1d5db',
+            background: 'var(--surface-elevated)',
+            border: '1px solid var(--border-subtle)',
             borderRadius: 10,
-            boxShadow: '0 10px 24px rgba(15, 23, 42, 0.10)',
+            boxShadow: 'var(--shadow-md)',
             padding: 4,
           }}
         >
           {filtered.length === 0 ? (
-            <div style={{ padding: '10px 10px', fontSize: 12, color: '#64748b' }}>{emptyText}</div>
+            <div style={{ padding: '10px 10px', fontSize: 12, color: 'var(--text-subtle)' }}>{emptyText}</div>
           ) : (
             filtered.map((opt, idx) => {
               const active = idx === activeIndex;
@@ -229,18 +229,18 @@ export default function SearchableSelect({
                     width: '100%',
                     textAlign: 'left',
                     border: 'none',
-                    background: active ? '#f8fafc' : '#fff',
+                    background: active ? 'var(--surface-muted)' : 'var(--surface-elevated)',
                     padding: '9px 10px',
                     borderRadius: 8,
                     cursor: 'pointer',
                     display: 'block',
                   }}
                 >
-                  <div style={{ fontSize: 13, color: '#0f172a', fontWeight: selected ? 700 : 600, lineHeight: 1.35 }}>
+                  <div style={{ fontSize: 13, color: 'var(--text-main)', fontWeight: selected ? 700 : 600, lineHeight: 1.35 }}>
                     {opt.label}
                   </div>
                   {opt.subLabel ? (
-                    <div style={{ marginTop: 2, fontSize: 11, color: '#64748b', lineHeight: 1.35 }}>{opt.subLabel}</div>
+                    <div style={{ marginTop: 2, fontSize: 11, color: 'var(--text-subtle)', lineHeight: 1.35 }}>{opt.subLabel}</div>
                   ) : null}
                 </button>
               );

@@ -45,8 +45,8 @@ type OverviewResponse = {
   delayList?: DelayItem[];
 };
 
-const EPIC_COLOR = '#EA580C';
-const GEA_COLOR = '#1D4ED8';
+const EPIC_COLOR = '#EA3A15';
+const GEA_COLOR = '#0B419C';
 
 const MONTHS = [
   { value: 1, label: 'Januari' },
@@ -180,10 +180,10 @@ export default function OverviewClient({
       <section style={{ marginTop: 16 }}>
         <h2 style={sectionTitle}>Ringkasan Gabungan ({MONTHS.find((m) => m.value === month)?.label} {year})</h2>
         <div style={kpiGrid}>
-          <KpiCard label="Total PO" value={combined.totalPo} accent="#111827" />
-          <KpiCard label="On Progress" value={combined.onProgress} accent="#B45309" />
-          <KpiCard label="Done" value={combined.done} accent="#047857" />
-          <KpiCard label="% Selesai" value={`${combined.persenSelesai}%`} accent="#111827" />
+          <KpiCard label="Total PO" value={combined.totalPo} accent="var(--text-main)" />
+          <KpiCard label="On Progress" value={combined.onProgress} accent="#D97706" />
+          <KpiCard label="Done" value={combined.done} accent="var(--success)" />
+          <KpiCard label="% Selesai" value={`${combined.persenSelesai}%`} accent="var(--text-main)" />
         </div>
       </section>
 
@@ -198,7 +198,7 @@ export default function OverviewClient({
       <section style={{ marginTop: 18, ...panelStyle }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
           <h2 style={{ ...sectionTitle, margin: 0 }}>Tren DO Unik Bulanan (Jan–Des {year})</h2>
-          <div style={{ display: 'flex', gap: 12, fontSize: 12, color: '#374151' }}>
+          <div style={{ display: 'flex', gap: 12, fontSize: 12, color: 'var(--text-muted)' }}>
             <span><span style={legendDot(EPIC_COLOR)} />CV. EPIC</span>
             <span><span style={legendDot(GEA_COLOR)} />PT. GEA</span>
           </div>
@@ -211,7 +211,7 @@ export default function OverviewClient({
       <section style={{ marginTop: 18, ...panelStyle }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', alignItems: 'baseline' }}>
           <h2 style={{ ...sectionTitle, margin: 0 }}>DO Delay / Perlu Perhatian</h2>
-          <span style={{ fontSize: 12, color: '#6b7280' }}>Maks. 10 DO, bulan aktif (keterlambatan tertinggi)</span>
+          <span style={{ fontSize: 12, color: 'var(--text-subtle)' }}>Maks. 10 DO, bulan aktif (keterlambatan tertinggi)</span>
         </div>
         <div style={{ overflowX: 'auto', marginTop: 12 }}>
           <table style={tableStyle}>
@@ -228,7 +228,7 @@ export default function OverviewClient({
               {delays.length === 0 ? (
                 <tr>
                   <td style={tdStyle} colSpan={5}>
-                    <span style={{ color: '#6b7280' }}>Tidak ada DO delay pada periode ini.</span>
+                    <span style={{ color: 'var(--text-subtle)' }}>Tidak ada DO delay pada periode ini.</span>
                   </td>
                 </tr>
               ) : (
@@ -241,7 +241,7 @@ export default function OverviewClient({
                     </td>
                     <td style={tdStyle}>{d.noDo}</td>
                     <td style={tdStyle}>{d.namaOutlet}</td>
-                    <td style={{ ...tdStyle, color: '#B91C1C', fontWeight: 600 }}>
+                    <td style={{ ...tdStyle, color: 'var(--danger)', fontWeight: 600 }}>
                       +{d.selisihHari} hari
                     </td>
                     <td style={tdStyle}>{d.status || '-'}</td>
@@ -260,7 +260,7 @@ export default function OverviewClient({
 function KpiCard({ label, value, accent }: { label: string; value: number | string; accent: string }) {
   return (
     <div style={{ ...panelStyle, padding: 16 }}>
-      <div style={{ fontSize: 12, color: '#6b7280', fontWeight: 600 }}>{label}</div>
+      <div style={{ fontSize: 12, color: 'var(--text-subtle)', fontWeight: 600 }}>{label}</div>
       <div style={{ marginTop: 6, fontSize: 28, fontWeight: 800, color: accent, lineHeight: 1.1 }}>{value}</div>
     </div>
   );
@@ -271,7 +271,7 @@ function EntityCard({ title, color, metrics }: { title: string; color: string; m
     <div style={{ ...panelStyle, borderTop: `4px solid ${color}` }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'baseline', flexWrap: 'wrap' }}>
         <h3 style={{ margin: 0, fontSize: 18, color }}>{title}</h3>
-        <span style={{ fontSize: 12, color: '#6b7280' }}>Bulan aktif</span>
+        <span style={{ fontSize: 12, color: 'var(--text-subtle)' }}>Bulan aktif</span>
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10, marginTop: 14 }}>
         <Metric label="Total PO" value={metrics.totalPo} />
@@ -279,10 +279,10 @@ function EntityCard({ title, color, metrics }: { title: string; color: string; m
         <Metric label="Done" value={metrics.done} />
         <Metric label="% Selesai" value={`${metrics.persenSelesai}%`} />
         <Metric label="On Time" value={metrics.onTimeDo} />
-        <Metric label="Delay" value={metrics.delayDo} valueColor={metrics.delayDo > 0 ? '#B91C1C' : '#111827'} />
+        <Metric label="Delay" value={metrics.delayDo} valueColor={metrics.delayDo > 0 ? 'var(--danger)' : 'var(--text-main)'} />
       </div>
-      <div style={{ marginTop: 12, fontSize: 12, color: '#6b7280' }}>
-        On-time rate: <strong style={{ color: '#111827' }}>{metrics.persenOnTime}%</strong>
+      <div style={{ marginTop: 12, fontSize: 12, color: 'var(--text-subtle)' }}>
+        On-time rate: <strong style={{ color: 'var(--text-main)' }}>{metrics.persenOnTime}%</strong>
       </div>
     </div>
   );
@@ -290,9 +290,9 @@ function EntityCard({ title, color, metrics }: { title: string; color: string; m
 
 function Metric({ label, value, valueColor }: { label: string; value: number | string; valueColor?: string }) {
   return (
-    <div style={{ padding: '10px 0', borderTop: '1px solid #f3f4f6' }}>
-      <div style={{ fontSize: 12, color: '#6b7280' }}>{label}</div>
-      <div style={{ fontSize: 20, fontWeight: 700, color: valueColor || '#111827' }}>{value}</div>
+    <div style={{ padding: '10px 0', borderTop: '1px solid var(--surface-muted)' }}>
+      <div style={{ fontSize: 12, color: 'var(--text-subtle)' }}>{label}</div>
+      <div style={{ fontSize: 20, fontWeight: 700, color: valueColor || 'var(--text-main)', fontVariantNumeric: 'tabular-nums' }}>{value}</div>
     </div>
   );
 }
@@ -321,7 +321,7 @@ function MonthlyBarChart({ data }: { data: TrendItem[] }) {
             <g key={d.month}>
               <rect x={x} y={epicY} width={barWidth} height={epicH} rx={3} fill={EPIC_COLOR} />
               <rect x={x + barWidth + 8} y={geaY} width={barWidth} height={geaH} rx={3} fill={GEA_COLOR} />
-              <text x={x + barWidth + 4} y={chartHeight - 2} textAnchor="middle" fontSize="11" fill="#6b7280">
+              <text x={x + barWidth + 4} y={chartHeight - 2} textAnchor="middle" fontSize="11" fill="var(--text-subtle)">
                 {d.label}
               </text>
               {d.epic > 0 && (
@@ -338,7 +338,7 @@ function MonthlyBarChart({ data }: { data: TrendItem[] }) {
           );
         })}
         {/* baseline */}
-        <line x1="0" y1={20 + barAreaHeight} x2={Math.max(width, 640)} y2={20 + barAreaHeight} stroke="#e5e7eb" />
+        <line x1="0" y1={20 + barAreaHeight} x2={Math.max(width, 640)} y2={20 + barAreaHeight} stroke="var(--border-subtle)" />
       </svg>
     </div>
   );
@@ -353,7 +353,7 @@ function entityBadge(color: string): React.CSSProperties {
     color,
     fontSize: 12,
     fontWeight: 700,
-    background: '#fff',
+    background: 'var(--surface)',
   };
 }
 
@@ -376,8 +376,8 @@ const headerStyle: React.CSSProperties = {
   flexWrap: 'wrap',
   alignItems: 'flex-start',
   padding: '18px 20px',
-  background: '#ffffff',
-  border: '1px solid #e5e7eb',
+  background: 'var(--surface)',
+  border: '1px solid var(--border-subtle)',
   borderRadius: 12,
 };
 
@@ -392,9 +392,9 @@ const navLink: React.CSSProperties = {
   display: 'inline-block',
   padding: '8px 12px',
   borderRadius: 8,
-  border: '1px solid #d1d5db',
-  background: '#fff',
-  color: '#374151',
+  border: '1px solid var(--border-strong)',
+  background: 'var(--surface)',
+  color: 'var(--text-muted)',
   textDecoration: 'none',
   fontSize: 13,
   fontWeight: 600,
@@ -402,21 +402,21 @@ const navLink: React.CSSProperties = {
 
 const navLinkActive: React.CSSProperties = {
   ...navLink,
-  border: '1px solid #111827',
-  color: '#111827',
+  border: '1px solid var(--text-main)',
+  color: 'var(--text-main)',
 };
 
 const navLinkDisabled: React.CSSProperties = {
   ...navLink,
-  color: '#9ca3af',
-  border: '1px solid #e5e7eb',
-  background: '#f9fafb',
+  color: 'var(--text-subtle)',
+  border: '1px solid var(--border-subtle)',
+  background: 'var(--surface-muted)',
   cursor: 'not-allowed',
 };
 
 const panelStyle: React.CSSProperties = {
-  background: '#ffffff',
-  border: '1px solid #e5e7eb',
+  background: 'var(--surface)',
+  border: '1px solid var(--border-subtle)',
   borderRadius: 12,
   padding: 16,
 };
@@ -424,7 +424,7 @@ const panelStyle: React.CSSProperties = {
 const sectionTitle: React.CSSProperties = {
   margin: '0 0 10px',
   fontSize: 16,
-  color: '#111827',
+  color: 'var(--text-main)',
 };
 
 const kpiGrid: React.CSSProperties = {
@@ -444,26 +444,26 @@ const controlLabel: React.CSSProperties = {
   flexDirection: 'column',
   gap: 4,
   fontSize: 12,
-  color: '#4b5563',
+  color: 'var(--text-muted)',
   fontWeight: 600,
 };
 
 const selectStyle: React.CSSProperties = {
   padding: '9px 10px',
   borderRadius: 8,
-  border: '1px solid #d1d5db',
-  background: '#fff',
+  border: '1px solid var(--border-strong)',
+  background: 'var(--surface)',
   fontSize: 13,
-  color: '#111827',
+  color: 'var(--text-main)',
   minWidth: 110,
 };
 
 const buttonSecondary: React.CSSProperties = {
   padding: '10px 14px',
   borderRadius: 8,
-  border: '1px solid #111827',
-  background: '#111827',
-  color: '#fff',
+  border: '1px solid var(--text-main)',
+  background: 'var(--text-main)',
+  color: 'var(--surface)',
   fontSize: 13,
   fontWeight: 600,
   cursor: 'pointer',
@@ -473,9 +473,9 @@ const buttonSecondary: React.CSSProperties = {
 const buttonGhost: React.CSSProperties = {
   padding: '10px 14px',
   borderRadius: 8,
-  border: '1px solid #d1d5db',
-  background: '#fff',
-  color: '#374151',
+  border: '1px solid var(--border-strong)',
+  background: 'var(--surface)',
+  color: 'var(--text-muted)',
   fontSize: 13,
   fontWeight: 600,
   cursor: 'pointer',
@@ -491,16 +491,16 @@ const tableStyle: React.CSSProperties = {
 const thStyle: React.CSSProperties = {
   textAlign: 'left',
   padding: '10px 8px',
-  borderBottom: '1px solid #d1d5db',
-  color: '#374151',
+  borderBottom: '1px solid var(--border-strong)',
+  color: 'var(--text-muted)',
   fontWeight: 700,
   whiteSpace: 'nowrap',
 };
 
 const tdStyle: React.CSSProperties = {
   padding: '10px 8px',
-  borderBottom: '1px solid #f3f4f6',
-  color: '#111827',
+  borderBottom: '1px solid var(--surface-muted)',
+  color: 'var(--text-main)',
   verticalAlign: 'top',
 };
 
@@ -510,6 +510,6 @@ const errorBox: React.CSSProperties = {
   borderRadius: 8,
   background: '#fef2f2',
   border: '1px solid #fecaca',
-  color: '#b91c1c',
+  color: 'var(--danger)',
   fontSize: 13,
 };

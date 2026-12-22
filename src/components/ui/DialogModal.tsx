@@ -77,7 +77,7 @@ export default function DialogModal({
               onClick={onClose}
               disabled={busy}
               aria-label="Tutup"
-              style={{ border: '1px solid #e2e8f0', background: '#fff', color: '#475569', borderRadius: 8, width: 36, height: 36, fontSize: 18, lineHeight: 1, flexShrink: 0 }}
+              style={{ border: '1px solid var(--border-subtle)', background: 'var(--surface)', color: 'var(--text-muted)', borderRadius: 8, width: 36, height: 36, fontSize: 18, lineHeight: 1, flexShrink: 0 }}
             >
               ×
             </button>

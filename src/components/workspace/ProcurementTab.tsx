@@ -416,7 +416,7 @@ export default function ProcurementTab({
       <td>${r.status || '-'}</td></tr>`).join('');
     const html = `<!doctype html><html><head><meta charset="utf-8"/><title>${title}</title>
       <style>body{font-family:Arial,sans-serif;padding:24px;color:#111}h1{font-size:18px;margin:0 0 4px}p{font-size:12px;color:#555;margin:0 0 12px}
-      table{width:100%;border-collapse:collapse;font-size:11px}th,td{border:1px solid #d1d5db;padding:6px;vertical-align:top}th{background:#f3f4f6;text-align:left}
+      table{width:100%;border-collapse:collapse;font-size:11px}th,td{border:1px solid var(--border-strong);padding:6px;vertical-align:top}th{background:var(--surface-muted);text-align:left}
       @media print{@page{size:A4 landscape;margin:10mm}}</style></head><body>
       <h1>${title}</h1><p>Filter: ${historyFilter === 'ALL_HISTORY' ? 'Arsip (COMPLETED/REJECTED/CANCELLED)' : historyFilter} · Total: ${filteredRows.length} dokumen</p>
       <table><thead><tr><th>Tanggal</th><th>No PO</th><th>Jenis</th><th>Perihal</th><th>Supplier</th><th>Qty</th><th>Nilai</th><th>Status</th></tr></thead><tbody>${rowsHtml}</tbody></table>
@@ -439,11 +439,11 @@ export default function ProcurementTab({
         {view !== 'menu' && (
           <button type="button" style={buttonGhost} onClick={() => setView('menu')}>← Kembali</button>
         )}
-        <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a' }}>
+        <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-main)' }}>
           Pengajuan / Procurement{view !== 'menu' ? ` / ${VIEW_TITLE[view]}` : ''}
         </div>
-        <span style={{ fontSize: 10, fontWeight: 800, color, background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 999, padding: '2px 8px' }}>{entityLabel}</span>
-        <span style={{ fontSize: 10, fontWeight: 700, color: '#64748b' }}>{user.namaLengkap}</span>
+        <span style={{ fontSize: 10, fontWeight: 800, color, background: 'var(--surface)7ed', border: '1px solid var(--brand-border)', borderRadius: 999, padding: '2px 8px' }}>{entityLabel}</span>
+        <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-subtle)' }}>{user.namaLengkap}</span>
       </div>
 
       {view === 'menu' && (
@@ -451,13 +451,13 @@ export default function ProcurementTab({
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, marginBottom: 12 }}>
             {[
               { label: 'Total Dokumen', value: fmtNum(counts.total), accent: color },
-              { label: 'Menunggu Approval', value: fmtNum(counts.pending), accent: '#C2410C' },
-              { label: 'PO Aktif & Berjalan', value: fmtNum(counts.active), accent: '#1D4ED8' },
-              { label: 'Riwayat / Arsip', value: fmtNum(counts.history), accent: '#475569' },
-              { label: 'Total Nilai (Non-Cancelled)', value: fmtRupiah(counts.totalNilai), accent: '#047857' },
+              { label: 'Menunggu Approval', value: fmtNum(counts.pending), accent: '#D97706' },
+              { label: 'PO Aktif & Berjalan', value: fmtNum(counts.active), accent: '#0B419C' },
+              { label: 'Riwayat / Arsip', value: fmtNum(counts.history), accent: 'var(--text-muted)' },
+              { label: 'Total Nilai (Non-Cancelled)', value: fmtRupiah(counts.totalNilai), accent: 'var(--success)' },
             ].map((k) => (
               <div key={k.label} style={{ ...panel, padding: '14px 16px', minWidth: 0 }}>
-                <div style={{ fontSize: 12, color: '#64748b', fontWeight: 600 }}>{k.label}</div>
+                <div style={{ fontSize: 12, color: 'var(--text-subtle)', fontWeight: 600 }}>{k.label}</div>
                 <div style={{ marginTop: 6, fontSize: 22, fontWeight: 800, color: k.accent, lineHeight: 1.15, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>{k.value}</div>
               </div>
             ))}
@@ -469,16 +469,16 @@ export default function ProcurementTab({
                 key={m.key}
                 type="button"
                 onClick={() => openView(m.key)}
-                style={{ ...panel, padding: '16px 16px', textAlign: 'left', cursor: 'pointer', display: 'flex', gap: 12, alignItems: 'flex-start', border: '1px solid #eef2f7' }}
+                style={{ ...panel, padding: '16px 16px', textAlign: 'left', cursor: 'pointer', display: 'flex', gap: 12, alignItems: 'flex-start', border: '1px solid var(--border-subtle)' }}
               >
-                <div style={{ width: 40, height: 40, borderRadius: 10, background: '#fff7ed', border: '1px solid #fed7aa', color, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                <div style={{ width: 40, height: 40, borderRadius: 10, background: 'var(--surface)7ed', border: '1px solid var(--brand-border)', color, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                   <Icon name={m.icon} />
                 </div>
                 <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 14, fontWeight: 800, color: '#0f172a', marginBottom: 4 }}>{m.label}</div>
-                  <div style={{ fontSize: 12, color: '#64748b', lineHeight: 1.45 }}>{m.desc}</div>
+                  <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--text-main)', marginBottom: 4 }}>{m.label}</div>
+                  <div style={{ fontSize: 12, color: 'var(--text-subtle)', lineHeight: 1.45 }}>{m.desc}</div>
                   {m.key === 'approval' && counts.pending > 0 && (
-                    <div style={{ marginTop: 8 }}><span style={{ fontSize: 10, fontWeight: 800, color: '#9a3412', background: '#ffedd5', border: '1px solid #fed7aa', borderRadius: 999, padding: '2px 8px' }}>{counts.pending} pending</span></div>
+                    <div style={{ marginTop: 8 }}><span style={{ fontSize: 10, fontWeight: 800, color: '#D97706', background: '#ffedd5', border: '1px solid var(--brand-border)', borderRadius: 999, padding: '2px 8px' }}>{counts.pending} pending</span></div>
                   )}
                 </div>
               </button>
@@ -491,7 +491,7 @@ export default function ProcurementTab({
         <div style={panel}>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', marginBottom: 12 }}>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end', flex: 1 }}>
-              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: '#4b5563', fontWeight: 600, flex: 1, minWidth: 220, maxWidth: 360 }}>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--text-muted)', fontWeight: 600, flex: 1, minWidth: 220, maxWidth: 360 }}>
                 Pencarian
                 <input style={inputStyle} placeholder="Cari No PO / perihal / supplier / barang..." value={draftQuery} onChange={(e) => setDraftQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setQuery(draftQuery); void loadRows({ q: draftQuery }); } }} />
               </label>
@@ -514,18 +514,18 @@ export default function ProcurementTab({
           </div>
 
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
-            {activeFilterChips.map((c) => <span key={c} style={{ fontSize: 11, fontWeight: 700, color: '#334155', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 999, padding: '4px 10px' }}>{c}</span>)}
+            {activeFilterChips.map((c) => <span key={c} style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', background: 'var(--surface-muted)', border: '1px solid var(--border-subtle)', borderRadius: 999, padding: '4px 10px' }}>{c}</span>)}
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10, marginBottom: 12 }}>
             {[
               { label: 'Jumlah Dokumen', value: fmtNum(kpis.count), accent: color },
-              { label: 'Total Qty', value: fmtNum(kpis.totalQty), accent: '#0f172a' },
-              { label: 'Total Nilai', value: fmtRupiah(kpis.totalNilai), accent: '#047857' },
-              { label: view === 'history' ? 'Selesai' : 'Pending', value: fmtNum(view === 'history' ? kpis.done : kpis.pending), accent: view === 'history' ? '#047857' : '#C2410C' },
+              { label: 'Total Qty', value: fmtNum(kpis.totalQty), accent: 'var(--text-main)' },
+              { label: 'Total Nilai', value: fmtRupiah(kpis.totalNilai), accent: 'var(--success)' },
+              { label: view === 'history' ? 'Selesai' : 'Pending', value: fmtNum(view === 'history' ? kpis.done : kpis.pending), accent: view === 'history' ? 'var(--success)' : '#D97706' },
             ].map((k) => (
-              <div key={k.label} style={{ border: '1px solid #eef2f7', borderRadius: 10, padding: '10px 12px', background: '#fcfcfd' }}>
-                <div style={{ fontSize: 11, color: '#64748b', fontWeight: 600 }}>{k.label}</div>
+              <div key={k.label} style={{ border: '1px solid var(--border-subtle)', borderRadius: 10, padding: '10px 12px', background: 'var(--surface-muted)' }}>
+                <div style={{ fontSize: 11, color: 'var(--text-subtle)', fontWeight: 600 }}>{k.label}</div>
                 <div style={{ marginTop: 4, fontSize: 18, fontWeight: 800, color: k.accent, fontVariantNumeric: 'tabular-nums' }}>{k.value}</div>
               </div>
             ))}
@@ -547,18 +547,18 @@ export default function ProcurementTab({
               </thead>
               <tbody>
                 {paged.length === 0 ? (
-                  <tr><td style={td} colSpan={8}><span style={{ color: '#6b7280' }}>{loading ? 'Memuat data...' : 'Belum ada data untuk filter ini.'}</span></td></tr>
+                  <tr><td style={td} colSpan={8}><span style={{ color: 'var(--text-subtle)' }}>{loading ? 'Memuat data...' : 'Belum ada data untuk filter ini.'}</span></td></tr>
                 ) : paged.map((r) => {
                   const itemCount = toNum(r.itemCount ?? r.items?.length ?? 1);
                   const rowQty = toNum(r.totalQty ?? r.qtyOrder);
                   return (
                     <tr key={r.id}>
                       <td style={td}>{r.tanggalPengajuan}</td>
-                      <td style={{ ...td, fontWeight: 600, color: '#0f172a' }}>
+                      <td style={{ ...td, fontWeight: 600, color: 'var(--text-main)' }}>
                         <div>{r.noPoSupplier}</div>
                         <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 4 }}>
-                          <span style={{ fontSize: 10, fontWeight: 700, color: '#64748b' }}>{r.jenisDokumen === 'DENGAN_KESEPAKATAN' ? 'SK' : 'PR'}</span>
-                          {itemCount > 1 && <span style={{ fontSize: 10, fontWeight: 700, color: '#475569', background: '#F1F5F9', border: '1px solid #E2E8F0', borderRadius: 999, padding: '1px 7px' }}>{itemCount} item</span>}
+                          <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-subtle)' }}>{r.jenisDokumen === 'DENGAN_KESEPAKATAN' ? 'SK' : 'PR'}</span>
+                          {itemCount > 1 && <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-muted)', background: 'var(--surface-muted)', border: '1px solid var(--border-subtle)', borderRadius: 999, padding: '1px 7px' }}>{itemCount} item</span>}
                         </div>
                       </td>
                       <td style={{ ...td, whiteSpace: 'normal', minWidth: 180 }}>{r.perihal || '-'}</td>
@@ -571,8 +571,8 @@ export default function ProcurementTab({
                           <button type="button" className="wms-btn" style={{ minHeight: 32, padding: '6px 10px' }} onClick={() => openDetail(r)}>Detail / Review</button>
                           {view === 'approval' && manager && (
                             <>
-                              <button type="button" className="wms-btn" style={{ minHeight: 32, padding: '6px 10px', borderColor: '#16a34a', color: '#166534', background: '#f0fdf4' }} disabled={busyAny} onClick={() => { openDetail(r); }}>Approve</button>
-                              <button type="button" className="wms-btn" style={{ minHeight: 32, padding: '6px 10px', borderColor: '#f59e0b', color: '#92400e', background: '#fffbeb' }} disabled={busyAny} onClick={() => { openDetail(r); }}>Reject</button>
+                              <button type="button" className="wms-btn" style={{ minHeight: 32, padding: '6px 10px', borderColor: 'var(--success)', color: 'var(--success)', background: '#f0fdf4' }} disabled={busyAny} onClick={() => { openDetail(r); }}>Approve</button>
+                              <button type="button" className="wms-btn" style={{ minHeight: 32, padding: '6px 10px', borderColor: '#D97706', color: '#D97706', background: 'var(--surface)beb' }} disabled={busyAny} onClick={() => { openDetail(r); }}>Reject</button>
                               <button type="button" className="wms-btn wms-btn-danger" style={{ minHeight: 32, padding: '6px 10px' }} disabled={busyAny} onClick={() => { openDetail(r); }}>Cancel</button>
                             </>
                           )}
@@ -591,8 +591,8 @@ export default function ProcurementTab({
         <div style={panel}>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 12 }}>
             <div>
-              <div style={{ fontSize: 15, fontWeight: 800, color: '#0f172a' }}>Form Pengajuan PR / PO</div>
-              <div style={{ fontSize: 12, color: '#64748b', marginTop: 4 }}>Buat pengajuan order/pembelian multi-item. Status awal: PENDING_APPROVAL.</div>
+              <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--text-main)' }}>Form Pengajuan PR / PO</div>
+              <div style={{ fontSize: 12, color: 'var(--text-subtle)', marginTop: 4 }}>Buat pengajuan order/pembelian multi-item. Status awal: PENDING_APPROVAL.</div>
             </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               {canCreate && <button type="button" style={buttonGhost} onClick={() => setImportOpen(true)} disabled={busyAny}>Import PO (CSV/XLSX)</button>}
@@ -600,9 +600,9 @@ export default function ProcurementTab({
           </div>
 
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
-            <button type="button" onClick={() => setForm((p) => ({ ...p, jenisDokumen: 'TANPA_KESEPAKATAN', pihakKeduaNama: '-', pihakKeduaJabatan: '-', persenDp: '0', lamaPengerjaanHari: '0' }))} style={{ padding: '9px 12px', borderRadius: 10, border: `1px solid ${form.jenisDokumen === 'TANPA_KESEPAKATAN' ? color : '#d1d5db'}`, background: form.jenisDokumen === 'TANPA_KESEPAKATAN' ? '#fff7ed' : '#fff', color: form.jenisDokumen === 'TANPA_KESEPAKATAN' ? color : '#475569', fontWeight: 700, cursor: 'pointer' }}>Tanpa Kesepakatan (PR)</button>
-            <button type="button" onClick={() => setForm((p) => ({ ...p, jenisDokumen: 'DENGAN_KESEPAKATAN', pihakKeduaNama: p.pihakKeduaNama === '-' ? '' : p.pihakKeduaNama, pihakKeduaJabatan: p.pihakKeduaJabatan === '-' ? '' : p.pihakKeduaJabatan, persenDp: p.persenDp === '0' || !p.persenDp ? '50' : p.persenDp, lamaPengerjaanHari: p.lamaPengerjaanHari === '0' || !p.lamaPengerjaanHari ? '21' : p.lamaPengerjaanHari }))} style={{ padding: '9px 12px', borderRadius: 10, border: `1px solid ${form.jenisDokumen === 'DENGAN_KESEPAKATAN' ? color : '#d1d5db'}`, background: form.jenisDokumen === 'DENGAN_KESEPAKATAN' ? '#fff7ed' : '#fff', color: form.jenisDokumen === 'DENGAN_KESEPAKATAN' ? color : '#475569', fontWeight: 700, cursor: 'pointer' }}>Dengan Kesepakatan (SK)</button>
-            <span style={{ fontSize: 12, color: '#64748b', alignSelf: 'center' }}>{form.jenisDokumen === 'DENGAN_KESEPAKATAN' ? 'Surat kesepakatan kerja sama produksi/pengadaan.' : 'Pengajuan Order / PO standar.'}</span>
+            <button type="button" onClick={() => setForm((p) => ({ ...p, jenisDokumen: 'TANPA_KESEPAKATAN', pihakKeduaNama: '-', pihakKeduaJabatan: '-', persenDp: '0', lamaPengerjaanHari: '0' }))} style={{ padding: '9px 12px', borderRadius: 10, border: `1px solid ${form.jenisDokumen === 'TANPA_KESEPAKATAN' ? color : 'var(--border-strong)'}`, background: form.jenisDokumen === 'TANPA_KESEPAKATAN' ? 'var(--surface)7ed' : 'var(--surface)', color: form.jenisDokumen === 'TANPA_KESEPAKATAN' ? color : 'var(--text-muted)', fontWeight: 700, cursor: 'pointer' }}>Tanpa Kesepakatan (PR)</button>
+            <button type="button" onClick={() => setForm((p) => ({ ...p, jenisDokumen: 'DENGAN_KESEPAKATAN', pihakKeduaNama: p.pihakKeduaNama === '-' ? '' : p.pihakKeduaNama, pihakKeduaJabatan: p.pihakKeduaJabatan === '-' ? '' : p.pihakKeduaJabatan, persenDp: p.persenDp === '0' || !p.persenDp ? '50' : p.persenDp, lamaPengerjaanHari: p.lamaPengerjaanHari === '0' || !p.lamaPengerjaanHari ? '21' : p.lamaPengerjaanHari }))} style={{ padding: '9px 12px', borderRadius: 10, border: `1px solid ${form.jenisDokumen === 'DENGAN_KESEPAKATAN' ? color : 'var(--border-strong)'}`, background: form.jenisDokumen === 'DENGAN_KESEPAKATAN' ? 'var(--surface)7ed' : 'var(--surface)', color: form.jenisDokumen === 'DENGAN_KESEPAKATAN' ? color : 'var(--text-muted)', fontWeight: 700, cursor: 'pointer' }}>Dengan Kesepakatan (SK)</button>
+            <span style={{ fontSize: 12, color: 'var(--text-subtle)', alignSelf: 'center' }}>{form.jenisDokumen === 'DENGAN_KESEPAKATAN' ? 'Surat kesepakatan kerja sama produksi/pengadaan.' : 'Pengajuan Order / PO standar.'}</span>
           </div>
 
           <form id="proc-form" onSubmit={submitProc} style={{ display: 'grid', gap: 14 }}>
@@ -619,11 +619,11 @@ export default function ProcurementTab({
               <Field label="Catatan"><input style={inputStyle} value={form.catatan} onChange={(e) => setForm({ ...form, catatan: e.target.value })} placeholder="Catatan tambahan (opsional)" /></Field>
             </div>
 
-            <div style={{ border: '1px solid #eef2f7', borderRadius: 12, padding: 12, background: '#fcfcfd' }}>
+            <div style={{ border: '1px solid var(--border-subtle)', borderRadius: 12, padding: 12, background: 'var(--surface-muted)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 8 }}>
                 <div>
-                  <div style={{ fontSize: 13, fontWeight: 800, color: '#0f172a' }}>Rincian Item</div>
-                  <div style={{ fontSize: 11, color: '#64748b' }}>Tambahkan satu atau lebih SKU dalam 1 dokumen.</div>
+                  <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text-main)' }}>Rincian Item</div>
+                  <div style={{ fontSize: 11, color: 'var(--text-subtle)' }}>Tambahkan satu atau lebih SKU dalam 1 dokumen.</div>
                 </div>
                 <button type="button" className="wms-btn" style={{ minHeight: 34, padding: '6px 10px' }} onClick={addLine}>+ Tambah Item</button>
               </div>
@@ -649,32 +649,32 @@ export default function ProcurementTab({
               </div>
             </div>
 
-            <div style={{ padding: '10px 12px', border: '1px solid #eef2f7', borderRadius: 10, background: '#fcfcfd', display: 'grid', gap: 6 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}><span style={{ fontSize: 12, color: '#64748b', fontWeight: 600 }}>TOTAL QTY</span><span style={{ fontSize: 13, color: '#0f172a', fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{fmtNum(totalQtyPreview)} unit</span></div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}><span style={{ fontSize: 12, color: '#64748b', fontWeight: 600 }}>TOTAL HARGA</span><span style={{ fontSize: 15, color: '#0f172a', fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{fmtRupiah(totalNilaiPreview)}</span></div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}><span style={{ fontSize: 12, color: '#64748b', fontWeight: 600 }}>NOMINAL DP ({fmtNum(persenDpPreview)}%)</span><span style={{ fontSize: 13, color: '#334155', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmtRupiah(nominalDpPreview)}</span></div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}><span style={{ fontSize: 12, color: '#64748b', fontWeight: 600 }}>JATUH TEMPO</span><span style={{ fontSize: 13, color: '#334155', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{tanggalJatuhTempoPreview} ({lamaPengerjaanPreview} hari)</span></div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}><span style={{ fontSize: 12, color: '#64748b', fontWeight: 600 }}>JUMLAH ITEM</span><span style={{ fontSize: 13, color: '#0f172a', fontWeight: 800 }}>{form.items.length} SKU</span></div>
+            <div style={{ padding: '10px 12px', border: '1px solid var(--border-subtle)', borderRadius: 10, background: 'var(--surface-muted)', display: 'grid', gap: 6 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}><span style={{ fontSize: 12, color: 'var(--text-subtle)', fontWeight: 600 }}>TOTAL QTY</span><span style={{ fontSize: 13, color: 'var(--text-main)', fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{fmtNum(totalQtyPreview)} unit</span></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}><span style={{ fontSize: 12, color: 'var(--text-subtle)', fontWeight: 600 }}>TOTAL HARGA</span><span style={{ fontSize: 15, color: 'var(--text-main)', fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{fmtRupiah(totalNilaiPreview)}</span></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}><span style={{ fontSize: 12, color: 'var(--text-subtle)', fontWeight: 600 }}>NOMINAL DP ({fmtNum(persenDpPreview)}%)</span><span style={{ fontSize: 13, color: 'var(--text-muted)', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmtRupiah(nominalDpPreview)}</span></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}><span style={{ fontSize: 12, color: 'var(--text-subtle)', fontWeight: 600 }}>JATUH TEMPO</span><span style={{ fontSize: 13, color: 'var(--text-muted)', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{tanggalJatuhTempoPreview} ({lamaPengerjaanPreview} hari)</span></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}><span style={{ fontSize: 12, color: 'var(--text-subtle)', fontWeight: 600 }}>JUMLAH ITEM</span><span style={{ fontSize: 13, color: 'var(--text-main)', fontWeight: 800 }}>{form.items.length} SKU</span></div>
             </div>
 
             {form.jenisDokumen === 'DENGAN_KESEPAKATAN' && (
-              <div style={{ paddingTop: 14, borderTop: '1px solid #eef2f7' }}>
-                <div style={{ fontSize: 13, fontWeight: 800, color: '#0f172a', marginBottom: 10 }}>Detail Kesepakatan (SK)</div>
+              <div style={{ paddingTop: 14, borderTop: '1px solid var(--border-subtle)' }}>
+                <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text-main)', marginBottom: 10 }}>Detail Kesepakatan (SK)</div>
                 <div style={formGrid}>
                   <Field label="Persen DP (%)"><input style={inputStyle} type="number" step="any" min={0} max={100} value={form.persenDp} onChange={(e) => setForm({ ...form, persenDp: e.target.value })} placeholder="50" /></Field>
                   <Field label="Durasi (Hari)"><input style={inputStyle} type="number" step="1" min={0} value={form.lamaPengerjaanHari} onChange={(e) => setForm({ ...form, lamaPengerjaanHari: e.target.value })} placeholder="21" /></Field>
-                  <Field label="Nominal DP (Preview)"><input style={{ ...inputStyle, background: '#f8fafc' }} value={fmtRupiah(nominalDpPreview)} readOnly /></Field>
-                  <Field label="Tanggal Jatuh Tempo (Preview)"><input style={{ ...inputStyle, background: '#f8fafc' }} value={tanggalJatuhTempoPreview} readOnly /></Field>
+                  <Field label="Nominal DP (Preview)"><input style={{ ...inputStyle, background: 'var(--surface-muted)' }} value={fmtRupiah(nominalDpPreview)} readOnly /></Field>
+                  <Field label="Tanggal Jatuh Tempo (Preview)"><input style={{ ...inputStyle, background: 'var(--surface-muted)' }} value={tanggalJatuhTempoPreview} readOnly /></Field>
                   <Field label="Potongan Denda Keterlambatan / Unit (Rp)"><input style={inputStyle} type="number" step="any" min={0} value={form.dendaPerUnit} onChange={(e) => setForm({ ...form, dendaPerUnit: e.target.value })} placeholder="Contoh: 5000" /></Field>
                   <div style={{ gridColumn: '1 / -1' }}><Field label="Klausul / Catatan Kesepakatan Tambahan"><textarea style={{ ...inputStyle, minHeight: 80, height: 'auto', resize: 'vertical' }} value={form.catatanKesepakatan} onChange={(e) => setForm({ ...form, catatanKesepakatan: e.target.value })} placeholder="Opsional" /></Field></div>
                 </div>
               </div>
             )}
 
-            <div style={{ paddingTop: 14, borderTop: '1px solid #eef2f7', display: 'grid', gap: 10 }}>
+            <div style={{ paddingTop: 14, borderTop: '1px solid var(--border-subtle)', display: 'grid', gap: 10 }}>
               <div>
-                <div style={{ fontSize: 13, fontWeight: 800, color: '#0f172a' }}>Tanda Tangan Digital (Opsional)</div>
-                <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>Tanda tangan akan ditampilkan pada blok tanda tangan cetak PDF mode lengkap.</div>
+                <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text-main)' }}>Tanda Tangan Digital (Opsional)</div>
+                <div style={{ fontSize: 11, color: 'var(--text-subtle)', marginTop: 2 }}>Tanda tangan akan ditampilkan pada blok tanda tangan cetak PDF mode lengkap.</div>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 12 }}>
                 <SignaturePad label="Tanda Tangan Pihak Pertama" value={form.ttdPihakPertama} onChange={(v) => setForm((p) => ({ ...p, ttdPihakPertama: v || '' }))} />
@@ -682,7 +682,7 @@ export default function ProcurementTab({
               </div>
             </div>
 
-            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap', paddingTop: 8, borderTop: '1px solid #eef2f7' }}>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap', paddingTop: 8, borderTop: '1px solid var(--border-subtle)' }}>
               <button type="button" style={buttonGhost} onClick={() => setView('menu')} disabled={busy}>Batal</button>
               <button type="submit" style={buttonPrimary(color)} disabled={busy || !canCreate}>{busy ? 'Menyimpan...' : 'Simpan PO'}</button>
             </div>
@@ -710,7 +710,7 @@ export default function ProcurementTab({
               <Info label="Approved By" value={detail.approvedBy || '-'} />
             </div>
 
-            <div style={{ overflowX: 'auto', border: '1px solid #eef2f7', borderRadius: 12, background: '#fff' }}>
+            <div style={{ overflowX: 'auto', border: '1px solid var(--border-subtle)', borderRadius: 12, background: 'var(--surface)' }}>
               <table style={{ ...tableStyle, minWidth: 620 }}>
                 <thead><tr><th style={th}>SKU</th><th style={th}>Nama Barang</th><th style={{ ...th, textAlign: 'right' }}>Qty Order</th><th style={{ ...th, textAlign: 'right' }}>Harga Satuan</th><th style={{ ...th, textAlign: 'right' }}>Total Nilai</th><th style={{ ...th, textAlign: 'right' }}>Realisasi</th></tr></thead>
                 <tbody>
@@ -742,11 +742,11 @@ export default function ProcurementTab({
               <Info label="Durasi & Jatuh Tempo" value={`${detail.lamaPengerjaanHari ?? 0} hari / ${detail.tanggalJatuhTempo || '-'}`} />
               <Info label="Catatan" value={detail.catatan || '-'} />
               <Info label="Approved At" value={detail.approvedAt ? new Date(detail.approvedAt).toLocaleString('id-ID') : '-'} />
-              <Info label="Alasan Tolak / Batal" value={detail.alasanTolak || '-'} accent={detail.alasanTolak ? '#b91c1c' : undefined} />
+              <Info label="Alasan Tolak / Batal" value={detail.alasanTolak || '-'} accent={detail.alasanTolak ? 'var(--danger)' : undefined} />
             </div>
 
-            <div style={{ borderTop: '1px solid #eef2f7', paddingTop: 12, display: 'grid', gap: 10 }}>
-              <div style={{ fontSize: 12, color: '#64748b', fontWeight: 700 }}>Tanda Tangan Digital (Pihak Pertama & Pihak Kedua)</div>
+            <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 12, display: 'grid', gap: 10 }}>
+              <div style={{ fontSize: 12, color: 'var(--text-subtle)', fontWeight: 700 }}>Tanda Tangan Digital (Pihak Pertama & Pihak Kedua)</div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 12 }}>
                 <SignaturePad label="Tanda Tangan Pihak Pertama" value={detailTtdPihakPertama} onChange={(v) => setDetailTtdPihakPertama(v || '')} disabled={savingTtd || busy} />
                 <SignaturePad label="Tanda Tangan Pihak Kedua" value={detailTtdPihakKedua} onChange={(v) => setDetailTtdPihakKedua(v || '')} disabled={savingTtd || busy} />
@@ -758,16 +758,16 @@ export default function ProcurementTab({
               </div>
             </div>
 
-            <div style={{ borderTop: '1px solid #eef2f7', paddingTop: 12, display: 'grid', gap: 10 }}>
-              <div style={{ fontSize: 12, color: '#64748b', fontWeight: 700 }}>Cetak PDF Resmi (Opsi A - Browser Print)</div>
+            <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 12, display: 'grid', gap: 10 }}>
+              <div style={{ fontSize: 12, color: 'var(--text-subtle)', fontWeight: 700 }}>Cetak PDF Resmi (Opsi A - Browser Print)</div>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <button type="button" className="wms-btn" style={{ minHeight: 36, padding: '8px 12px' }} onClick={() => window.open(`/procurement/print/${entity.toLowerCase()}/${detail.id}?mode=lengkap`, '_blank', 'noopener,noreferrer')}>PDF Lengkap</button>
                 <button type="button" className="wms-btn" style={{ minHeight: 36, padding: '8px 12px' }} onClick={() => window.open(`/procurement/print/${entity.toLowerCase()}/${detail.id}?mode=tanpa-harga`, '_blank', 'noopener,noreferrer')}>PDF Tanpa Harga</button>
               </div>
             </div>
 
-            <div style={{ borderTop: '1px solid #eef2f7', paddingTop: 12, display: 'grid', gap: 10 }}>
-              <div style={{ fontSize: 12, color: '#64748b', fontWeight: 700 }}>Link PDF Google Drive (Manual)</div>
+            <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 12, display: 'grid', gap: 10 }}>
+              <div style={{ fontSize: 12, color: 'var(--text-subtle)', fontWeight: 700 }}>Link PDF Google Drive (Manual)</div>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
                 <label style={{ ...lbl, flex: 1, minWidth: 240 }}>
                   <span>Tempel link Google Drive (setelah upload manual)</span>
@@ -777,24 +777,24 @@ export default function ProcurementTab({
               </div>
             </div>
 
-            <div style={{ borderTop: '1px solid #eef2f7', paddingTop: 12, display: 'grid', gap: 10 }}>
-              <div style={{ fontSize: 12, color: '#64748b', fontWeight: 700 }}>Kirim via WhatsApp</div>
+            <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 12, display: 'grid', gap: 10 }}>
+              <div style={{ fontSize: 12, color: 'var(--text-subtle)', fontWeight: 700 }}>Kirim via WhatsApp</div>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
                 <label style={{ ...lbl, width: 260 }}>
                   <span>No. WA Supplier (opsional)</span>
                   <input style={inputStyle} value={waPhone} onChange={(e) => setWaPhone(e.target.value)} placeholder="Contoh: 628123456789" />
                 </label>
-                <button type="button" className="wms-btn" style={{ minHeight: 38, padding: '8px 12px', borderColor: '#16a34a', color: '#166534', background: '#f0fdf4' }} onClick={openWhatsApp}>Kirim WhatsApp</button>
+                <button type="button" className="wms-btn" style={{ minHeight: 38, padding: '8px 12px', borderColor: 'var(--success)', color: 'var(--success)', background: '#f0fdf4' }} onClick={openWhatsApp}>Kirim WhatsApp</button>
               </div>
-              <div style={{ fontSize: 11, color: '#94a3b8' }}>Pesan WA berisi ringkasan dokumen (jumlah item & total qty) dan link PDF Google Drive (jika sudah diisi).</div>
+              <div style={{ fontSize: 11, color: 'var(--text-subtle)' }}>Pesan WA berisi ringkasan dokumen (jumlah item & total qty) dan link PDF Google Drive (jika sudah diisi).</div>
             </div>
 
             {manager && (
-              <div style={{ borderTop: '1px solid #eef2f7', paddingTop: 12, display: 'grid', gap: 10 }}>
-                <div style={{ fontSize: 12, color: '#64748b', fontWeight: 700 }}>Aksi Supervisor (SPV/SUPERVISOR/HOD/SUPER_ADMIN)</div>
+              <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 12, display: 'grid', gap: 10 }}>
+                <div style={{ fontSize: 12, color: 'var(--text-subtle)', fontWeight: 700 }}>Aksi Supervisor (SPV/SUPERVISOR/HOD/SUPER_ADMIN)</div>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  <button type="button" className="wms-btn" style={{ minHeight: 36, padding: '8px 12px', borderColor: '#16a34a', color: '#166534', background: '#f0fdf4' }} disabled={busy || !!detailActionBusy || detail.status !== 'PENDING_APPROVAL'} onClick={() => void runDetailAction('approve')}>{detailActionBusy === 'approve' ? 'Memproses...' : 'Setujui (Approve)'}</button>
-                  <button type="button" className="wms-btn" style={{ minHeight: 36, padding: '8px 12px', borderColor: '#f59e0b', color: '#92400e', background: '#fffbeb' }} disabled={busy || !!detailActionBusy || detail.status !== 'PENDING_APPROVAL'} onClick={() => void runDetailAction('reject')}>{detailActionBusy === 'reject' ? 'Memproses...' : 'Tolak (Reject)'}</button>
+                  <button type="button" className="wms-btn" style={{ minHeight: 36, padding: '8px 12px', borderColor: 'var(--success)', color: 'var(--success)', background: '#f0fdf4' }} disabled={busy || !!detailActionBusy || detail.status !== 'PENDING_APPROVAL'} onClick={() => void runDetailAction('approve')}>{detailActionBusy === 'approve' ? 'Memproses...' : 'Setujui (Approve)'}</button>
+                  <button type="button" className="wms-btn" style={{ minHeight: 36, padding: '8px 12px', borderColor: '#D97706', color: '#D97706', background: 'var(--surface)beb' }} disabled={busy || !!detailActionBusy || detail.status !== 'PENDING_APPROVAL'} onClick={() => void runDetailAction('reject')}>{detailActionBusy === 'reject' ? 'Memproses...' : 'Tolak (Reject)'}</button>
                   <button type="button" className="wms-btn wms-btn-danger" style={{ minHeight: 36, padding: '8px 12px' }} disabled={busy || !!detailActionBusy || detail.status === 'CANCELLED' || detail.status === 'COMPLETED'} onClick={() => void runDetailAction('cancel')}>{detailActionBusy === 'cancel' ? 'Memproses...' : 'Batalkan PO'}</button>
                 </div>
                 <label style={lbl}>
@@ -855,12 +855,12 @@ export default function ProcurementTab({
 
 function Info({ label, value, accent }: { label: string; value: React.ReactNode; accent?: string }) {
   return (
-    <div style={{ padding: '10px 12px', border: '1px solid #eef2f7', borderRadius: 10, background: '#fcfcfd' }}>
-      <div style={{ fontSize: 11, color: '#64748b', fontWeight: 600, marginBottom: 4 }}>{label}</div>
-      <div style={{ fontSize: 13, color: accent || '#0f172a', fontWeight: 700, whiteSpace: 'pre-wrap' }}>{value}</div>
+    <div style={{ padding: '10px 12px', border: '1px solid var(--border-subtle)', borderRadius: 10, background: 'var(--surface-muted)' }}>
+      <div style={{ fontSize: 11, color: 'var(--text-subtle)', fontWeight: 600, marginBottom: 4 }}>{label}</div>
+      <div style={{ fontSize: 13, color: accent || 'var(--text-main)', fontWeight: 700, whiteSpace: 'pre-wrap' }}>{value}</div>
     </div>
   );
 }
 
-const lbl: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: '#4b5563', fontWeight: 600 };
+const lbl: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--text-muted)', fontWeight: 600 };
 const numTd: React.CSSProperties = { ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' };

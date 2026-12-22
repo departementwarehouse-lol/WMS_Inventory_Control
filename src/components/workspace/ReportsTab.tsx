@@ -635,7 +635,7 @@ export default function ReportsTab({
           .wms-shell-sidebar, .wms-shell-topbar { display: none !important; }
           .wms-shell-main { margin-left: 0 !important; }
           .wms-shell-content { padding: 0 !important; }
-          body { background: #fff !important; }
+          body { background: var(--surface) !important; }
           .report-card { break-inside: avoid; }
         }
       `}</style>
@@ -644,12 +644,12 @@ export default function ReportsTab({
         {view !== 'categories' && (
           <button type="button" style={buttonGhost} onClick={() => setView(view === 'detail' ? 'submenus' : 'categories')}>← Kembali</button>
         )}
-        <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a' }}>
+        <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-main)' }}>
           Pusat Laporan
           {view !== 'categories' && effectiveCategory ? ` / ${effectiveCategory}` : ''}
           {view === 'detail' ? ` / ${activeItem.label}` : ''}
         </div>
-        <span style={{ fontSize: 10, fontWeight: 800, color, background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 999, padding: '2px 8px' }}>{entityLabel(entity)}</span>
+        <span style={{ fontSize: 10, fontWeight: 800, color, background: 'var(--surface)7ed', border: '1px solid var(--brand-border)', borderRadius: 999, padding: '2px 8px' }}>{entityLabel(entity)}</span>
       </div>
 
       {view === 'categories' && (
@@ -668,12 +668,12 @@ export default function ReportsTab({
                   style={{ ...panel, textAlign: 'left', cursor: 'pointer', display: 'grid', gap: 6, border: '1px solid rgba(226,232,240,0.9)' }}
                 >
                   <span style={iconBox(color)}><ReportIcon name={REPORT_ICONS[r.key] || 'file'} size={20} /></span>
-                  <div style={{ fontSize: 13, fontWeight: 800, color: '#0f172a' }}>{r.label}</div>
-                  <div style={{ fontSize: 11, color: '#64748b' }}>{r.desc}</div>
-                  <div style={{ fontSize: 10, fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{r.category}</div>
+                  <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text-main)' }}>{r.label}</div>
+                  <div style={{ fontSize: 11, color: 'var(--text-subtle)' }}>{r.desc}</div>
+                  <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-subtle)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{r.category}</div>
                 </button>
               ))}
-              {searchResults.length === 0 && <div style={{ ...panel, color: '#94a3b8', fontSize: 13 }}>Laporan tidak ditemukan.</div>}
+              {searchResults.length === 0 && <div style={{ ...panel, color: 'var(--text-subtle)', fontSize: 13 }}>Laporan tidak ditemukan.</div>}
             </div>
           ) : (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 12 }}>
@@ -688,10 +688,10 @@ export default function ReportsTab({
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'flex-start' }}>
                       <span style={iconBox(color)}><ReportIcon name={meta.icon} size={20} /></span>
-                      <span style={{ fontSize: 10, fontWeight: 800, color: '#475569', background: '#F1F5F9', border: '1px solid #E2E8F0', borderRadius: 999, padding: '2px 8px' }}>{group.items.length} laporan</span>
+                      <span style={{ fontSize: 10, fontWeight: 800, color: 'var(--text-muted)', background: 'var(--surface-muted)', border: '1px solid var(--border-subtle)', borderRadius: 999, padding: '2px 8px' }}>{group.items.length} laporan</span>
                     </div>
-                    <div style={{ fontSize: 13, fontWeight: 800, color: '#0f172a' }}>{group.category}</div>
-                    <div style={{ fontSize: 11, color: '#64748b' }}>{meta.description}</div>
+                    <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text-main)' }}>{group.category}</div>
+                    <div style={{ fontSize: 11, color: 'var(--text-subtle)' }}>{meta.description}</div>
                   </button>
                 );
               })}
@@ -710,11 +710,11 @@ export default function ReportsTab({
               style={{ ...panel, textAlign: 'left', cursor: 'pointer', display: 'grid', gap: 6, border: '1px solid rgba(226,232,240,0.9)' }}
             >
               <span style={iconBox(color)}><ReportIcon name={REPORT_ICONS[item.key] || 'file'} size={20} /></span>
-              <div style={{ fontSize: 13, fontWeight: 800, color: '#0f172a' }}>{item.label}</div>
-              <div style={{ fontSize: 11, color: '#64748b' }}>{item.desc}</div>
+              <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text-main)' }}>{item.label}</div>
+              <div style={{ fontSize: 11, color: 'var(--text-subtle)' }}>{item.desc}</div>
             </button>
           ))}
-          {!categoryData && <div style={{ ...panel, color: '#94a3b8', fontSize: 13 }}>Pilih kategori terlebih dahulu.</div>}
+          {!categoryData && <div style={{ ...panel, color: 'var(--text-subtle)', fontSize: 13 }}>Pilih kategori terlebih dahulu.</div>}
         </div>
       )}
 
@@ -723,10 +723,10 @@ export default function ReportsTab({
           <div style={panel}>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', alignItems: 'flex-start' }}>
               <div>
-                <div style={{ fontSize: 16, fontWeight: 800, color: '#0f172a' }}>{activeItem.label}</div>
-                <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>{activeItem.desc}</div>
+                <div style={{ fontSize: 16, fontWeight: 800, color: 'var(--text-main)' }}>{activeItem.label}</div>
+                <div style={{ fontSize: 12, color: 'var(--text-subtle)', marginTop: 2 }}>{activeItem.desc}</div>
               </div>
-              <div style={{ fontSize: 11, color: '#64748b', fontWeight: 600 }}>{entityLabel(entity)} · {periodLabel}</div>
+              <div style={{ fontSize: 11, color: 'var(--text-subtle)', fontWeight: 600 }}>{entityLabel(entity)} · {periodLabel}</div>
             </div>
 
             <div className="reports-chips" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginTop: 10 }}>
@@ -751,19 +751,19 @@ export default function ReportsTab({
             {activeReport === 'summary' ? (
               summaryData ? (
                 <div style={{ ...kpiGrid, gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
-                  <KpiCard label="VALUASI STOK (FIFO)" value={fmtRupiah(stok.totalNilaiFifo)} sub={`${fmtNum(stok.totalSku)} SKU · ${fmtNum(stok.totalQty)} unit`} accent="#047857" />
-                  <KpiCard label="INBOUND & QC" value={fmtNum(inbound.total)} sub={`${fmtNum(inbound.pendingQc)} menunggu QC · ${fmtNum(inbound.passed)} passed · ${fmtNum(inbound.rejected)} rejected`} accent="#C2410C" />
-                  <KpiCard label="OUTBOUND DO" value={fmtNum(outbound.totalDo)} sub={`KPI OTD ${fmtNum(outbound.otdPercent)}% · ${fmtNum(outbound.otdOnTime)} on-time · ${fmtNum(outbound.otdDelay)} delay`} accent="#1D4ED8" />
+                  <KpiCard label="VALUASI STOK (FIFO)" value={fmtRupiah(stok.totalNilaiFifo)} sub={`${fmtNum(stok.totalSku)} SKU · ${fmtNum(stok.totalQty)} unit`} accent="var(--success)" />
+                  <KpiCard label="INBOUND & QC" value={fmtNum(inbound.total)} sub={`${fmtNum(inbound.pendingQc)} menunggu QC · ${fmtNum(inbound.passed)} passed · ${fmtNum(inbound.rejected)} rejected`} accent="#D97706" />
+                  <KpiCard label="OUTBOUND DO" value={fmtNum(outbound.totalDo)} sub={`KPI OTD ${fmtNum(outbound.otdPercent)}% · ${fmtNum(outbound.otdOnTime)} on-time · ${fmtNum(outbound.otdDelay)} delay`} accent="#0B419C" />
                   <KpiCard label="STOCK OPNAME" value={fmtNum(opname.approved)} sub={`approved · selisih ${fmtNum(opname.totalSelisihApproved)} · ${fmtNum(opname.open)} open`} accent="#7C3AED" />
-                  <KpiCard label="PROCUREMENT" value={fmtNum(procurement.total)} sub={`${fmtNum(procurement.pending)} menunggu approval · ${fmtNum(procurement.approved)} approved`} accent="#B45309" />
+                  <KpiCard label="PROCUREMENT" value={fmtNum(procurement.total)} sub={`${fmtNum(procurement.pending)} menunggu approval · ${fmtNum(procurement.approved)} approved`} accent="#D97706" />
                 </div>
               ) : <Empty text={busy ? 'Memuat ringkasan...' : 'Belum ada data ringkasan.'} />
             ) : detailData ? (
               <div style={{ display: 'grid', gap: 12 }}>
                 {activeReport === 'kartu_stok' && (
-                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', padding: '8px 12px', border: '1px solid #eef2f7', borderRadius: 10, background: '#fcfcfd', fontSize: 12, color: '#475569' }}>
-                    <span>Saldo Awal: <b style={{ color: '#0f172a' }}>{fmtNum(Number(detailData.summary?.saldoAwal ?? 0))}</b></span>
-                    <span>Saldo Akhir: <b style={{ color: '#0f172a' }}>{fmtNum(Number(detailData.summary?.saldoAkhir ?? 0))}</b></span>
+                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', padding: '8px 12px', border: '1px solid var(--border-subtle)', borderRadius: 10, background: 'var(--surface-muted)', fontSize: 12, color: 'var(--text-muted)' }}>
+                    <span>Saldo Awal: <b style={{ color: 'var(--text-main)' }}>{fmtNum(Number(detailData.summary?.saldoAwal ?? 0))}</b></span>
+                    <span>Saldo Akhir: <b style={{ color: 'var(--text-main)' }}>{fmtNum(Number(detailData.summary?.saldoAkhir ?? 0))}</b></span>
                   </div>
                 )}
                 {activeReport.startsWith('fat_') && detailData.summary && Object.keys(detailData.summary).length > 0 && (
@@ -773,19 +773,19 @@ export default function ReportsTab({
                         key={key}
                         label={humanizeKey(key).toUpperCase()}
                         value={key === 'isBalanced' ? (Number(value) > 0 ? 'BALANCED' : 'TIDAK BALANCE') : formatSummaryValue(key, Number(value))}
-                        accent={key === 'isBalanced' ? (Number(value) > 0 ? '#047857' : '#B91C1C') : /netIncome|profit/i.test(key) ? '#047857' : '#1D4ED8'}
+                        accent={key === 'isBalanced' ? (Number(value) > 0 ? 'var(--success)' : 'var(--danger)') : /netIncome|profit/i.test(key) ? 'var(--success)' : '#0B419C'}
                       />
                     ))}
                   </div>
                 )}
-                <div style={{ overflowX: 'auto', border: '1px solid #e5e7eb', borderRadius: 10 }}>
+                <div style={{ overflowX: 'auto', border: '1px solid var(--border-subtle)', borderRadius: 10 }}>
                   <table style={tableStyle}>
                     <thead>
                       <tr>{columns.map((c) => <th key={c.key} style={{ ...th, textAlign: c.align || 'left' }}>{c.label}</th>)}</tr>
                     </thead>
                     <tbody>
                       {detailRows.length === 0 ? (
-                        <tr><td style={td} colSpan={Math.max(1, columns.length)}><span style={{ color: '#6b7280' }}>{detailData.message || 'Tidak ada data pada filter ini.'}</span></td></tr>
+                        <tr><td style={td} colSpan={Math.max(1, columns.length)}><span style={{ color: 'var(--text-subtle)' }}>{detailData.message || 'Tidak ada data pada filter ini.'}</span></td></tr>
                       ) : detailRows.map((r, idx) => (
                         <tr key={idx}>
                           {columns.map((c) => (
@@ -796,13 +796,13 @@ export default function ReportsTab({
                     </tbody>
                   </table>
                 </div>
-                <div style={{ fontSize: 11, color: '#94a3b8' }}>{detailRows.length} baris ditampilkan (maks 500).</div>
+                <div style={{ fontSize: 11, color: 'var(--text-subtle)' }}>{detailRows.length} baris ditampilkan (maks 500).</div>
                 {!activeReport.startsWith('fat_') && detailData.summary && Object.keys(detailData.summary).length > 0 && (
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                     {Object.entries(detailData.summary).map(([key, value]) => (
-                      <div key={key} style={{ padding: '8px 12px', border: '1px solid #eef2f7', borderRadius: 10, background: '#fcfcfd', minWidth: 140 }}>
-                        <div style={{ fontSize: 10, color: '#64748b', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>{humanizeKey(key)}</div>
-                        <div style={{ marginTop: 3, fontSize: 14, fontWeight: 800, color: '#0f172a', fontVariantNumeric: 'tabular-nums' }}>{formatSummaryValue(key, value)}</div>
+                      <div key={key} style={{ padding: '8px 12px', border: '1px solid var(--border-subtle)', borderRadius: 10, background: 'var(--surface-muted)', minWidth: 140 }}>
+                        <div style={{ fontSize: 10, color: 'var(--text-subtle)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>{humanizeKey(key)}</div>
+                        <div style={{ marginTop: 3, fontSize: 14, fontWeight: 800, color: 'var(--text-main)', fontVariantNumeric: 'tabular-nums' }}>{formatSummaryValue(key, value)}</div>
                       </div>
                     ))}
                   </div>
@@ -838,7 +838,7 @@ export default function ReportsTab({
               Sampai
               <input style={{ ...inputStyle, width: 145 }} type="date" value={draftTo} onChange={(e) => { setDraftTo(e.target.value); setDraftAllDates(false); }} />
             </label>
-            <button type="button" style={{ ...buttonGhost, ...(draftAllDates ? { borderColor: color, color, background: '#fff7ed' } : {}) }} onClick={() => setDraftAllDates(true)} disabled={busy}>Semua Periode</button>
+            <button type="button" style={{ ...buttonGhost, ...(draftAllDates ? { borderColor: color, color, background: 'var(--surface)7ed' } : {}) }} onClick={() => setDraftAllDates(true)} disabled={busy}>Semua Periode</button>
           </div>
 
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
@@ -891,20 +891,20 @@ export default function ReportsTab({
 function KpiCard({ label, value, sub, accent }: { label: string; value: string; sub?: string; accent: string }) {
   return (
     <div style={{ ...panel, padding: '14px 16px', minWidth: 0 }} className="report-card">
-      <div style={{ fontSize: 11, letterSpacing: '0.05em', color: '#64748b', fontWeight: 700 }}>{label}</div>
+      <div style={{ fontSize: 11, letterSpacing: '0.05em', color: 'var(--text-subtle)', fontWeight: 700 }}>{label}</div>
       <div style={{ marginTop: 6, fontSize: 24, fontWeight: 800, color: accent, lineHeight: 1.15, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>{value}</div>
-      {sub ? <div style={{ marginTop: 4, fontSize: 11, color: '#64748b', fontWeight: 600 }}>{sub}</div> : null}
+      {sub ? <div style={{ marginTop: 4, fontSize: 11, color: 'var(--text-subtle)', fontWeight: 600 }}>{sub}</div> : null}
     </div>
   );
 }
 
 function Empty({ text }: { text: string }) {
-  return <div style={{ padding: '24px 8px', textAlign: 'center', color: '#94a3b8', fontSize: 13 }}>{text}</div>;
+  return <div style={{ padding: '24px 8px', textAlign: 'center', color: 'var(--text-subtle)', fontSize: 13 }}>{text}</div>;
 }
 
-const filterLabel: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: '#4b5563', fontWeight: 600 };
+const filterLabel: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--text-muted)', fontWeight: 600 };
 const numTd: React.CSSProperties = { ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' };
-const chipStyle: React.CSSProperties = { display: 'inline-block', padding: '3px 9px', borderRadius: 999, fontSize: 11, fontWeight: 700, color: '#475569', background: '#F1F5F9', border: '1px solid #E2E8F0' };
+const chipStyle: React.CSSProperties = { display: 'inline-block', padding: '3px 9px', borderRadius: 999, fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', background: 'var(--surface-muted)', border: '1px solid var(--border-subtle)' };
 function iconBox(color: string): React.CSSProperties {
-  return { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 38, height: 38, borderRadius: 10, background: '#F8FAFC', border: '1px solid #EEF2F7', color };
+  return { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 38, height: 38, borderRadius: 10, background: 'var(--surface-muted)', border: '1px solid var(--border-subtle)', color };
 }

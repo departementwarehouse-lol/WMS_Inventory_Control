@@ -54,7 +54,7 @@ export default function WorkspaceNav({
       style={{
         marginTop: 6,
         marginBottom: 14,
-        borderBottom: '1px solid #e5e7eb',
+        borderBottom: '1px solid var(--border-subtle)',
         display: 'flex',
         alignItems: 'flex-end',
         justifyContent: 'space-between',
@@ -87,7 +87,7 @@ export default function WorkspaceNav({
                 border: 'none',
                 borderBottom: `2px solid ${isActive ? accentColor : 'transparent'}`,
                 background: 'transparent',
-                color: isActive ? accentColor : '#64748b',
+                color: isActive ? accentColor : 'var(--text-subtle)',
                 fontSize: 13,
                 fontWeight: isActive ? 700 : 600,
                 cursor: 'pointer',
@@ -112,9 +112,9 @@ export default function WorkspaceNav({
                     justifyContent: 'center',
                     fontSize: 10,
                     fontWeight: 800,
-                    background: item.badgeTone === 'danger' ? '#fef2f2' : item.badgeTone === 'warn' ? '#fff7ed' : '#f1f5f9',
-                    color: item.badgeTone === 'danger' ? '#b91c1c' : item.badgeTone === 'warn' ? '#c2410c' : '#475569',
-                    border: `1px solid ${item.badgeTone === 'danger' ? '#fecaca' : item.badgeTone === 'warn' ? '#fed7aa' : '#e2e8f0'}`,
+                    background: item.badgeTone === 'danger' ? 'var(--danger-soft)' : item.badgeTone === 'warn' ? 'var(--warning-soft)' : 'var(--surface-muted)',
+                    color: item.badgeTone === 'danger' ? 'var(--danger)' : item.badgeTone === 'warn' ? '#B45309' : 'var(--text-muted)',
+                    border: `1px solid ${item.badgeTone === 'danger' ? '#FECACA' : item.badgeTone === 'warn' ? '#FDE68A' : 'var(--border-subtle)'}`,
                     lineHeight: 1,
                   }}
                 >
@@ -131,7 +131,7 @@ export default function WorkspaceNav({
           type="button"
           onClick={() => setMenuOpen((v) => !v)}
           className="wms-btn"
-          style={{ minHeight: 36, padding: '7px 12px', fontSize: 13, color: '#475569', background: '#fff' }}
+          style={{ minHeight: 36, padding: '7px 12px', fontSize: 13 }}
           aria-haspopup="menu"
           aria-expanded={menuOpen}
         >
@@ -146,15 +146,15 @@ export default function WorkspaceNav({
               right: 0,
               top: 'calc(100% + 6px)',
               width: 280,
-              background: '#fff',
-              border: '1px solid #e5e7eb',
+              background: 'var(--surface-elevated)',
+              border: '1px solid var(--border-subtle)',
               borderRadius: 12,
-              boxShadow: '0 10px 24px rgba(15,23,42,0.10)',
+              boxShadow: 'var(--shadow-md)',
               padding: 6,
               zIndex: 30,
             }}
           >
-            <div style={{ padding: '8px 10px', fontSize: 11, fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: 0.4 }}>
+            <div style={{ padding: '8px 10px', fontSize: 11, fontWeight: 700, color: 'var(--text-subtle)', textTransform: 'uppercase', letterSpacing: 0.4 }}>
               Fitur Lanjutan
             </div>
             {soonItems.map((label) => (
@@ -169,12 +169,12 @@ export default function WorkspaceNav({
                   gap: 10,
                   padding: '10px 10px',
                   borderRadius: 8,
-                  color: '#64748b',
+                  color: 'var(--text-subtle)',
                   fontSize: 13,
                 }}
               >
                 <span>{label}</span>
-                <span style={{ fontSize: 10, fontWeight: 700, color: '#94a3b8', background: '#f8fafc', border: '1px solid #e2e8f0', padding: '2px 6px', borderRadius: 999, whiteSpace: 'nowrap' }}>
+                <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-subtle)', background: 'var(--surface-muted)', border: '1px solid var(--border-subtle)', padding: '2px 6px', borderRadius: 999, whiteSpace: 'nowrap' }}>
                   Segera Hadir
                 </span>
               </div>

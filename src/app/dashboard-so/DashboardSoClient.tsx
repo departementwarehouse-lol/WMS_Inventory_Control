@@ -85,7 +85,7 @@ export default function DashboardSoClient({ user }: { user: SessionUser }) {
                   { key: 'EPIC', label: 'CV EPIC' },
                   { key: 'GEA', label: 'PT GEA' },
                 ] as const).map((opt) => (
-                  <button key={opt.key} type="button" onClick={() => setEntity(opt.key)} style={{ ...chipBtn, borderColor: entity === opt.key ? '#0f172a' : '#d1d5db', background: entity === opt.key ? '#0f172a' : '#fff', color: entity === opt.key ? '#fff' : '#374151' }}>
+                  <button key={opt.key} type="button" onClick={() => setEntity(opt.key)} style={{ ...chipBtn, borderColor: entity === opt.key ? 'var(--text-main)' : 'var(--border-strong)', background: entity === opt.key ? 'var(--text-main)' : 'var(--surface)', color: entity === opt.key ? 'var(--surface)' : 'var(--text-muted)' }}>
                     {opt.label}
                   </button>
                 ))}
@@ -105,19 +105,19 @@ export default function DashboardSoClient({ user }: { user: SessionUser }) {
 
       <section style={{ marginTop: 16 }}>
         <div style={kpiGrid}>
-          <Kpi label="Total Sesi/Baris SO" value={fmtNum(k.totalRows)} color="#0f172a" />
-          <Kpi label="Pending Approval" value={fmtNum(k.pendingApproval)} color="#B45309" />
-          <Kpi label="Approved" value={fmtNum(k.approved)} color="#047857" />
-          <Kpi label="Akurasi SO" value={fmtPct(k.akurasi)} color="#1D4ED8" />
-          <Kpi label="Total Selisih Fisik (Qty)" value={fmtNum(k.totalSelisihFisik)} color="#B91C1C" />
+          <Kpi label="Total Sesi/Baris SO" value={fmtNum(k.totalRows)} color="var(--text-main)" />
+          <Kpi label="Pending Approval" value={fmtNum(k.pendingApproval)} color="#D97706" />
+          <Kpi label="Approved" value={fmtNum(k.approved)} color="var(--success)" />
+          <Kpi label="Akurasi SO" value={fmtPct(k.akurasi)} color="#0B419C" />
+          <Kpi label="Total Selisih Fisik (Qty)" value={fmtNum(k.totalSelisihFisik)} color="var(--danger)" />
         </div>
       </section>
 
       <section style={{ ...panel, marginTop: 16 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           <div>
-            <h2 style={{ margin: 0, fontSize: 14, fontWeight: 800, color: '#0f172a' }}>Tabel Pemantauan SO</h2>
-            <p style={{ margin: '4px 0 0', fontSize: 12, color: '#64748b' }}>{loading ? 'Memuat data...' : `Menampilkan ${rows.length} baris SO periode ${periode}`}</p>
+            <h2 style={{ margin: 0, fontSize: 14, fontWeight: 800, color: 'var(--text-main)' }}>Tabel Pemantauan SO</h2>
+            <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--text-subtle)' }}>{loading ? 'Memuat data...' : `Menampilkan ${rows.length} baris SO periode ${periode}`}</p>
           </div>
         </div>
 
@@ -139,7 +139,7 @@ export default function DashboardSoClient({ user }: { user: SessionUser }) {
             </thead>
             <tbody>
               {paged.length === 0 ? (
-                <tr><td style={td} colSpan={10}><span style={{ color: '#6b7280' }}>{loading ? 'Memuat data...' : 'Belum ada data SO untuk filter ini.'}</span></td></tr>
+                <tr><td style={td} colSpan={10}><span style={{ color: 'var(--text-subtle)' }}>{loading ? 'Memuat data...' : 'Belum ada data SO untuk filter ini.'}</span></td></tr>
               ) : paged.map((r) => {
                 const status = String(r.statusRekonsiliasi || '').toUpperCase();
                 const isApproved = ['APPROVED', 'SELESAI', 'DONE', 'RECONCILED'].includes(status);
@@ -152,13 +152,13 @@ export default function DashboardSoClient({ user }: { user: SessionUser }) {
                     <td style={{ ...td, whiteSpace: 'normal', minWidth: 180 }}>{r.namaBarang || '-'}</td>
                     <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtNum(r.stokSistem)}</td>
                     <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtNum(r.stokFisik)}</td>
-                    <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontWeight: 700, color: r.selisih === 0 ? '#64748b' : r.selisih < 0 ? '#B91C1C' : '#047857' }}>{fmtNum(r.selisih)}</td>
+                    <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontWeight: 700, color: r.selisih === 0 ? 'var(--text-subtle)' : r.selisih < 0 ? 'var(--danger)' : 'var(--success)' }}>{fmtNum(r.selisih)}</td>
                     <td style={td}>
-                      <span style={{ display:'inline-block', padding:'3px 10px', borderRadius:999, fontSize:11, fontWeight:800, color: isApproved ? '#047857' : isPending ? '#B45309' : '#475569', background: isApproved ? '#ecfdf5' : isPending ? '#fffbeb' : '#f8fafc', border: `1px solid ${isApproved ? '#bbf7d0' : isPending ? '#fde68a' : '#e2e8f0'}` }}>
+                      <span style={{ display:'inline-block', padding:'3px 10px', borderRadius:999, fontSize:11, fontWeight:800, color: isApproved ? 'var(--success)' : isPending ? '#D97706' : 'var(--text-muted)', background: isApproved ? '#ecfdf5' : isPending ? 'var(--surface)beb' : 'var(--surface-muted)', border: `1px solid ${isApproved ? '#bbf7d0' : isPending ? '#fde68a' : 'var(--border-subtle)'}` }}>
                         {status || 'OPEN'}
                       </span>
                     </td>
-                    <td style={{ ...td, whiteSpace: 'normal', minWidth: 200 }}>{r.alasanSelisih || <span style={{ color: '#94a3b8' }}>-</span>}</td>
+                    <td style={{ ...td, whiteSpace: 'normal', minWidth: 200 }}>{r.alasanSelisih || <span style={{ color: 'var(--text-subtle)' }}>-</span>}</td>
                     <td style={td}>
                       <a href={`/${r.entity.toLowerCase()}?tab=opname`} className="wms-btn" style={{ minHeight: 30, padding: '5px 10px', fontSize: 11, textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}>Detail Opname</a>
                     </td>
@@ -177,23 +177,23 @@ export default function DashboardSoClient({ user }: { user: SessionUser }) {
 function Kpi({ label, value, color }: { label: string; value: string; color: string }) {
   return (
     <div style={panel}>
-      <div style={{ fontSize: 11, color: '#64748b', fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.3 }}>{label}</div>
+      <div style={{ fontSize: 11, color: 'var(--text-subtle)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.3 }}>{label}</div>
       <div style={{ marginTop: 6, fontSize: 24, fontWeight: 800, color, lineHeight: 1.15, fontVariantNumeric: 'tabular-nums' }}>{value}</div>
     </div>
   );
 }
 
-const panel: React.CSSProperties = { background: '#fff', border: '1px solid #e5e7eb', borderRadius: 12, padding: 16 };
+const panel: React.CSSProperties = { background: 'var(--surface)', border: '1px solid var(--border-subtle)', borderRadius: 12, padding: 16 };
 const kpiGrid: React.CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 };
-const label: React.CSSProperties = { fontSize: 12, color: '#4b5563', fontWeight: 600, marginBottom: 6 };
-const labelWrap: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: '#4b5563', fontWeight: 600 };
-const input: React.CSSProperties = { minHeight: 38, padding: '8px 10px', borderRadius: 10, border: '1px solid #D7DFE8', fontSize: 13, background: '#fff' };
-const chipBtn: React.CSSProperties = { minHeight: 34, padding: '6px 12px', borderRadius: 999, border: '1px solid #d1d5db', background: '#fff', fontSize: 12, fontWeight: 700, cursor: 'pointer' };
+const label: React.CSSProperties = { fontSize: 12, color: 'var(--text-muted)', fontWeight: 600, marginBottom: 6 };
+const labelWrap: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--text-muted)', fontWeight: 600 };
+const input: React.CSSProperties = { minHeight: 38, padding: '8px 10px', borderRadius: 10, border: '1px solid var(--border-strong)', fontSize: 13, background: 'var(--surface)' };
+const chipBtn: React.CSSProperties = { minHeight: 34, padding: '6px 12px', borderRadius: 999, border: '1px solid var(--border-strong)', background: 'var(--surface)', fontSize: 12, fontWeight: 700, cursor: 'pointer' };
 const table: React.CSSProperties = { width: '100%', borderCollapse: 'collapse', fontSize: 13, minWidth: 980 };
-const th: React.CSSProperties = { textAlign: 'left', padding: '10px 10px', borderBottom: '1px solid #e5e7eb', color: '#64748b', fontSize: 11, fontWeight: 800, whiteSpace: 'nowrap' };
-const td: React.CSSProperties = { padding: '10px 10px', borderBottom: '1px solid #f1f5f9', color: '#1F2937', verticalAlign: 'top', whiteSpace: 'nowrap' };
+const th: React.CSSProperties = { textAlign: 'left', padding: '10px 10px', borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-subtle)', fontSize: 11, fontWeight: 800, whiteSpace: 'nowrap' };
+const td: React.CSSProperties = { padding: '10px 10px', borderBottom: '1px solid var(--surface-muted)', color: 'var(--text-main)', verticalAlign: 'top', whiteSpace: 'nowrap' };
 
 function entityPill(entity: 'EPIC' | 'GEA'): React.CSSProperties {
   const isEpic = entity === 'EPIC';
-  return { display: 'inline-block', padding: '3px 10px', borderRadius: 999, fontSize: 11, fontWeight: 800, color: isEpic ? '#C2410C' : '#1D4ED8', background: isEpic ? '#FFF7ED' : '#EFF6FF', border: `1px solid ${isEpic ? '#FED7AA' : '#BFDBFE'}` };
+  return { display: 'inline-block', padding: '3px 10px', borderRadius: 999, fontSize: 11, fontWeight: 800, color: isEpic ? '#D97706' : '#0B419C', background: isEpic ? 'var(--brand-soft)' : 'var(--brand-soft)', border: `1px solid ${isEpic ? 'var(--brand-border)' : 'var(--brand-border)'}` };
 }

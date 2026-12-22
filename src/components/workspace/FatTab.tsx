@@ -549,11 +549,11 @@ export default function FatTab({
         {view !== 'menu' && (
           <button type="button" style={buttonGhost} onClick={() => setView('menu')}>← Kembali</button>
         )}
-        <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a' }}>
+        <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-main)' }}>
           FAT / Akuntansi{view !== 'menu' ? ` / ${viewLabel}` : ''}
         </div>
-        <span style={{ fontSize: 10, fontWeight: 800, color, background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 999, padding: '2px 8px' }}>{entityLabel}</span>
-        <span style={{ fontSize: 10, fontWeight: 700, color: '#64748b' }}>{user.namaLengkap}</span>
+        <span style={{ fontSize: 10, fontWeight: 800, color, background: 'var(--surface)7ed', border: '1px solid var(--brand-border)', borderRadius: 999, padding: '2px 8px' }}>{entityLabel}</span>
+        <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-subtle)' }}>{user.namaLengkap}</span>
       </div>
 
       {view === 'menu' && (
@@ -577,9 +577,9 @@ export default function FatTab({
               style={{ ...panel, textAlign: 'left', cursor: 'pointer', display: 'grid', gap: 8, border: '1px solid rgba(226,232,240,0.9)' }}
             >
               <span style={iconBox(color)}><FatIcon name={m.icon} size={20} /></span>
-              <div style={{ fontSize: 13, fontWeight: 800, color: '#0f172a' }}>{m.label}</div>
-              <div style={{ fontSize: 11, color: '#64748b' }}>{m.desc}</div>
-              <div style={{ fontSize: 10, fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+              <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text-main)' }}>{m.label}</div>
+              <div style={{ fontSize: 11, color: 'var(--text-subtle)' }}>{m.desc}</div>
+              <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-subtle)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                 {m.key === 'accounts' ? `${accounts.length} akun` : m.key === 'journals' ? `${journals.length} jurnal` : m.key === 'ar' || m.key === 'ap' ? 'Faktur & pelunasan' : m.key === 'tax' ? 'PPN & PPh' : 'Per akun'}
               </div>
             </button>
@@ -612,7 +612,7 @@ export default function FatTab({
                     <td style={td}>
                       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                         <button type="button" style={smallBtn(color)} onClick={() => openEditAccount(a)} disabled={busy}>Edit</button>
-                        <button type="button" style={{ ...smallBtn(a.isActive ? '#B91C1C' : '#047857'), color: a.isActive ? '#B91C1C' : '#047857' }} onClick={() => void toggleAccountActive(a)} disabled={busy}>{a.isActive ? 'Nonaktifkan' : 'Aktifkan'}</button>
+                        <button type="button" style={{ ...smallBtn(a.isActive ? 'var(--danger)' : 'var(--success)'), color: a.isActive ? 'var(--danger)' : 'var(--success)' }} onClick={() => void toggleAccountActive(a)} disabled={busy}>{a.isActive ? 'Nonaktifkan' : 'Aktifkan'}</button>
                       </div>
                     </td>
                   </tr>
@@ -626,7 +626,7 @@ export default function FatTab({
       {view === 'journals' && (
         <div style={panel}>
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
-            <div style={{ fontSize: 13, fontWeight: 800, color: '#0f172a' }}>Jurnal Umum</div>
+            <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text-main)' }}>Jurnal Umum</div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <button type="button" style={buttonGhost} onClick={() => setJournalImportOpen(true)}>Import Jurnal</button>
               <button type="button" style={buttonPrimary(color)} onClick={openCreateJournal}>+ Buat Jurnal</button>
@@ -646,9 +646,9 @@ export default function FatTab({
                     <td style={numTd}>{fmtRupiah(j.totalCredit)}</td>
                     <td style={td}>
                       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                        {j.status === 'DRAFT' && <button type="button" style={smallBtn('#047857')} onClick={() => setJournalAction({ row: j, action: 'POST' })} disabled={busy}>Posting</button>}
-                        {j.status !== 'VOID' && <button type="button" style={{ ...smallBtn('#B91C1C'), color: '#B91C1C' }} onClick={() => setJournalAction({ row: j, action: 'VOID' })} disabled={busy}>Void</button>}
-                        {j.status === 'VOID' && <span style={{ color: '#94a3b8', fontSize: 12 }}>-</span>}
+                        {j.status === 'DRAFT' && <button type="button" style={smallBtn('var(--success)')} onClick={() => setJournalAction({ row: j, action: 'POST' })} disabled={busy}>Posting</button>}
+                        {j.status !== 'VOID' && <button type="button" style={{ ...smallBtn('var(--danger)'), color: 'var(--danger)' }} onClick={() => setJournalAction({ row: j, action: 'VOID' })} disabled={busy}>Void</button>}
+                        {j.status === 'VOID' && <span style={{ color: 'var(--text-subtle)', fontSize: 12 }}>-</span>}
                       </div>
                     </td>
                   </tr>
@@ -673,20 +673,20 @@ export default function FatTab({
           </div>
 
           {ledgerLoading ? (
-            <div style={{ padding: '18px 8px', color: '#94a3b8', fontSize: 13 }}>Memuat buku besar...</div>
+            <div style={{ padding: '18px 8px', color: 'var(--text-subtle)', fontSize: 13 }}>Memuat buku besar...</div>
           ) : !ledger ? (
-            <div style={{ padding: '18px 8px', color: '#94a3b8', fontSize: 13 }}>Belum ada data. Klik Ubah Filter lalu Tampilkan.</div>
+            <div style={{ padding: '18px 8px', color: 'var(--text-subtle)', fontSize: 13 }}>Belum ada data. Klik Ubah Filter lalu Tampilkan.</div>
           ) : (
             <div style={{ display: 'grid', gap: 12 }}>
               {ledger.account && (
-                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', fontSize: 12, color: '#475569' }}>
-                  <span>Akun: <b style={{ color: '#0f172a' }}>{ledger.account.code} — {ledger.account.name}</b></span>
-                  <span>Saldo Awal: <b style={{ color: '#0f172a' }}>{fmtNum(ledger.openingBalance)}</b></span>
-                  <span>Total Debit: <b style={{ color: '#047857' }}>{fmtRupiah(ledger.totals.debit)}</b></span>
-                  <span>Total Kredit: <b style={{ color: '#b45309' }}>{fmtRupiah(ledger.totals.credit)}</b></span>
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', fontSize: 12, color: 'var(--text-muted)' }}>
+                  <span>Akun: <b style={{ color: 'var(--text-main)' }}>{ledger.account.code} — {ledger.account.name}</b></span>
+                  <span>Saldo Awal: <b style={{ color: 'var(--text-main)' }}>{fmtNum(ledger.openingBalance)}</b></span>
+                  <span>Total Debit: <b style={{ color: 'var(--success)' }}>{fmtRupiah(ledger.totals.debit)}</b></span>
+                  <span>Total Kredit: <b style={{ color: '#D97706' }}>{fmtRupiah(ledger.totals.credit)}</b></span>
                 </div>
               )}
-              <div style={{ overflowX: 'auto', border: '1px solid #e5e7eb', borderRadius: 10 }}>
+              <div style={{ overflowX: 'auto', border: '1px solid var(--border-subtle)', borderRadius: 10 }}>
                 <table style={tableStyle}>
                   <thead><tr><th style={th}>Tanggal</th><th style={th}>No Jurnal</th><th style={th}>Keterangan</th><th style={th}>Memo</th><th style={{ ...th, textAlign: 'right' }}>Debit</th><th style={{ ...th, textAlign: 'right' }}>Kredit</th><th style={{ ...th, textAlign: 'right' }}>Saldo</th></tr></thead>
                   <tbody>
@@ -706,8 +706,8 @@ export default function FatTab({
               </div>
 
               <div>
-                <div style={{ fontSize: 13, fontWeight: 800, color: '#0f172a', marginBottom: 8 }}>Neraca Saldo (s.d. akhir periode)</div>
-                <div style={{ overflowX: 'auto', border: '1px solid #e5e7eb', borderRadius: 10 }}>
+                <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text-main)', marginBottom: 8 }}>Neraca Saldo (s.d. akhir periode)</div>
+                <div style={{ overflowX: 'auto', border: '1px solid var(--border-subtle)', borderRadius: 10 }}>
                   <table style={tableStyle}>
                     <thead><tr><th style={th}>Kode</th><th style={th}>Akun</th><th style={th}>Normal</th><th style={{ ...th, textAlign: 'right' }}>Debit</th><th style={{ ...th, textAlign: 'right' }}>Kredit</th><th style={{ ...th, textAlign: 'right' }}>Saldo</th></tr></thead>
                     <tbody>
@@ -733,7 +733,7 @@ export default function FatTab({
       {(view === 'ar' || view === 'ap') && (
         <div style={panel}>
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
-            <div style={{ fontSize: 13, fontWeight: 800, color: '#0f172a' }}>{view === 'ar' ? 'Faktur Penjualan (AR)' : 'Faktur Pembelian (AP)'}</div>
+            <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text-main)' }}>{view === 'ar' ? 'Faktur Penjualan (AR)' : 'Faktur Pembelian (AP)'}</div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <button type="button" style={buttonGhost} onClick={() => { setInvoiceFilterDraft(invoiceFilters); setInvoiceFilterOpen(true); }}>Filter</button>
               <button type="button" style={buttonGhost} onClick={() => setInvoiceImportOpen(true)}>Import Faktur</button>
@@ -762,7 +762,7 @@ export default function FatTab({
                     <td style={{ ...td, fontWeight: 700 }}>
                       <div>{inv.invoiceNo}</div>
                       {inv.journalNo ? (
-                        <div style={{ marginTop: 3, fontSize: 10, fontWeight: 700, color: '#1D4ED8', background: '#EFF6FF', border: '1px solid #BFDBFE', borderRadius: 999, padding: '1px 7px', display: 'inline-block' }}>{inv.journalNo}</div>
+                        <div style={{ marginTop: 3, fontSize: 10, fontWeight: 700, color: '#0B419C', background: 'var(--brand-soft)', border: '1px solid var(--brand-border)', borderRadius: 999, padding: '1px 7px', display: 'inline-block' }}>{inv.journalNo}</div>
                       ) : null}
                     </td>
                     <td style={td}>{inv.date}</td>
@@ -777,7 +777,7 @@ export default function FatTab({
                           <button type="button" style={smallBtn(color)} onClick={() => setPaymentModal({ invoice: inv, date: todayWitaIso(), method: 'TRANSFER', cashAccountId: '', amount: String(Math.max(0, inv.totalAmount - inv.paidAmount)), notes: '' })}>Pelunasan</button>
                         )}
                         {inv.status !== 'VOID' && inv.paidAmount <= 0 && (
-                          <button type="button" style={{ ...smallBtn('#B91C1C'), color: '#B91C1C' }} onClick={() => setVoidModal(inv)}>Void</button>
+                          <button type="button" style={{ ...smallBtn('var(--danger)'), color: 'var(--danger)' }} onClick={() => setVoidModal(inv)}>Void</button>
                         )}
                         {inv.status !== 'VOID' && (
                           <a href={`/fat/print/${entity.toLowerCase()}/${inv.id}`} target="_blank" rel="noreferrer" style={{ ...buttonGhost, minHeight: 32, padding: '4px 10px', fontSize: 12, textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}>Cetak</a>
@@ -795,7 +795,7 @@ export default function FatTab({
       {view === 'tax' && (
         <div style={panel}>
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
-            <div style={{ fontSize: 13, fontWeight: 800, color: '#0f172a' }}>Perpajakan (PPN &amp; PPh)</div>
+            <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text-main)' }}>Perpajakan (PPN &amp; PPh)</div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <button type="button" style={buttonGhost} onClick={() => { setTaxFilterDraft(taxFilters); setTaxFilterOpen(true); }}>Filter</button>
               <button type="button" style={buttonGhost} onClick={() => setTaxImportOpen(true)}>Import Pajak / NSFP</button>
@@ -820,7 +820,7 @@ export default function FatTab({
               <tbody>
                 {taxLoading ? <tr><td style={td} colSpan={10}>Memuat data pajak...</td></tr> : taxRecords.length === 0 ? <tr><td style={td} colSpan={10}>Belum ada catatan pajak.</td></tr> : taxRecords.map((t) => (
                   <tr key={t.id}>
-                    <td style={{ ...td, fontWeight: 700 }}>{t.invoiceNo}<div style={{ fontSize: 10, color: '#64748b', fontWeight: 600 }}>{t.invoiceDate} · {t.invoiceType}</div></td>
+                    <td style={{ ...td, fontWeight: 700 }}>{t.invoiceNo}<div style={{ fontSize: 10, color: 'var(--text-subtle)', fontWeight: 600 }}>{t.invoiceDate} · {t.invoiceType}</div></td>
                     <td style={td}>{t.partnerName || '-'}</td>
                     <td style={td}>{t.taxType}</td>
                     <td style={td}>{t.nsfp || '-'}</td>
@@ -892,7 +892,7 @@ export default function FatTab({
             <Field label="Source ID (opsional)"><input style={inputStyle} value={journalHeader.sourceId} onChange={(e) => setJournalHeader({ ...journalHeader, sourceId: e.target.value })} /></Field>
           </div>
 
-          <div style={{ overflowX: 'auto', border: '1px solid #e5e7eb', borderRadius: 10 }}>
+          <div style={{ overflowX: 'auto', border: '1px solid var(--border-subtle)', borderRadius: 10 }}>
             <table style={tableStyle}>
               <thead><tr><th style={th}>Akun</th><th style={th}>Memo</th><th style={{ ...th, textAlign: 'right' }}>Debit</th><th style={{ ...th, textAlign: 'right' }}>Kredit</th><th style={th}>Aksi</th></tr></thead>
               <tbody>
@@ -914,9 +914,9 @@ export default function FatTab({
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
             <button type="button" style={buttonGhost} onClick={() => setJournalLines((prev) => [...prev, emptyJournalLine()])}>+ Tambah Baris</button>
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', fontSize: 12, fontWeight: 700 }}>
-              <span style={{ color: '#047857' }}>Debit: {fmtRupiah(journalTotals.debit)}</span>
-              <span style={{ color: '#b45309' }}>Kredit: {fmtRupiah(journalTotals.credit)}</span>
-              <span style={{ color: journalTotals.balanced ? '#047857' : '#B91C1C' }}>{journalTotals.balanced ? 'Seimbang' : 'Belum seimbang'}</span>
+              <span style={{ color: 'var(--success)' }}>Debit: {fmtRupiah(journalTotals.debit)}</span>
+              <span style={{ color: '#D97706' }}>Kredit: {fmtRupiah(journalTotals.credit)}</span>
+              <span style={{ color: journalTotals.balanced ? 'var(--success)' : 'var(--danger)' }}>{journalTotals.balanced ? 'Seimbang' : 'Belum seimbang'}</span>
             </div>
           </div>
         </div>
@@ -934,7 +934,7 @@ export default function FatTab({
         danger={journalAction?.action === 'VOID'}
         maxWidth={520}
       >
-        <div style={{ fontSize: 13, color: '#475569' }}>
+        <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>
           {journalAction?.action === 'POST' ? 'Jurnal akan diposting dan masuk ke Buku Besar / Neraca Saldo.' : 'Jurnal akan di-VOID dan tidak dihitung di Buku Besar.'}
         </div>
       </DialogModal>
@@ -959,7 +959,7 @@ export default function FatTab({
             <label style={filterLabel}>Bulan<input style={{ ...inputStyle, width: 145 }} type="month" value={ledgerDraft.month} onChange={(e) => setLedgerDraft({ ...ledgerDraft, month: e.target.value })} /></label>
             <label style={filterLabel}>Dari<input style={{ ...inputStyle, width: 140 }} type="date" value={ledgerDraft.from} onChange={(e) => setLedgerDraft({ ...ledgerDraft, from: e.target.value })} /></label>
             <label style={filterLabel}>Sampai<input style={{ ...inputStyle, width: 140 }} type="date" value={ledgerDraft.to} onChange={(e) => setLedgerDraft({ ...ledgerDraft, to: e.target.value })} /></label>
-            <button type="button" style={{ ...buttonGhost, ...(ledgerDraft.from || ledgerDraft.to ? { borderColor: color, color, background: '#fff7ed' } : {}) }} onClick={() => setLedgerDraft({ ...ledgerDraft, from: '', to: '' })}>Semua Periode</button>
+            <button type="button" style={{ ...buttonGhost, ...(ledgerDraft.from || ledgerDraft.to ? { borderColor: color, color, background: 'var(--surface)7ed' } : {}) }} onClick={() => setLedgerDraft({ ...ledgerDraft, from: '', to: '' })}>Semua Periode</button>
           </div>
         </div>
       </DialogModal>
@@ -1016,7 +1016,7 @@ export default function FatTab({
             <Field label="Catatan"><input style={inputStyle} value={invoiceHeader.notes} onChange={(e) => setInvoiceHeader({ ...invoiceHeader, notes: e.target.value })} /></Field>
           </div>
 
-          <div style={{ overflowX: 'auto', border: '1px solid #e5e7eb', borderRadius: 10 }}>
+          <div style={{ overflowX: 'auto', border: '1px solid var(--border-subtle)', borderRadius: 10 }}>
             <table style={tableStyle}>
               <thead><tr><th style={th}>SKU</th><th style={th}>Nama Barang</th><th style={{ ...th, textAlign: 'right' }}>Qty</th><th style={{ ...th, textAlign: 'right' }}>Harga</th><th style={{ ...th, textAlign: 'right' }}>Subtotal</th><th style={th}>Aksi</th></tr></thead>
               <tbody>
@@ -1084,7 +1084,7 @@ export default function FatTab({
         danger
         maxWidth={520}
       >
-        <div style={{ fontSize: 13, color: '#475569' }}>Status faktur akan menjadi VOID dan tidak dihitung pada laporan aktif.</div>
+        <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>Status faktur akan menjadi VOID dan tidak dihitung pada laporan aktif.</div>
       </DialogModal>
 
       <DialogModal
@@ -1258,8 +1258,8 @@ export default function FatTab({
 }
 
 function iconBox(color: string): React.CSSProperties {
-  return { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 38, height: 38, borderRadius: 10, background: '#F8FAFC', border: '1px solid #EEF2F7', color };
+  return { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 38, height: 38, borderRadius: 10, background: 'var(--surface-muted)', border: '1px solid var(--border-subtle)', color };
 }
-const filterLabel: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: '#4b5563', fontWeight: 600 };
+const filterLabel: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--text-muted)', fontWeight: 600 };
 const numTd: React.CSSProperties = { ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' };
-const chipStyle: React.CSSProperties = { display: 'inline-block', padding: '3px 9px', borderRadius: 999, fontSize: 11, fontWeight: 700, color: '#475569', background: '#F1F5F9', border: '1px solid #E2E8F0' };
+const chipStyle: React.CSSProperties = { display: 'inline-block', padding: '3px 9px', borderRadius: 999, fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', background: 'var(--surface-muted)', border: '1px solid var(--border-subtle)' };

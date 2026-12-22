@@ -453,24 +453,24 @@ export default function OutboundTab({
   return (
     <section style={{ marginTop: 14 }}>
       <div style={{ ...panel, padding: '12px 16px', marginBottom: 12 }}>
-        <div style={{ fontSize: 12, fontWeight: 800, color: '#0f172a', marginBottom: 8 }}>Penyelesaian DO / PO</div>
+        <div style={{ fontSize: 12, fontWeight: 800, color: 'var(--text-main)', marginBottom: 8 }}>Penyelesaian DO / PO</div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
           <SmallKpiCard label="TOTAL DO" value={fmtNum(totalDoCount)} accent={color} sub="No. DO unik" />
-          <SmallKpiCard label="SELESAI" value={fmtNum(selesaiCount)} accent="#047857" sub="Status DELIVERED" />
-          <SmallKpiCard label="AKTIF" value={fmtNum(aktifCount)} accent="#C2410C" sub="DRAFT + PICKED + DISPATCHED" />
-          <SmallKpiCard label="% SELESAI" value={`${persenSelesai.toLocaleString('id-ID', { maximumFractionDigits: 2 })}%`} accent="#1D4ED8" sub={`${fmtNum(selesaiCount)} dari ${fmtNum(totalDoCount)} DO`} />
-          <SmallKpiCard label="TEPAT WAKTU VS TERLAMBAT" value={`${fmtNum(tepatWaktuCount)} / ${fmtNum(terlambatCount)}`} accent={terlambatCount > 0 ? '#B45309' : '#047857'} sub="On-time / Terlambat (selisih hari vs lead time)" />
+          <SmallKpiCard label="SELESAI" value={fmtNum(selesaiCount)} accent="var(--success)" sub="Status DELIVERED" />
+          <SmallKpiCard label="AKTIF" value={fmtNum(aktifCount)} accent="#D97706" sub="DRAFT + PICKED + DISPATCHED" />
+          <SmallKpiCard label="% SELESAI" value={`${persenSelesai.toLocaleString('id-ID', { maximumFractionDigits: 2 })}%`} accent="#0B419C" sub={`${fmtNum(selesaiCount)} dari ${fmtNum(totalDoCount)} DO`} />
+          <SmallKpiCard label="TEPAT WAKTU VS TERLAMBAT" value={`${fmtNum(tepatWaktuCount)} / ${fmtNum(terlambatCount)}`} accent={terlambatCount > 0 ? '#D97706' : 'var(--success)'} sub="On-time / Terlambat (selisih hari vs lead time)" />
         </div>
       </div>
 
       <div style={{ ...kpiGrid, gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 12, marginBottom: 12 }}>
         <KpiCard label="TOTAL ORDER" value={fmtNum(kpi?.totalOrder ?? 0)} accent={color} sub="No. DO unik" />
-        <KpiCard label="DALAM PROSES" value={fmtNum(kpi?.dalamProses ?? 0)} accent="#C2410C" sub="PICKED + DISPATCHED · No. DO unik" />
-        <KpiCard label="SUDAH TERKIRIM" value={fmtNum(kpi?.sudahTerkirim ?? 0)} accent="#047857" sub="DELIVERED · No. DO unik" />
+        <KpiCard label="DALAM PROSES" value={fmtNum(kpi?.dalamProses ?? 0)} accent="#D97706" sub="PICKED + DISPATCHED · No. DO unik" />
+        <KpiCard label="SUDAH TERKIRIM" value={fmtNum(kpi?.sudahTerkirim ?? 0)} accent="var(--success)" sub="DELIVERED · No. DO unik" />
         <KpiCard
           label="KPI OTD"
           value={`${(kpi?.otdPercent ?? 0).toLocaleString('id-ID', { maximumFractionDigits: 2 })}%`}
-          accent="#1D4ED8"
+          accent="#0B419C"
           sub={otdSub}
         />
       </div>
@@ -478,7 +478,7 @@ export default function OutboundTab({
       <div style={panel}>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', marginBottom: 10 }}>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end', flex: 1 }}>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: '#4b5563', fontWeight: 600, flex: 1, minWidth: 220, maxWidth: 360 }}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--text-muted)', fontWeight: 600, flex: 1, minWidth: 220, maxWidth: 360 }}>
               Pencarian
               <input style={inputStyle} placeholder="Cari ID, No DO, customer, SKU..." value={query} onChange={(e) => onQueryChange(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); onSearch(); } }} />
             </label>
@@ -519,27 +519,27 @@ export default function OutboundTab({
                 type="button"
                 onClick={() => onStatusChange(t.value)}
                 disabled={busy}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '7px 11px', borderRadius: 999, border: `1px solid ${active ? color : '#D7DFE8'}`, background: active ? '#fff7ed' : '#fff', color: active ? color : '#475569', fontSize: 12, fontWeight: 700, cursor: 'pointer', minHeight: 34 }}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '7px 11px', borderRadius: 999, border: `1px solid ${active ? color : 'var(--border-strong)'}`, background: active ? 'var(--surface)7ed' : 'var(--surface)', color: active ? color : 'var(--text-muted)', fontSize: 12, fontWeight: 700, cursor: 'pointer', minHeight: 34 }}
               >
                 {t.label}
-                <span style={{ minWidth: 20, textAlign: 'center', padding: '1px 7px', borderRadius: 999, fontSize: 10, fontWeight: 800, background: active ? color : '#EEF2F7', color: active ? '#fff' : '#475569' }}>{fmtNum(t.count ?? 0)}</span>
+                <span style={{ minWidth: 20, textAlign: 'center', padding: '1px 7px', borderRadius: 999, fontSize: 10, fontWeight: 800, background: active ? color : 'var(--border-subtle)', color: active ? 'var(--surface)' : 'var(--text-muted)' }}>{fmtNum(t.count ?? 0)}</span>
               </button>
             );
           })}
         </div>
 
-        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', fontSize: 12, color: '#64748b', marginBottom: 8 }}>
-          <span><b style={{ color: '#0f172a' }}>{outboundPaginationInfo.totalGroups}</b> order</span>
-          <span>Menampilkan halaman <b style={{ color: '#0f172a' }}>{outboundPaginationInfo.page}</b> dari <b style={{ color: '#0f172a' }}>{outboundPaginationInfo.totalPages}</b> � Total {outboundPaginationInfo.totalGroups} No DO</span>
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', fontSize: 12, color: 'var(--text-subtle)', marginBottom: 8 }}>
+          <span><b style={{ color: 'var(--text-main)' }}>{outboundPaginationInfo.totalGroups}</b> order</span>
+          <span>Menampilkan halaman <b style={{ color: 'var(--text-main)' }}>{outboundPaginationInfo.page}</b> dari <b style={{ color: 'var(--text-main)' }}>{outboundPaginationInfo.totalPages}</b> � Total {outboundPaginationInfo.totalGroups} No DO</span>
         </div>
 
         {!viewer && (
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10, padding: '10px 12px', border: '1px solid #eef2f7', borderRadius: 10, background: '#fcfcfd' }}>
-            <span style={{ fontSize: 12, color: '#475569', fontWeight: 700 }}>Batch Update Status:</span>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10, padding: '10px 12px', border: '1px solid var(--border-subtle)', borderRadius: 10, background: 'var(--surface-muted)' }}>
+            <span style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 700 }}>Batch Update Status:</span>
             <button type="button" className="wms-btn" style={{ minHeight: 32, padding: '6px 10px' }} disabled={busy || selectedCount === 0} onClick={() => setBatchModal({ status: 'PICKED', tanggal: todayWitaIso() })}>PICKED</button>
             <button type="button" className="wms-btn" style={{ minHeight: 32, padding: '6px 10px' }} disabled={busy || selectedCount === 0} onClick={() => setBatchModal({ status: 'DISPATCHED', tanggal: todayWitaIso() })}>DISPATCHED</button>
             <button type="button" className="wms-btn" style={{ minHeight: 32, padding: '6px 10px' }} disabled={busy || selectedCount === 0} onClick={() => setBatchModal({ status: 'DELIVERED', tanggal: todayWitaIso() })}>DELIVERED</button>
-            <span style={{ fontSize: 12, color: '#64748b' }}>{selectedCount > 0 ? `${selectedCount} baris dipilih` : 'Pilih baris/DO untuk aksi batch.'}</span>
+            <span style={{ fontSize: 12, color: 'var(--text-subtle)' }}>{selectedCount > 0 ? `${selectedCount} baris dipilih` : 'Pilih baris/DO untuk aksi batch.'}</span>
             {selectedCount > 0 && <button type="button" style={{ ...buttonGhost, minHeight: 32, padding: '6px 10px' }} onClick={() => setSelectedIds([])}>Bersihkan</button>}
           </div>
         )}
@@ -560,7 +560,7 @@ export default function OutboundTab({
             </thead>
             <tbody>
               {pagedGroups.length === 0 ? (
-                <tr><td style={td} colSpan={viewer ? 7 : 8}><span style={{ color: '#6b7280' }}>Belum ada data outbound.</span></td></tr>
+                <tr><td style={td} colSpan={viewer ? 7 : 8}><span style={{ color: 'var(--text-subtle)' }}>Belum ada data outbound.</span></td></tr>
               ) : pagedGroups.map((g) => {
                 const statusUpper = String(g.status || '').toUpperCase();
                 const next = NEXT_MAP[statusUpper];
@@ -576,12 +576,12 @@ export default function OutboundTab({
                       )}
                       <td style={td}>
                         <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
-                          <button type="button" onClick={() => toggleExpand(g.noDo)} style={{ border: '1px solid #e2e8f0', background: '#fff', borderRadius: 6, width: 24, height: 24, cursor: 'pointer', color: '#475569', lineHeight: 1 }}>
+                          <button type="button" onClick={() => toggleExpand(g.noDo)} style={{ border: '1px solid var(--border-subtle)', background: 'var(--surface)', borderRadius: 6, width: 24, height: 24, cursor: 'pointer', color: 'var(--text-muted)', lineHeight: 1 }}>
                             {expanded[g.noDo] ? '?' : '?'}
                           </button>
                           <div>
-                            <div style={{ fontWeight: 700, color: '#0f172a' }}>{g.noDo}</div>
-                            <div style={{ fontSize: 11, color: '#64748b' }}>{g.outlet}</div>
+                            <div style={{ fontWeight: 700, color: 'var(--text-main)' }}>{g.noDo}</div>
+                            <div style={{ fontSize: 11, color: 'var(--text-subtle)' }}>{g.outlet}</div>
                           </div>
                         </div>
                       </td>
@@ -604,31 +604,31 @@ export default function OutboundTab({
                           g.selisih <= 0
                             ? <span style={otdOnTime}>On-Time</span>
                             : <span style={otdDelay}>Delay +{g.selisih} hari</span>
-                        ) : <span style={{ color: '#94a3b8' }}>-</span>}
+                        ) : <span style={{ color: 'var(--text-subtle)' }}>-</span>}
                       </td>
                       <td style={td}><StatusPill status={g.status} /></td>
                       <td style={td}>
                         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                           {!viewer && next ? <button style={smallBtn(color)} onClick={() => void advanceGroup(g)} disabled={busy} type="button">{next.label}</button> : null}
-                          {!viewer && canCancel ? <button style={{ ...smallBtn('#B91C1C'), color: '#B91C1C' }} onClick={() => setCancelModal({ row: g.items[0], reason: '' })} disabled={busy} type="button">Batal</button> : null}
-                          {!viewer ? <button style={smallBtn('#475569')} onClick={() => openEditDates(g.items[0], g.items)} disabled={busy} type="button">Edit Tanggal</button> : null}
+                          {!viewer && canCancel ? <button style={{ ...smallBtn('var(--danger)'), color: 'var(--danger)' }} onClick={() => setCancelModal({ row: g.items[0], reason: '' })} disabled={busy} type="button">Batal</button> : null}
+                          {!viewer ? <button style={smallBtn('var(--text-muted)')} onClick={() => openEditDates(g.items[0], g.items)} disabled={busy} type="button">Edit Tanggal</button> : null}
                           {showResi ? (
-                            <a href={g.buktiResiUrl as string} target="_blank" rel="noreferrer" style={{ display: 'inline-flex', alignItems: 'center', padding: '6px 10px', borderRadius: 8, border: '1px solid #BFDBFE', background: '#EFF6FF', color: '#1D4ED8', fontSize: 12, fontWeight: 700, textDecoration: 'none', minHeight: 32 }}>
+                            <a href={g.buktiResiUrl as string} target="_blank" rel="noreferrer" style={{ display: 'inline-flex', alignItems: 'center', padding: '6px 10px', borderRadius: 8, border: '1px solid var(--brand-border)', background: 'var(--brand-soft)', color: '#0B419C', fontSize: 12, fontWeight: 700, textDecoration: 'none', minHeight: 32 }}>
                               Lihat Resi
                             </a>
                           ) : null}
-                          {viewer && !showResi ? <span style={{ color: '#94a3b8', fontSize: 12 }}>-</span> : null}
+                          {viewer && !showResi ? <span style={{ color: 'var(--text-subtle)', fontSize: 12 }}>-</span> : null}
                         </div>
                       </td>
                     </tr>
                     {expanded[g.noDo] && g.items.length > 0 ? (
                       <tr>
-                        <td colSpan={viewer ? 7 : 8} style={{ ...td, background: '#F8FAFC', whiteSpace: 'normal' }}>
+                        <td colSpan={viewer ? 7 : 8} style={{ ...td, background: 'var(--surface-muted)', whiteSpace: 'normal' }}>
                           <div style={{ display: 'grid', gap: 6 }}>
                             {g.items.map((it) => (
-                              <div key={it.id} style={{ display: 'grid', gridTemplateColumns: 'minmax(150px, 2fr) minmax(180px, 3fr) 90px 110px', gap: 10, alignItems: 'center', padding: '6px 8px', background: '#fff', borderRadius: 8, border: '1px solid #EEF2F7', fontSize: 12 }}>
-                                <span style={{ fontWeight: 700, color: '#0f172a' }}>{it.kodeBarang}</span>
-                                <span style={{ color: '#475569' }}>{it.namaBarang || '-'}</span>
+                              <div key={it.id} style={{ display: 'grid', gridTemplateColumns: 'minmax(150px, 2fr) minmax(180px, 3fr) 90px 110px', gap: 10, alignItems: 'center', padding: '6px 8px', background: 'var(--surface)', borderRadius: 8, border: '1px solid var(--border-subtle)', fontSize: 12 }}>
+                                <span style={{ fontWeight: 700, color: 'var(--text-main)' }}>{it.kodeBarang}</span>
+                                <span style={{ color: 'var(--text-muted)' }}>{it.namaBarang || '-'}</span>
                                 <span style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtNum(Number(it.qty))}</span>
                                 <span><StatusPill status={it.status} /></span>
                               </div>
@@ -659,7 +659,7 @@ export default function OutboundTab({
           <Field label="Qty"><input style={inputStyle} type="number" step="any" value={form.qty} onChange={(e) => setForm({ ...form, qty: e.target.value })} required /></Field>
           <Field label="Ekspedisi (opsional)"><input style={inputStyle} value={form.ekspedisi} onChange={(e) => setForm({ ...form, ekspedisi: e.target.value })} /></Field>
         </form>
-        <p style={{ margin: '10px 0 0', fontSize: 12, color: '#6b7280' }}>Stok divalidasi sebelum simpan. Nama outlet &amp; lead time diambil otomatis dari DB_MASTER (jika tersedia).</p>
+        <p style={{ margin: '10px 0 0', fontSize: 12, color: 'var(--text-subtle)' }}>Stok divalidasi sebelum simpan. Nama outlet &amp; lead time diambil otomatis dari DB_MASTER (jika tersedia).</p>
       </DialogModal>
 
       <DialogModal
@@ -682,7 +682,7 @@ export default function OutboundTab({
               <input className="wms-input" type="file" accept=".pdf,image/png,image/jpeg,image/webp" onChange={(e) => void handleBuktiFile(e.target.files?.[0] ?? null)} />
             </label>
             {dispatchModal.fileName ? (
-              <div style={{ fontSize: 11, color: '#047857', fontWeight: 600 }}>
+              <div style={{ fontSize: 11, color: 'var(--success)', fontWeight: 600 }}>
                 File terpilih: {dispatchModal.fileName} ({Math.max(1, Math.round(dispatchModal.fileSize / 1024))} KB)
               </div>
             ) : null}
@@ -696,7 +696,7 @@ export default function OutboundTab({
               />
             </label>
             {dispatchModal.buktiResiUrl ? (
-              <div style={{ fontSize: 11, color: '#047857', wordBreak: 'break-all' }}>
+              <div style={{ fontSize: 11, color: 'var(--success)', wordBreak: 'break-all' }}>
                 Bukti siap disimpan: {dispatchModal.buktiResiUrl.startsWith('data:') ? 'file terunggah (data URL)' : dispatchModal.buktiResiUrl}
               </div>
             ) : null}
@@ -760,7 +760,7 @@ export default function OutboundTab({
             )}
           </div>
 
-          <div style={{ overflowX: 'auto', border: '1px solid #e5e7eb', borderRadius: 10 }}>
+          <div style={{ overflowX: 'auto', border: '1px solid var(--border-subtle)', borderRadius: 10 }}>
             <table style={tableStyle}>
               <thead>
                 <tr>
@@ -773,9 +773,9 @@ export default function OutboundTab({
               </thead>
               <tbody>
                 {leadLoading ? (
-                  <tr><td style={td} colSpan={5}><span style={{ color: '#6b7280' }}>Memuat outlet...</span></td></tr>
+                  <tr><td style={td} colSpan={5}><span style={{ color: 'var(--text-subtle)' }}>Memuat outlet...</span></td></tr>
                 ) : filteredLeadRows.length === 0 ? (
-                  <tr><td style={td} colSpan={5}><span style={{ color: '#6b7280' }}>Tidak ada outlet.</span></td></tr>
+                  <tr><td style={td} colSpan={5}><span style={{ color: 'var(--text-subtle)' }}>Tidak ada outlet.</span></td></tr>
                 ) : filteredLeadRows.map((r) => (
                   <tr key={r.kodeOutlet}>
                     <td style={{ ...td, fontWeight: 600 }}>{r.kodeOutlet}</td>
@@ -792,7 +792,7 @@ export default function OutboundTab({
               </tbody>
             </table>
           </div>
-          <div style={{ fontSize: 11, color: '#64748b' }}>
+          <div style={{ fontSize: 11, color: 'var(--text-subtle)' }}>
             {filteredLeadRows.length} outlet ditampilkan. Kosongkan lead time bila outlet belum memiliki SLA.
           </div>
         </div>
@@ -831,12 +831,12 @@ export default function OutboundTab({
       >
         {batchModal && (
           <div style={{ display: 'grid', gap: 12 }}>
-            <div style={{ fontSize: 12, color: '#64748b' }}>Status tujuan: <b style={{ color: '#0f172a' }}>{batchModal.status}</b> � {selectedCount} baris dipilih.</div>
+            <div style={{ fontSize: 12, color: 'var(--text-subtle)' }}>Status tujuan: <b style={{ color: 'var(--text-main)' }}>{batchModal.status}</b> � {selectedCount} baris dipilih.</div>
             <label style={filterLabel}>
               Tanggal {batchModal.status === 'PICKED' ? 'Pick' : batchModal.status === 'DISPATCHED' ? 'Dispatch' : 'Aktual Tiba'}
               <input style={inputStyle} type="date" value={batchModal.tanggal} onChange={(e) => setBatchModal({ ...batchModal, tanggal: e.target.value })} />
             </label>
-            <div style={{ fontSize: 11, color: '#94a3b8' }}>Hanya baris dengan transisi status yang valid yang akan diperbarui.</div>
+            <div style={{ fontSize: 11, color: 'var(--text-subtle)' }}>Hanya baris dengan transisi status yang valid yang akan diperbarui.</div>
           </div>
         )}
       </DialogModal>
@@ -862,7 +862,7 @@ export default function OutboundTab({
             <label style={filterLabel}>Tanggal Aktual Tiba
               <input style={inputStyle} type="date" value={editDatesModal.tglAktualTiba} onChange={(e) => setEditDatesModal({ ...editDatesModal, tglAktualTiba: e.target.value })} />
             </label>
-            <div style={{ fontSize: 11, color: '#94a3b8' }}>Kosongkan tanggal untuk menghapus nilai. Selisih hari (OTD) dihitung ulang bila tanggal aktual tiba diisi.</div>
+            <div style={{ fontSize: 11, color: 'var(--text-subtle)' }}>Kosongkan tanggal untuk menghapus nilai. Selisih hari (OTD) dihitung ulang bila tanggal aktual tiba diisi.</div>
           </div>
         )}
       </DialogModal>
@@ -900,24 +900,24 @@ export default function OutboundTab({
 function KpiCard({ label, value, accent, sub }: { label: string; value: string; accent: string; sub?: string }) {
   return (
     <div style={{ ...panel, padding: '14px 16px', minWidth: 0 }}>
-      <div style={{ fontSize: 11, letterSpacing: '0.05em', color: '#64748b', fontWeight: 700 }}>{label}</div>
+      <div style={{ fontSize: 11, letterSpacing: '0.05em', color: 'var(--text-subtle)', fontWeight: 700 }}>{label}</div>
       <div style={{ marginTop: 6, fontSize: 24, fontWeight: 800, color: accent, lineHeight: 1.15, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>{value}</div>
-      {sub ? <div style={{ marginTop: 4, fontSize: 11, color: '#64748b', fontWeight: 600 }}>{sub}</div> : null}
+      {sub ? <div style={{ marginTop: 4, fontSize: 11, color: 'var(--text-subtle)', fontWeight: 600 }}>{sub}</div> : null}
     </div>
   );
 }
 
 function SmallKpiCard({ label, value, accent, sub }: { label: string; value: string; accent: string; sub?: string }) {
   return (
-    <div style={{ border: '1px solid #eef2f7', borderRadius: 10, padding: '10px 12px', background: '#fcfcfd', minWidth: 0 }}>
-      <div style={{ fontSize: 10, letterSpacing: '0.05em', color: '#64748b', fontWeight: 700 }}>{label}</div>
+    <div style={{ border: '1px solid var(--border-subtle)', borderRadius: 10, padding: '10px 12px', background: 'var(--surface-muted)', minWidth: 0 }}>
+      <div style={{ fontSize: 10, letterSpacing: '0.05em', color: 'var(--text-subtle)', fontWeight: 700 }}>{label}</div>
       <div style={{ marginTop: 4, fontSize: 19, fontWeight: 800, color: accent, lineHeight: 1.15, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>{value}</div>
-      {sub ? <div style={{ marginTop: 3, fontSize: 10, color: '#64748b', fontWeight: 600 }}>{sub}</div> : null}
+      {sub ? <div style={{ marginTop: 3, fontSize: 10, color: 'var(--text-subtle)', fontWeight: 600 }}>{sub}</div> : null}
     </div>
   );
 }
 
-const filterLabel: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: '#4b5563', fontWeight: 600 };
-const schedulePill: React.CSSProperties = { display: 'inline-block', padding: '1px 7px', borderRadius: 999, fontSize: 10, fontWeight: 700, color: '#475569', background: '#F1F5F9', border: '1px solid #E2E8F0' };
-const otdOnTime: React.CSSProperties = { display: 'inline-block', padding: '3px 8px', borderRadius: 999, fontSize: 10, fontWeight: 700, color: '#047857', background: '#EDF7F1', border: '1px solid #C9E8D5' };
-const otdDelay: React.CSSProperties = { display: 'inline-block', padding: '3px 8px', borderRadius: 999, fontSize: 10, fontWeight: 700, color: '#B91C1C', background: '#FEF2F2', border: '1px solid #FECACA' };
+const filterLabel: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--text-muted)', fontWeight: 600 };
+const schedulePill: React.CSSProperties = { display: 'inline-block', padding: '1px 7px', borderRadius: 999, fontSize: 10, fontWeight: 700, color: 'var(--text-muted)', background: 'var(--surface-muted)', border: '1px solid var(--border-subtle)' };
+const otdOnTime: React.CSSProperties = { display: 'inline-block', padding: '3px 8px', borderRadius: 999, fontSize: 10, fontWeight: 700, color: 'var(--success)', background: '#EDF7F1', border: '1px solid #C9E8D5' };
+const otdDelay: React.CSSProperties = { display: 'inline-block', padding: '3px 8px', borderRadius: 999, fontSize: 10, fontWeight: 700, color: 'var(--danger)', background: '#FEF2F2', border: '1px solid #FECACA' };

@@ -26,8 +26,8 @@ const SCOPE_OPTIONS = [
   { value: 'GEA', label: 'PT. GEA' },
 ] as const;
 
-const EPIC = '#EA580C';
-const GEA = '#1D4ED8';
+const EPIC = '#EA3A15';
+const GEA = '#0B419C';
 
 export default function UsersClient({ user }: { user: SessionUser }) {
   const router = useRouter();
@@ -201,8 +201,8 @@ export default function UsersClient({ user }: { user: SessionUser }) {
       {notice && <div style={{ marginTop: 12 }}><ToastBanner tone="success" message={notice} onClose={() => setNotice(null)} /></div>}
 
       <section style={kpiGrid}>
-        <KpiCard label="Total Akun" value={counts.total} color="#111827" />
-        <KpiCard label="Akun Aktif" value={counts.aktif} color="#047857" />
+        <KpiCard label="Total Akun" value={counts.total} color="var(--text-main)" />
+        <KpiCard label="Akun Aktif" value={counts.aktif} color="var(--success)" />
         <KpiCard label="Scope EPIC" value={counts.epic} color={EPIC} />
         <KpiCard label="Scope GEA" value={counts.gea} color={GEA} />
       </section>
@@ -236,7 +236,7 @@ export default function UsersClient({ user }: { user: SessionUser }) {
             <button type="submit" style={primaryBtn} disabled={busy}>{busy ? 'Menyimpan...' : 'Buat User'}</button>
           </div>
         </form>
-        <p style={{ margin: '10px 0 0', fontSize: 12, color: '#6b7280' }}>Username akan disimpan huruf kecil (tanpa spasi). Password di-hash (bcrypt).</p>
+        <p style={{ margin: '10px 0 0', fontSize: 12, color: 'var(--text-subtle)' }}>Username akan disimpan huruf kecil (tanpa spasi). Password di-hash (bcrypt).</p>
       </section>
 
       <ImportModal
@@ -270,7 +270,7 @@ export default function UsersClient({ user }: { user: SessionUser }) {
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10 }}>
           <div>
             <h2 style={{ ...sectionTitle, margin: 0 }}>Daftar User</h2>
-            <p style={{ margin: '4px 0 0', fontSize: 12, color: '#6b7280' }}>{loading ? 'Memuat...' : `${rows.length} akun`}</p>
+            <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--text-subtle)' }}>{loading ? 'Memuat...' : `${rows.length} akun`}</p>
           </div>
           <button onClick={() => void load()} style={ghostBtn} disabled={loading}>Refresh</button>
         </div>
@@ -289,7 +289,7 @@ export default function UsersClient({ user }: { user: SessionUser }) {
             </thead>
             <tbody>
               {rows.length === 0 ? (
-                <tr><td style={td} colSpan={6}><span style={{ color: '#6b7280' }}>{loading ? 'Memuat data...' : 'Belum ada user.'}</span></td></tr>
+                <tr><td style={td} colSpan={6}><span style={{ color: 'var(--text-subtle)' }}>{loading ? 'Memuat data...' : 'Belum ada user.'}</span></td></tr>
               ) : pagedRows.map((row) => {
                 const isEditing = editingId === row.id;
                 const isSelf = row.id === user.id;
@@ -297,7 +297,7 @@ export default function UsersClient({ user }: { user: SessionUser }) {
                   <tr key={row.id}>
                     <td style={td}>
                       <span style={mono}>{row.username}</span>
-                      {isSelf && <span style={{ marginLeft: 8, fontSize: 11, color: '#6b7280' }}>(Anda)</span>}
+                      {isSelf && <span style={{ marginLeft: 8, fontSize: 11, color: 'var(--text-subtle)' }}>(Anda)</span>}
                     </td>
                     <td style={td}>
                       {isEditing ? <input style={{ ...input, minWidth: 180 }} value={editNama} onChange={(e) => setEditNama(e.target.value)} /> : row.namaLengkap}
@@ -325,7 +325,7 @@ export default function UsersClient({ user }: { user: SessionUser }) {
                             <button style={smallPrimary} onClick={() => void saveEdit(row)} disabled={busy}>Simpan</button>
                             <button style={smallBtn} onClick={cancelEdit} disabled={busy}>Batal</button>
                           </div>
-                          <span style={{ fontSize: 11, color: '#6b7280' }}>Kosongkan password jika tidak ingin reset.</span>
+                          <span style={{ fontSize: 11, color: 'var(--text-subtle)' }}>Kosongkan password jika tidak ingin reset.</span>
                         </div>
                       ) : (
                         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -363,7 +363,7 @@ export default function UsersClient({ user }: { user: SessionUser }) {
 function KpiCard({ label, value, color }: { label: string; value: number; color: string }) {
   return (
     <div style={panel}>
-      <div style={{ fontSize: 12, color: '#6b7280', fontWeight: 600 }}>{label}</div>
+      <div style={{ fontSize: 12, color: 'var(--text-subtle)', fontWeight: 600 }}>{label}</div>
       <div style={{ marginTop: 6, fontSize: 28, fontWeight: 800, color }}>{value}</div>
     </div>
   );
@@ -376,48 +376,48 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 function RoleBadge({ role }: { role: string }) {
   const r = String(role || '').toUpperCase();
   const isMgr = ['SPV', 'SUPERVISOR', 'HOD'].includes(r);
-  return <span style={{ ...pillBase, background: isMgr ? '#eff6ff' : '#f9fafb', color: isMgr ? '#1d4ed8' : '#374151', border: `1px solid ${isMgr ? '#bfdbfe' : '#e5e7eb'}` }}>{r || '-'}</span>;
+  return <span style={{ ...pillBase, background: isMgr ? '#eff6ff' : 'var(--surface-muted)', color: isMgr ? '#1d4ed8' : 'var(--text-muted)', border: `1px solid ${isMgr ? '#bfdbfe' : 'var(--border-subtle)'}` }}>{r || '-'}</span>;
 }
 
 function ScopeBadge({ scope }: { scope: string }) {
   const s = String(scope || 'ALL').toUpperCase();
   const map: Record<string, { color: string; bg: string; border: string; label: string }> = {
-    EPIC: { color: EPIC, bg: '#fff7ed', border: '#fed7aa', label: 'CV. EPIC' },
+    EPIC: { color: EPIC, bg: 'var(--surface)7ed', border: 'var(--brand-border)', label: 'CV. EPIC' },
     GEA: { color: GEA, bg: '#eff6ff', border: '#bfdbfe', label: 'PT. GEA' },
-    ALL: { color: '#374151', bg: '#f9fafb', border: '#d1d5db', label: 'ALL' },
+    ALL: { color: 'var(--text-muted)', bg: 'var(--surface-muted)', border: 'var(--border-strong)', label: 'ALL' },
   };
   const c = map[s] || map.ALL;
   return <span style={{ ...pillBase, color: c.color, background: c.bg, border: `1px solid ${c.border}` }}>{c.label}</span>;
 }
 
 function StatusBadge({ aktif }: { aktif: boolean }) {
-  return <span style={{ ...pillBase, color: aktif ? '#047857' : '#b91c1c', background: aktif ? '#ecfdf5' : '#fef2f2', border: `1px solid ${aktif ? '#a7f3d0' : '#fecaca'}` }}>{aktif ? 'AKTIF' : 'NONAKTIF'}</span>;
+  return <span style={{ ...pillBase, color: aktif ? 'var(--success)' : 'var(--danger)', background: aktif ? '#ecfdf5' : '#fef2f2', border: `1px solid ${aktif ? '#a7f3d0' : '#fecaca'}` }}>{aktif ? 'AKTIF' : 'NONAKTIF'}</span>;
 }
 
 const pageStyle: React.CSSProperties = { maxWidth: 1280, margin: '0 auto', padding: '20px 16px 40px', fontFamily: 'system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif' };
-const headerStyle: React.CSSProperties = { display: 'flex', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', alignItems: 'flex-start', padding: '18px 20px', background: '#fff', border: '1px solid #e5e7eb', borderRadius: 14 };
-const eyebrow: React.CSSProperties = { margin: 0, fontSize: 12, fontWeight: 700, color: '#6b7280', letterSpacing: 0.4 };
-const title: React.CSSProperties = { margin: '4px 0 6px', fontSize: 28, lineHeight: 1.2, color: '#111827' };
-const sub: React.CSSProperties = { margin: 0, fontSize: 13, color: '#6b7280' };
-const userBadge: React.CSSProperties = { fontSize: 13, color: '#374151', fontWeight: 600 };
+const headerStyle: React.CSSProperties = { display: 'flex', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', alignItems: 'flex-start', padding: '18px 20px', background: 'var(--surface)', border: '1px solid var(--border-subtle)', borderRadius: 14 };
+const eyebrow: React.CSSProperties = { margin: 0, fontSize: 12, fontWeight: 700, color: 'var(--text-subtle)', letterSpacing: 0.4 };
+const title: React.CSSProperties = { margin: '4px 0 6px', fontSize: 28, lineHeight: 1.2, color: 'var(--text-main)' };
+const sub: React.CSSProperties = { margin: 0, fontSize: 13, color: 'var(--text-subtle)' };
+const userBadge: React.CSSProperties = { fontSize: 13, color: 'var(--text-muted)', fontWeight: 600 };
 const navStyle: React.CSSProperties = { display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 };
-const navLink: React.CSSProperties = { display: 'inline-block', padding: '8px 12px', borderRadius: 8, border: '1px solid #d1d5db', background: '#fff', color: '#374151', textDecoration: 'none', fontSize: 13, fontWeight: 600 };
-const navLinkActive: React.CSSProperties = { ...navLink, border: '1px solid #111827', color: '#111827', background: '#f9fafb' };
+const navLink: React.CSSProperties = { display: 'inline-block', padding: '8px 12px', borderRadius: 8, border: '1px solid var(--border-strong)', background: 'var(--surface)', color: 'var(--text-muted)', textDecoration: 'none', fontSize: 13, fontWeight: 600 };
+const navLinkActive: React.CSSProperties = { ...navLink, border: '1px solid var(--text-main)', color: 'var(--text-main)', background: 'var(--surface-muted)' };
 const kpiGrid: React.CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12, marginTop: 16 };
-const panel: React.CSSProperties = { background: '#FFFFFF', border: '1px solid rgba(226,232,240,0.75)', borderRadius: 16, padding: 18, boxShadow: '0 2px 8px rgba(15,23,42,0.04)' };
-const sectionTitle: React.CSSProperties = { margin: '0 0 10px', fontSize: 16, color: '#111827' };
+const panel: React.CSSProperties = { background: 'var(--surface)', border: '1px solid rgba(226,232,240,0.75)', borderRadius: 16, padding: 18, boxShadow: '0 2px 8px rgba(15,23,42,0.04)' };
+const sectionTitle: React.CSSProperties = { margin: '0 0 10px', fontSize: 16, color: 'var(--text-main)' };
 const formGrid: React.CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 };
-const labelStyle: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: '#4b5563', fontWeight: 600 };
-const input: React.CSSProperties = { padding: '10px 10px', borderRadius: 8, border: '1px solid #d1d5db', background: '#fff', fontSize: 13, color: '#111827', minWidth: 0 };
-const primaryBtn: React.CSSProperties = { padding: '10px 14px', borderRadius: 8, border: '1px solid #111827', background: '#111827', color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer' };
-const ghostBtn: React.CSSProperties = { padding: '9px 14px', borderRadius: 8, border: '1px solid #d1d5db', background: '#fff', color: '#374151', fontSize: 13, fontWeight: 600, cursor: 'pointer' };
-const smallBtn: React.CSSProperties = { padding: '6px 10px', borderRadius: 7, border: '1px solid #d1d5db', background: '#fff', color: '#374151', fontSize: 12, fontWeight: 600, cursor: 'pointer' };
-const smallPrimary: React.CSSProperties = { ...smallBtn, border: '1px solid #111827', background: '#111827', color: '#fff' };
-const smallDanger: React.CSSProperties = { ...smallBtn, border: '1px solid #fecaca', color: '#b91c1c', background: '#fff5f5' };
+const labelStyle: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--text-muted)', fontWeight: 600 };
+const input: React.CSSProperties = { padding: '10px 10px', borderRadius: 8, border: '1px solid var(--border-strong)', background: 'var(--surface)', fontSize: 13, color: 'var(--text-main)', minWidth: 0 };
+const primaryBtn: React.CSSProperties = { padding: '10px 14px', borderRadius: 8, border: '1px solid var(--text-main)', background: 'var(--text-main)', color: 'var(--surface)', fontSize: 13, fontWeight: 700, cursor: 'pointer' };
+const ghostBtn: React.CSSProperties = { padding: '9px 14px', borderRadius: 8, border: '1px solid var(--border-strong)', background: 'var(--surface)', color: 'var(--text-muted)', fontSize: 13, fontWeight: 600, cursor: 'pointer' };
+const smallBtn: React.CSSProperties = { padding: '6px 10px', borderRadius: 7, border: '1px solid var(--border-strong)', background: 'var(--surface)', color: 'var(--text-muted)', fontSize: 12, fontWeight: 600, cursor: 'pointer' };
+const smallPrimary: React.CSSProperties = { ...smallBtn, border: '1px solid var(--text-main)', background: 'var(--text-main)', color: 'var(--surface)' };
+const smallDanger: React.CSSProperties = { ...smallBtn, border: '1px solid #fecaca', color: 'var(--danger)', background: 'var(--surface)5f5' };
 const table: React.CSSProperties = { width: '100%', borderCollapse: 'separate', borderSpacing: '0 6px', fontSize: 13 };
-const th: React.CSSProperties = { textAlign: 'left', padding: '8px 14px', borderBottom: 'none', color: '#64748B', fontWeight: 700, whiteSpace: 'nowrap', fontSize: 11, letterSpacing: '0.05em', textTransform: 'uppercase' };
-const td: React.CSSProperties = { padding: '14px 14px', borderBottom: 'none', background: '#FFFFFF', color: '#334155', verticalAlign: 'middle', boxShadow: '0 1px 3px rgba(15,23,42,0.03)' };
+const th: React.CSSProperties = { textAlign: 'left', padding: '8px 14px', borderBottom: 'none', color: 'var(--text-subtle)', fontWeight: 700, whiteSpace: 'nowrap', fontSize: 11, letterSpacing: '0.05em', textTransform: 'uppercase' };
+const td: React.CSSProperties = { padding: '14px 14px', borderBottom: 'none', background: 'var(--surface)', color: 'var(--text-muted)', verticalAlign: 'middle', boxShadow: '0 1px 3px rgba(15,23,42,0.03)' };
 const mono: React.CSSProperties = { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', fontSize: 12 };
 const pillBase: React.CSSProperties = { display: 'inline-block', padding: '3px 10px', borderRadius: 999, fontSize: 11, fontWeight: 700, whiteSpace: 'nowrap' };
-const errorBox: React.CSSProperties = { marginTop: 12, padding: '10px 12px', borderRadius: 8, background: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c', fontSize: 13 };
-const noticeBox: React.CSSProperties = { marginTop: 12, padding: '10px 12px', borderRadius: 8, background: '#ecfdf5', border: '1px solid #a7f3d0', color: '#065f46', fontSize: 13 };
+const errorBox: React.CSSProperties = { marginTop: 12, padding: '10px 12px', borderRadius: 8, background: '#fef2f2', border: '1px solid #fecaca', color: 'var(--danger)', fontSize: 13 };
+const noticeBox: React.CSSProperties = { marginTop: 12, padding: '10px 12px', borderRadius: 8, background: '#ecfdf5', border: '1px solid #a7f3d0', color: 'var(--success)', fontSize: 13 };

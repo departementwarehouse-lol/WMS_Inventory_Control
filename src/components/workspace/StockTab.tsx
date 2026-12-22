@@ -187,10 +187,10 @@ export default function StockTab({
 
   const metrics = [
     { label: 'Total SKU Aktif', value: fmtInt(summary?.totalSkuAktif ?? 0), accent: color },
-    { label: 'Total Sisa Stok', value: fmtInt(summary?.totalSisaStok ?? 0), accent: '#0f172a' },
-    { label: 'Total Nilai Sisa Stok', value: fmtRupiah(summary?.totalNilaiSisaStok ?? 0), accent: '#047857', hint: summary?.totalNilaiSisaStokFifo !== undefined ? `FIFO: ${fmtRupiah(summary.totalNilaiSisaStokFifo)}` : undefined },
-    { label: 'Total Stok Masuk', value: fmtInt(summary?.totalStokMasuk ?? 0), accent: '#0f172a' },
-    { label: 'Total Nilai Stok Masuk', value: fmtRupiah(summary?.totalNilaiStokMasuk ?? 0), accent: '#047857' },
+    { label: 'Total Sisa Stok', value: fmtInt(summary?.totalSisaStok ?? 0), accent: 'var(--text-main)' },
+    { label: 'Total Nilai Sisa Stok', value: fmtRupiah(summary?.totalNilaiSisaStok ?? 0), accent: 'var(--success)', hint: summary?.totalNilaiSisaStokFifo !== undefined ? `FIFO: ${fmtRupiah(summary.totalNilaiSisaStokFifo)}` : undefined },
+    { label: 'Total Stok Masuk', value: fmtInt(summary?.totalStokMasuk ?? 0), accent: 'var(--text-main)' },
+    { label: 'Total Nilai Stok Masuk', value: fmtRupiah(summary?.totalNilaiStokMasuk ?? 0), accent: 'var(--success)' },
   ];
 
   function openHppModal() {
@@ -339,9 +339,9 @@ export default function StockTab({
       <div style={{ ...kpiGrid, gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, marginBottom: 12 }}>
         {metrics.map((m) => (
           <div key={m.label} style={{ ...panel, padding: '14px 16px', minWidth: 0 }}>
-            <div style={{ fontSize: 12, color: '#64748b', fontWeight: 600 }}>{m.label}</div>
+            <div style={{ fontSize: 12, color: 'var(--text-subtle)', fontWeight: 600 }}>{m.label}</div>
             <div style={{ marginTop: 6, fontSize: 22, fontWeight: 800, color: m.accent, lineHeight: 1.15, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>{m.value}</div>
-            {m.hint ? <div style={{ marginTop: 4, fontSize: 11, color: '#64748b', fontWeight: 600 }}>{m.hint}</div> : null}
+            {m.hint ? <div style={{ marginTop: 4, fontSize: 11, color: 'var(--text-subtle)', fontWeight: 600 }}>{m.hint}</div> : null}
           </div>
         ))}
       </div>
@@ -364,7 +364,7 @@ export default function StockTab({
             <label style={{ ...lbl, flex: 1, minWidth: 220, maxWidth: 340 }}><span>Pencarian</span>
               <input value={stockQ} onChange={(e) => setStockQ(e.target.value)} placeholder="Cari kode / nama / kategori..." style={inputStyle} />
             </label>
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 12, color: '#475569', paddingBottom: 10, cursor: 'pointer' }}>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--text-muted)', paddingBottom: 10, cursor: 'pointer' }}>
               <input type="checkbox" checked={showInactive} onChange={(e) => setShowInactive(e.target.checked)} />
               Tampilkan nonaktif
             </label>
@@ -372,7 +372,7 @@ export default function StockTab({
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, paddingBottom: 2 }}>
-            <div style={{ fontSize: 12, color: '#64748b' }}>Menampilkan <strong style={{ color: '#0f172a' }}>{filteredStock.length}</strong> SKU</div>
+            <div style={{ fontSize: 12, color: 'var(--text-subtle)' }}>Menampilkan <strong style={{ color: 'var(--text-main)' }}>{filteredStock.length}</strong> SKU</div>
             <div ref={aksiRef} style={{ position: 'relative' }}>
               <button type="button" className="wms-btn" style={{ minHeight: 38, padding: '8px 12px' }} onClick={() => setAksiOpen((v) => !v)}>⋮ Aksi</button>
               {aksiOpen && (
@@ -402,21 +402,21 @@ export default function StockTab({
             </thead>
             <tbody>
               {pagedStock.length === 0 ? (
-                <tr><td style={td} colSpan={8}><span style={{ color: '#6b7280' }}>Tidak ada data stok.</span></td></tr>
+                <tr><td style={td} colSpan={8}><span style={{ color: 'var(--text-subtle)' }}>Tidak ada data stok.</span></td></tr>
               ) : (
                 pagedStock.map((r) => (
                   <tr key={r.kodeBarang} onClick={() => void openLedger(r)} style={{ cursor: 'pointer' }}>
-                    <td style={{ ...td, fontWeight: 600, color: '#0f172a' }}>
+                    <td style={{ ...td, fontWeight: 600, color: 'var(--text-main)' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         <span>{r.kodeBarang}</span>
-                        {!r.aktif && <span style={{ fontSize: 10, padding: '2px 6px', borderRadius: 999, background: '#f1f5f9', color: '#64748b', border: '1px solid #e2e8f0' }}>Nonaktif</span>}
+                        {!r.aktif && <span style={{ fontSize: 10, padding: '2px 6px', borderRadius: 999, background: 'var(--surface-muted)', color: 'var(--text-subtle)', border: '1px solid var(--border-subtle)' }}>Nonaktif</span>}
                       </div>
                     </td>
-                    <td style={{ ...td, color: '#1F2937', fontWeight: 500 }}>{r.namaBarang}</td>
+                    <td style={{ ...td, color: 'var(--text-main)', fontWeight: 500 }}>{r.namaBarang}</td>
                     <td style={numTd}>{fmtNum(r.stokAwal)}</td>
-                    <td style={{ ...numTd, color: '#047857' }}>{fmtNum(r.stokMasuk)}</td>
-                    <td style={{ ...numTd, color: '#b45309' }}>{fmtNum(r.stokKeluar)}</td>
-                    <td style={{ ...numTd, fontWeight: 800, color: r.sisa < 0 ? '#DC2626' : '#0f172a' }}>{fmtNum(r.sisa)}</td>
+                    <td style={{ ...numTd, color: 'var(--success)' }}>{fmtNum(r.stokMasuk)}</td>
+                    <td style={{ ...numTd, color: '#D97706' }}>{fmtNum(r.stokKeluar)}</td>
+                    <td style={{ ...numTd, fontWeight: 800, color: r.sisa < 0 ? 'var(--danger)' : 'var(--text-main)' }}>{fmtNum(r.sisa)}</td>
                     <td style={td}><StatusPill status={r.status} /></td>
                     <td style={{ ...td, textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
                       <div style={{ position: 'relative', display: 'inline-block' }} ref={rowMenuKode === r.kodeBarang ? rowMenuRef : null}>
@@ -436,7 +436,7 @@ export default function StockTab({
           </table>
           <TablePagination total={filteredStock.length} page={page} pageSize={10} onPageChange={setPage} />
         </div>
-        <p style={{ margin: '10px 0 0', fontSize: 11, color: '#94a3b8' }}>
+        <p style={{ margin: '10px 0 0', fontSize: 11, color: 'var(--text-subtle)' }}>
           * Sisa = Stok Awal (s.d. sebelum periode) + Masuk - Keluar + Penyesuaian Opname (APPROVED) pada rentang tanggal. Outbound dihitung saat status PICKED/DISPATCHED/DELIVERED.
         </p>
       </div>
@@ -445,8 +445,8 @@ export default function StockTab({
 
   const ledgerCardView = (
     <div style={{ ...panel, marginTop: 14 }}>
-      <div style={{ fontSize: 14, fontWeight: 800, color: '#0f172a' }}>Kartu Stok / Ledger</div>
-      <div style={{ marginTop: 4, fontSize: 12, color: '#64748b' }}>
+      <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--text-main)' }}>Kartu Stok / Ledger</div>
+      <div style={{ marginTop: 4, fontSize: 12, color: 'var(--text-subtle)' }}>
         Pilih SKU untuk membuka kartu stok, mutasi, dan valuasi FIFO pada rentang tanggal aktif (<b>{fromDate}</b> s.d. <b>{toDate}</b>).
       </div>
       <div style={{ marginTop: 14, display: 'grid', gap: 10, maxWidth: 560 }}>
@@ -472,13 +472,13 @@ export default function StockTab({
             Buka Kartu Stok
           </button>
           {selectedLedgerSku && (
-            <span style={{ fontSize: 12, color: '#64748b' }}>
-              Sisa saat ini: <b style={{ color: '#0f172a' }}>{fmtNum(selectedLedgerSku.sisa)}</b> {selectedLedgerSku.satuan || 'PCS'}
+            <span style={{ fontSize: 12, color: 'var(--text-subtle)' }}>
+              Sisa saat ini: <b style={{ color: 'var(--text-main)' }}>{fmtNum(selectedLedgerSku.sisa)}</b> {selectedLedgerSku.satuan || 'PCS'}
             </span>
           )}
         </div>
       </div>
-      <div style={{ marginTop: 14, padding: '10px 12px', border: '1px solid #eef2f7', borderRadius: 10, background: '#fcfcfd', fontSize: 12, color: '#64748b' }}>
+      <div style={{ marginTop: 14, padding: '10px 12px', border: '1px solid var(--border-subtle)', borderRadius: 10, background: 'var(--surface-muted)', fontSize: 12, color: 'var(--text-subtle)' }}>
         Tip: Anda juga bisa klik baris SKU di <button type="button" style={{ ...buttonGhost, padding: 0, border: 'none', background: 'transparent', color, fontWeight: 700, cursor: 'pointer' }} onClick={() => setHubView('overview')}>Ringkasan &amp; Sisa Stok</button> untuk membuka kartu stok secara langsung.
       </div>
     </div>
@@ -490,11 +490,11 @@ export default function StockTab({
         {hubView !== 'menu' && (
           <button type="button" style={buttonGhost} onClick={() => setHubView('menu')}>← Kembali</button>
         )}
-        <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a' }}>
+        <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-main)' }}>
           Kontrol Stok{hubView !== 'menu' ? ` / ${VIEW_TITLE[hubView]}` : ''}
         </div>
-        <span style={{ fontSize: 10, fontWeight: 800, color, background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 999, padding: '2px 8px' }}>{entityLabel}</span>
-        {busy ? <span style={{ fontSize: 11, color: '#64748b' }}>Memuat…</span> : null}
+        <span style={{ fontSize: 10, fontWeight: 800, color, background: 'var(--surface)7ed', border: '1px solid var(--brand-border)', borderRadius: 999, padding: '2px 8px' }}>{entityLabel}</span>
+        {busy ? <span style={{ fontSize: 11, color: 'var(--text-subtle)' }}>Memuat…</span> : null}
       </div>
 
       {hubView === 'menu' && (
@@ -507,9 +507,9 @@ export default function StockTab({
               style={{ ...panel, textAlign: 'left', cursor: 'pointer', display: 'grid', gap: 8, border: '1px solid rgba(226,232,240,0.9)' }}
             >
               <span style={iconBox(color)}><HubIcon name={m.icon} size={20} /></span>
-              <div style={{ fontSize: 13, fontWeight: 800, color: '#0f172a' }}>{m.label}</div>
-              <div style={{ fontSize: 11, color: '#64748b' }}>{m.desc}</div>
-              <div style={{ fontSize: 10, fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+              <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text-main)' }}>{m.label}</div>
+              <div style={{ fontSize: 11, color: 'var(--text-subtle)' }}>{m.desc}</div>
+              <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-subtle)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                 {m.key === 'overview' ? `${fmtInt(summary?.totalSkuAktif ?? 0)} SKU aktif`
                   : m.key === 'rop' ? `${planning?.summary.orderNow ?? 0} order now`
                   : m.key === 'projection' ? `Periode ${projectionPeriode}`
@@ -551,18 +551,18 @@ export default function StockTab({
             <Info label="Nama" value={skuInfo.namaBarang} />
             <Info label="Satuan / Kategori" value={`${skuInfo.satuan || 'PCS'}${skuInfo.kategori ? ` · ${skuInfo.kategori}` : ''}`} />
             <Info label="Min Stok" value={fmtNum(Number(skuInfo.minStok || 0))} />
-            <Info label="Sisa (periode)" value={fmtNum(Number(ledger?.sisa ?? 0))} accent={Number(ledger?.sisa ?? 0) < 0 ? '#DC2626' : '#0f172a'} />
+            <Info label="Sisa (periode)" value={fmtNum(Number(ledger?.sisa ?? 0))} accent={Number(ledger?.sisa ?? 0) < 0 ? 'var(--danger)' : 'var(--text-main)'} />
             <Info label="Status" value={<StatusPill status={String(ledger?.status || '-')} />} />
           </div>
         )}
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 10, fontSize: 12, color: '#475569' }}>
-          <span>Periode: <strong style={{ color: '#0f172a' }}>{fromDate}</strong> s/d <strong style={{ color: '#0f172a' }}>{toDate}</strong></span>
-          <span>Saldo Awal: <strong style={{ color: '#0f172a' }}>{fmtNum(Number(ledger?.openingBalance ?? 0))}</strong></span>
-          <span>Masuk: <strong style={{ color: '#047857' }}>{fmtNum(Number(ledger?.totalMasuk ?? 0))}</strong></span>
-          <span>Keluar: <strong style={{ color: '#b45309' }}>{fmtNum(Number(ledger?.totalKeluar ?? 0))}</strong></span>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 10, fontSize: 12, color: 'var(--text-muted)' }}>
+          <span>Periode: <strong style={{ color: 'var(--text-main)' }}>{fromDate}</strong> s/d <strong style={{ color: 'var(--text-main)' }}>{toDate}</strong></span>
+          <span>Saldo Awal: <strong style={{ color: 'var(--text-main)' }}>{fmtNum(Number(ledger?.openingBalance ?? 0))}</strong></span>
+          <span>Masuk: <strong style={{ color: 'var(--success)' }}>{fmtNum(Number(ledger?.totalMasuk ?? 0))}</strong></span>
+          <span>Keluar: <strong style={{ color: '#D97706' }}>{fmtNum(Number(ledger?.totalKeluar ?? 0))}</strong></span>
           <span>Penyesuaian Opname: <strong style={{ color: '#7C3AED' }}>{fmtNum(Number(ledger?.penyesuaianOpname ?? 0))}</strong></span>
         </div>
-        <div style={{ overflowX: 'auto', border: '1px solid #e5e7eb', borderRadius: 10 }}>
+        <div style={{ overflowX: 'auto', border: '1px solid var(--border-subtle)', borderRadius: 10 }}>
           <table style={{ ...tableStyle, minWidth: 760 }}>
             <thead>
               <tr>
@@ -576,12 +576,12 @@ export default function StockTab({
             </thead>
             <tbody>
               {ledgerLoading ? (
-                <tr><td style={td} colSpan={6}><span style={{ color: '#6b7280' }}>Memuat kartu stok...</span></td></tr>
+                <tr><td style={td} colSpan={6}><span style={{ color: 'var(--text-subtle)' }}>Memuat kartu stok...</span></td></tr>
               ) : ledgerPaged.length === 0 ? (
-                <tr><td style={td} colSpan={6}><span style={{ color: '#6b7280' }}>Tidak ada mutasi pada rentang tanggal ini.</span></td></tr>
+                <tr><td style={td} colSpan={6}><span style={{ color: 'var(--text-subtle)' }}>Tidak ada mutasi pada rentang tanggal ini.</span></td></tr>
               ) : ledgerPaged.map((r) => {
                 const isAdj = r.jenis === 'PENYESUAIAN';
-                const rowColor = isAdj ? '#7C3AED' : r.jenis === 'INBOUND' ? '#047857' : '#b45309';
+                const rowColor = isAdj ? '#7C3AED' : r.jenis === 'INBOUND' ? 'var(--success)' : '#D97706';
                 const jenisLabel = isAdj ? 'Penyesuaian' : r.jenis === 'INBOUND' ? 'Masuk' : 'Keluar';
                 const qtyLabel = isAdj
                   ? r.qtyMasuk > 0 ? `+${fmtNum(r.qtyMasuk)}` : r.qtyKeluar > 0 ? `-${fmtNum(r.qtyKeluar)}` : '0'
@@ -592,14 +592,14 @@ export default function StockTab({
                     <td style={{ ...td, fontWeight: 600 }}>{r.noDokumen}</td>
                     <td style={td}>
                       <span style={{ fontSize: 11, fontWeight: 700, color: rowColor }}>{jenisLabel}</span>
-                      <span style={{ marginLeft: 6, fontSize: 10, color: '#94a3b8' }}>{r.status}</span>
+                      <span style={{ marginLeft: 6, fontSize: 10, color: 'var(--text-subtle)' }}>{r.status}</span>
                     </td>
                     <td style={{ ...td, whiteSpace: 'normal', minWidth: 180 }}>{r.keterangan}</td>
                     <td style={{ ...numTd, color: rowColor, fontWeight: 700 }}>
                       {qtyLabel}
-                      {r.nilaiFifo !== undefined ? <div style={{ fontSize: 10, fontWeight: 600, color: '#94a3b8' }}>FIFO: {fmtRupiah(r.nilaiFifo)}</div> : null}
+                      {r.nilaiFifo !== undefined ? <div style={{ fontSize: 10, fontWeight: 600, color: 'var(--text-subtle)' }}>FIFO: {fmtRupiah(r.nilaiFifo)}</div> : null}
                     </td>
-                    <td style={{ ...numTd, fontWeight: 700, color: r.saldoBerjalan < 0 ? '#DC2626' : '#0f172a' }}>{fmtNum(r.saldoBerjalan)}</td>
+                    <td style={{ ...numTd, fontWeight: 700, color: r.saldoBerjalan < 0 ? 'var(--danger)' : 'var(--text-main)' }}>{fmtNum(r.saldoBerjalan)}</td>
                   </tr>
                 );
               })}
@@ -610,17 +610,17 @@ export default function StockTab({
 
         {ledger?.fifo && (
           <div style={{ marginTop: 16 }}>
-            <div style={{ fontSize: 13, fontWeight: 800, color: '#0f172a', marginBottom: 8 }}>Valuasi &amp; Layer FIFO Tersisa</div>
+            <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text-main)', marginBottom: 8 }}>Valuasi &amp; Layer FIFO Tersisa</div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10, marginBottom: 10 }}>
               <Info label="Total Nilai Sisa (FIFO)" value={fmtRupiah(Number(ledger.fifo.totalNilaiSisaFifo ?? 0))} />
               <Info label="Rata-rata Harga FIFO / unit" value={fmtRupiah(Number(ledger.fifo.avgCostFifo ?? 0))} />
             </div>
             {ledger.fifo.fallbackHppUsed ? (
-              <div style={{ marginBottom: 8, fontSize: 11, color: '#92400e', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 8, padding: '6px 10px' }}>
+              <div style={{ marginBottom: 8, fontSize: 11, color: '#D97706', background: 'var(--surface)beb', border: '1px solid #fde68a', borderRadius: 8, padding: '6px 10px' }}>
                 Sebagian layer memakai fallback HPP (lot inbound berharga 0 atau stok awal tanpa lot).
               </div>
             ) : null}
-            <div style={{ overflowX: 'auto', border: '1px solid #e5e7eb', borderRadius: 10 }}>
+            <div style={{ overflowX: 'auto', border: '1px solid var(--border-subtle)', borderRadius: 10 }}>
               <table style={{ ...tableStyle, minWidth: 680 }}>
                 <thead>
                   <tr>
@@ -634,7 +634,7 @@ export default function StockTab({
                 </thead>
                 <tbody>
                   {ledger.fifo.remainingLayers.length === 0 ? (
-                    <tr><td style={td} colSpan={6}><span style={{ color: '#6b7280' }}>Tidak ada layer tersisa.</span></td></tr>
+                    <tr><td style={td} colSpan={6}><span style={{ color: 'var(--text-subtle)' }}>Tidak ada layer tersisa.</span></td></tr>
                   ) : ledger.fifo.remainingLayers.map((l, idx) => (
                     <tr key={`${l.tanggal}-${l.noDokumen || '-'}-${idx}`}>
                       <td style={td}>{l.tanggal || '-'}</td>
@@ -644,9 +644,9 @@ export default function StockTab({
                       <td style={numTd}>{fmtRupiah(l.nilai)}</td>
                       <td style={td}>
                         {l.isFallbackHpp ? (
-                          <span style={{ display: 'inline-block', padding: '3px 8px', borderRadius: 999, fontSize: 10, fontWeight: 700, color: '#92400e', background: '#fef3c7', border: '1px solid #fde68a' }}>Fallback HPP</span>
+                          <span style={{ display: 'inline-block', padding: '3px 8px', borderRadius: 999, fontSize: 10, fontWeight: 700, color: '#D97706', background: '#fef3c7', border: '1px solid #fde68a' }}>Fallback HPP</span>
                         ) : (
-                          <span style={{ display: 'inline-block', padding: '3px 8px', borderRadius: 999, fontSize: 10, fontWeight: 700, color: '#047857', background: '#edf7f1', border: '1px solid #c9e8d5' }}>Lot PO/Inbound</span>
+                          <span style={{ display: 'inline-block', padding: '3px 8px', borderRadius: 999, fontSize: 10, fontWeight: 700, color: 'var(--success)', background: '#edf7f1', border: '1px solid #c9e8d5' }}>Lot PO/Inbound</span>
                         )}
                       </td>
                     </tr>
@@ -677,7 +677,7 @@ export default function StockTab({
           <span>HPP Satuan (Rp)</span>
           <input type="number" min={0} step="any" value={editHpp} onChange={(e) => setEditHpp(e.target.value)} placeholder="0" style={inputStyle} />
         </label>
-        <p style={{ margin: '10px 0 0', fontSize: 12, color: '#64748b' }}>Perubahan min stok memengaruhi status AMAN/MENIPIS/HABIS; HPP satuan dipakai untuk perhitungan nilai rupiah stok.</p>
+        <p style={{ margin: '10px 0 0', fontSize: 12, color: 'var(--text-subtle)' }}>Perubahan min stok memengaruhi status AMAN/MENIPIS/HABIS; HPP satuan dipakai untuk perhitungan nilai rupiah stok.</p>
       </DialogModal>
 
       {/* Import CSV/XLSX */}
@@ -726,15 +726,15 @@ export default function StockTab({
             <span>Cari SKU / Nama Barang</span>
             <input value={hppQ} onChange={(e) => setHppQ(e.target.value)} placeholder="Cari kode / nama..." style={inputStyle} />
           </label>
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 12, color: '#475569', paddingBottom: 10, cursor: 'pointer' }}>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--text-muted)', paddingBottom: 10, cursor: 'pointer' }}>
             <input type="checkbox" checked={hppOnlyZero} onChange={(e) => setHppOnlyZero(e.target.checked)} />
             Hanya yang Rp 0
           </label>
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', marginBottom: 8, fontSize: 12 }}>
-          <span style={{ color: '#64748b' }}>Menampilkan <strong style={{ color: '#0f172a' }}>{hppFiltered.length}</strong> SKU</span>
-          <span style={{ color: hppChanges.length > 0 ? '#047857' : '#64748b', fontWeight: 700 }}>
+          <span style={{ color: 'var(--text-subtle)' }}>Menampilkan <strong style={{ color: 'var(--text-main)' }}>{hppFiltered.length}</strong> SKU</span>
+          <span style={{ color: hppChanges.length > 0 ? 'var(--success)' : 'var(--text-subtle)', fontWeight: 700 }}>
             {hppChanges.length} perubahan{hppInvalidCount > 0 ? ` · ${hppInvalidCount} input tidak valid` : ''}
           </span>
         </div>
@@ -751,7 +751,7 @@ export default function StockTab({
             </thead>
             <tbody>
               {hppFiltered.length === 0 ? (
-                <tr><td style={td} colSpan={4}><span style={{ color: '#6b7280' }}>Tidak ada SKU yang cocok.</span></td></tr>
+                <tr><td style={td} colSpan={4}><span style={{ color: 'var(--text-subtle)' }}>Tidak ada SKU yang cocok.</span></td></tr>
               ) : hppFiltered.map((s) => {
                 const orig = Number(s.hppSatuan ?? 0);
                 const draft = hppDrafts[s.kodeBarang];
@@ -760,9 +760,9 @@ export default function StockTab({
                 const changed = !invalid && draft !== undefined && draft.trim() !== '' && Math.round(((draftVal as number) + Number.EPSILON) * 100) / 100 !== Math.round((orig + Number.EPSILON) * 100) / 100;
                 return (
                   <tr key={s.kodeBarang}>
-                    <td style={{ ...td, fontWeight: 600, color: '#0f172a' }}>{s.kodeBarang}</td>
-                    <td style={{ ...td, color: '#1F2937' }}>{s.namaBarang}</td>
-                    <td style={{ ...numTd, color: orig > 0 ? '#0f172a' : '#94a3b8' }}>{fmtRupiah(orig)}</td>
+                    <td style={{ ...td, fontWeight: 600, color: 'var(--text-main)' }}>{s.kodeBarang}</td>
+                    <td style={{ ...td, color: 'var(--text-main)' }}>{s.namaBarang}</td>
+                    <td style={{ ...numTd, color: orig > 0 ? 'var(--text-main)' : 'var(--text-subtle)' }}>{fmtRupiah(orig)}</td>
                     <td style={{ ...td, textAlign: 'right' }}>
                       <input
                         type="number"
@@ -784,8 +784,8 @@ export default function StockTab({
                           width: 160,
                           textAlign: 'right',
                           marginLeft: 'auto',
-                          borderColor: invalid ? '#FCA5A5' : changed ? '#86EFAC' : '#D7DFE8',
-                          background: invalid ? '#FEF2F2' : changed ? '#F0FDF4' : '#fff',
+                          borderColor: invalid ? '#FCA5A5' : changed ? '#86EFAC' : 'var(--border-strong)',
+                          background: invalid ? '#FEF2F2' : changed ? '#F0FDF4' : 'var(--surface)',
                         }}
                         aria-label={`HPP baru untuk ${s.kodeBarang}`}
                       />
@@ -796,7 +796,7 @@ export default function StockTab({
             </tbody>
           </table>
         </div>
-        <p style={{ margin: '10px 0 0', fontSize: 11, color: '#94a3b8' }}>
+        <p style={{ margin: '10px 0 0', fontSize: 11, color: 'var(--text-subtle)' }}>
           * Hanya baris yang diubah yang dikirim. Nilai HPP harus angka &gt;= 0.
         </p>
       </DialogModal>
@@ -806,14 +806,14 @@ export default function StockTab({
 
 function Info({ label, value, accent }: { label: string; value: ReactNode; accent?: string }) {
   return (
-    <div style={{ padding: '10px 12px', border: '1px solid #eef2f7', borderRadius: 10, background: '#fcfcfd' }}>
-      <div style={{ fontSize: 11, color: '#64748b', fontWeight: 600, marginBottom: 4 }}>{label}</div>
-      <div style={{ fontSize: 13, color: accent || '#0f172a', fontWeight: 700 }}>{value}</div>
+    <div style={{ padding: '10px 12px', border: '1px solid var(--border-subtle)', borderRadius: 10, background: 'var(--surface-muted)' }}>
+      <div style={{ fontSize: 11, color: 'var(--text-subtle)', fontWeight: 600, marginBottom: 4 }}>{label}</div>
+      <div style={{ fontSize: 13, color: accent || 'var(--text-main)', fontWeight: 700 }}>{value}</div>
     </div>
   );
 }
 
-const lbl: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: '#4b5563', fontWeight: 600 };
+const lbl: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--text-muted)', fontWeight: 600 };
 const numTd: React.CSSProperties = { ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' };
-const menuBox: React.CSSProperties = { position: 'absolute', right: 0, top: 'calc(100% + 6px)', minWidth: 200, background: '#fff', border: '1px solid #e5e7eb', borderRadius: 10, boxShadow: '0 10px 24px rgba(15,23,42,0.10)', padding: 6, zIndex: 30 };
-const menuItem: React.CSSProperties = { display: 'block', width: '100%', textAlign: 'left', padding: '9px 10px', border: 'none', background: 'transparent', borderRadius: 8, fontSize: 13, color: '#334155', cursor: 'pointer' };
+const menuBox: React.CSSProperties = { position: 'absolute', right: 0, top: 'calc(100% + 6px)', minWidth: 200, background: 'var(--surface)', border: '1px solid var(--border-subtle)', borderRadius: 10, boxShadow: '0 10px 24px rgba(15,23,42,0.10)', padding: 6, zIndex: 30 };
+const menuItem: React.CSSProperties = { display: 'block', width: '100%', textAlign: 'left', padding: '9px 10px', border: 'none', background: 'transparent', borderRadius: 8, fontSize: 13, color: 'var(--text-muted)', cursor: 'pointer' };

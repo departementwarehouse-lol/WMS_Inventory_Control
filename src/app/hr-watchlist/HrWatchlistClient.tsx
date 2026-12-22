@@ -278,9 +278,9 @@ export default function HrWatchlistClient({
 
       <section style={{ marginTop: 16 }}>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10 }}>
-          <span style={{ fontSize: 12, color: '#475569', fontWeight: 700 }}>Entitas Evaluasi:</span>
+          <span style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 700 }}>Entitas Evaluasi:</span>
           {(['ALL','EPIC','GEA'] as const).map((opt) => (
-            <button key={opt} type="button" onClick={() => setFrom(opt)} style={{ ...secondaryBtn, minHeight: 34, padding: '6px 12px', borderColor: from===opt ? '#0f172a' : '#d1d5db', background: from===opt ? '#0f172a' : '#fff', color: from===opt ? '#fff' : '#374151' }}>
+            <button key={opt} type="button" onClick={() => setFrom(opt)} style={{ ...secondaryBtn, minHeight: 34, padding: '6px 12px', borderColor: from===opt ? 'var(--text-main)' : 'var(--border-strong)', background: from===opt ? 'var(--text-main)' : 'var(--surface)', color: from===opt ? 'var(--surface)' : 'var(--text-muted)' }}>
               {opt === 'ALL' ? 'GABUNGAN' : opt === 'EPIC' ? 'CV EPIC' : 'PT GEA'}
             </button>
           ))}
@@ -288,23 +288,23 @@ export default function HrWatchlistClient({
         <div style={kpiGrid}>
           <div style={panelStyle}>
             <div style={kpiLabel}>Cabang Aktif</div>
-            <div style={{ ...kpiValue, color: '#B45309' }}>{counts.aktif}</div>
+            <div style={{ ...kpiValue, color: '#D97706' }}>{counts.aktif}</div>
           </div>
           <div style={panelStyle}>
             <div style={kpiLabel}>Selesai (Watchlist)</div>
-            <div style={{ ...kpiValue, color: '#047857' }}>{counts.selesai}</div>
+            <div style={{ ...kpiValue, color: 'var(--success)' }}>{counts.selesai}</div>
           </div>
           <div style={panelStyle}>
             <div style={kpiLabel}>Kelengkapan 100%</div>
-            <div style={{ ...kpiValue, color: '#047857' }}>{counts.completed100}</div>
+            <div style={{ ...kpiValue, color: 'var(--success)' }}>{counts.completed100}</div>
           </div>
           <div style={panelStyle}>
             <div style={kpiLabel}>Belum Lengkap</div>
-            <div style={{ ...kpiValue, color: '#B91C1C' }}>{counts.incomplete}</div>
+            <div style={{ ...kpiValue, color: 'var(--danger)' }}>{counts.incomplete}</div>
           </div>
           <div style={panelStyle}>
             <div style={kpiLabel}>Total Tampil</div>
-            <div style={{ ...kpiValue, color: '#111827' }}>{counts.total}</div>
+            <div style={{ ...kpiValue, color: 'var(--text-main)' }}>{counts.total}</div>
           </div>
         </div>
       </section>
@@ -364,7 +364,7 @@ export default function HrWatchlistClient({
             </div>
           </form>
           {outletOptions.length === 0 && (
-            <p style={{ marginTop: 10, fontSize: 12, color: '#92400e' }}>
+            <p style={{ marginTop: 10, fontSize: 12, color: '#D97706' }}>
               Daftar master outlet belum tersedia. Pastikan data master_outlet sudah diisi.
             </p>
           )}
@@ -375,7 +375,7 @@ export default function HrWatchlistClient({
         <div style={toolbarStyle}>
           <div>
             <h2 style={{ ...sectionTitle, margin: 0 }}>Daftar Cabang Pemantauan</h2>
-            <p style={{ margin: '4px 0 0', fontSize: 12, color: '#6b7280' }}>
+            <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--text-subtle)' }}>
               {loading ? 'Memuat data...' : `Menampilkan ${rows.length} cabang`}
             </p>
           </div>
@@ -419,7 +419,7 @@ export default function HrWatchlistClient({
               {rows.length === 0 ? (
                 <tr>
                   <td style={tdStyle} colSpan={isSpv ? 8 : 7}>
-                    <span style={{ color: '#6b7280' }}>{loading ? 'Memuat data...' : 'Belum ada data watchlist untuk filter ini.'}</span>
+                    <span style={{ color: 'var(--text-subtle)' }}>{loading ? 'Memuat data...' : 'Belum ada data watchlist untuk filter ini.'}</span>
                   </td>
                 </tr>
               ) : (
@@ -437,11 +437,11 @@ export default function HrWatchlistClient({
                       </td>
                       <td style={tdStyle}>
                         {row.evaluation?.isCompleted ? (
-                          <span style={{ display:'inline-block', padding:'3px 10px', borderRadius:999, fontSize:11, fontWeight:800, color:'#047857', background:'#ecfdf5', border:'1px solid #bbf7d0' }}>100% Lengkap</span>
+                          <span style={{ display:'inline-block', padding:'3px 10px', borderRadius:999, fontSize:11, fontWeight:800, color:'var(--success)', background:'#ecfdf5', border:'1px solid #bbf7d0' }}>100% Lengkap</span>
                         ) : (
                           <div>
-                            <span style={{ display:'inline-block', padding:'3px 10px', borderRadius:999, fontSize:11, fontWeight:800, color:'#B45309', background:'#fffbeb', border:'1px solid #fde68a' }}>Belum Lengkap</span>
-                            <div style={{ marginTop:4, fontSize:10, color:'#64748b' }}>{row.evaluation ? `${row.evaluation.dispatchedSkuCount} SKU terkirim` : 'Evaluasi belum tersedia'}</div>
+                            <span style={{ display:'inline-block', padding:'3px 10px', borderRadius:999, fontSize:11, fontWeight:800, color:'#D97706', background:'var(--surface)beb', border:'1px solid #fde68a' }}>Belum Lengkap</span>
+                            <div style={{ marginTop:4, fontSize:10, color:'var(--text-subtle)' }}>{row.evaluation ? `${row.evaluation.dispatchedSkuCount} SKU terkirim` : 'Evaluasi belum tersedia'}</div>
                           </div>
                         )}
                       </td>
@@ -490,7 +490,7 @@ function statusPill(active: boolean): React.CSSProperties {
     borderRadius: 999,
     fontSize: 11,
     fontWeight: 700,
-    color: active ? '#92400E' : '#065F46',
+    color: active ? '#D97706' : 'var(--success)',
     background: active ? '#FEF3C7' : '#D1FAE5',
     border: `1px solid ${active ? '#FCD34D' : '#6EE7B7'}`,
     whiteSpace: 'nowrap',
@@ -498,31 +498,31 @@ function statusPill(active: boolean): React.CSSProperties {
 }
 
 const pageStyle: React.CSSProperties = { maxWidth: 1280, margin: '0 auto', padding: '20px 16px 40px' };
-const headerStyle: React.CSSProperties = { display: 'flex', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', alignItems: 'flex-start', padding: '18px 20px', background: '#ffffff', border: '1px solid #e5e7eb', borderRadius: 12 };
-const eyebrowStyle: React.CSSProperties = { margin: 0, fontSize: 12, fontWeight: 700, color: '#6b7280', letterSpacing: 0.4 };
-const titleStyle: React.CSSProperties = { margin: '4px 0 6px', fontSize: 28, lineHeight: 1.2, color: '#111827' };
-const subStyle: React.CSSProperties = { margin: 0, fontSize: 13, color: '#4b5563' };
-const loginBtnStyle: React.CSSProperties = { display: 'inline-block', padding: '9px 14px', borderRadius: 8, border: '1px solid #111827', background: '#111827', color: '#fff', textDecoration: 'none', fontSize: 13, fontWeight: 700, whiteSpace: 'nowrap' };
-const userBadgeStyle: React.CSSProperties = { display: 'inline-block', padding: '6px 10px', borderRadius: 999, border: '1px solid #d1d5db', background: '#f9fafb', color: '#374151', fontSize: 12, fontWeight: 700 };
+const headerStyle: React.CSSProperties = { display: 'flex', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', alignItems: 'flex-start', padding: '18px 20px', background: 'var(--surface)', border: '1px solid var(--border-subtle)', borderRadius: 12 };
+const eyebrowStyle: React.CSSProperties = { margin: 0, fontSize: 12, fontWeight: 700, color: 'var(--text-subtle)', letterSpacing: 0.4 };
+const titleStyle: React.CSSProperties = { margin: '4px 0 6px', fontSize: 28, lineHeight: 1.2, color: 'var(--text-main)' };
+const subStyle: React.CSSProperties = { margin: 0, fontSize: 13, color: 'var(--text-muted)' };
+const loginBtnStyle: React.CSSProperties = { display: 'inline-block', padding: '9px 14px', borderRadius: 8, border: '1px solid var(--text-main)', background: 'var(--text-main)', color: 'var(--surface)', textDecoration: 'none', fontSize: 13, fontWeight: 700, whiteSpace: 'nowrap' };
+const userBadgeStyle: React.CSSProperties = { display: 'inline-block', padding: '6px 10px', borderRadius: 999, border: '1px solid var(--border-strong)', background: 'var(--surface-muted)', color: 'var(--text-muted)', fontSize: 12, fontWeight: 700 };
 const navStyle: React.CSSProperties = { display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 };
-const navLink: React.CSSProperties = { display: 'inline-block', padding: '8px 12px', borderRadius: 8, border: '1px solid #d1d5db', background: '#fff', color: '#374151', textDecoration: 'none', fontSize: 13, fontWeight: 600 };
-const navLinkActive: React.CSSProperties = { ...navLink, border: '1px solid #111827', color: '#111827', background: '#f9fafb' };
-const panelStyle: React.CSSProperties = { background: '#FFFFFF', border: '1px solid rgba(226,232,240,0.75)', borderRadius: 16, padding: 18, boxShadow: '0 2px 8px rgba(15,23,42,0.04)' };
+const navLink: React.CSSProperties = { display: 'inline-block', padding: '8px 12px', borderRadius: 8, border: '1px solid var(--border-strong)', background: 'var(--surface)', color: 'var(--text-muted)', textDecoration: 'none', fontSize: 13, fontWeight: 600 };
+const navLinkActive: React.CSSProperties = { ...navLink, border: '1px solid var(--text-main)', color: 'var(--text-main)', background: 'var(--surface-muted)' };
+const panelStyle: React.CSSProperties = { background: 'var(--surface)', border: '1px solid rgba(226,232,240,0.75)', borderRadius: 16, padding: 18, boxShadow: '0 2px 8px rgba(15,23,42,0.04)' };
 const kpiGrid: React.CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12 };
-const kpiLabel: React.CSSProperties = { fontSize: 12, color: '#6b7280', fontWeight: 600 };
+const kpiLabel: React.CSSProperties = { fontSize: 12, color: 'var(--text-subtle)', fontWeight: 600 };
 const kpiValue: React.CSSProperties = { marginTop: 6, fontSize: 28, fontWeight: 800, lineHeight: 1.1 };
-const sectionTitle: React.CSSProperties = { margin: '0 0 10px', fontSize: 16, color: '#111827' };
+const sectionTitle: React.CSSProperties = { margin: '0 0 10px', fontSize: 16, color: 'var(--text-main)' };
 const formGrid: React.CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10, alignItems: 'end' };
 const toolbarStyle: React.CSSProperties = { display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', alignItems: 'flex-end' };
-const labelStyle: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: '#4b5563', fontWeight: 600 };
-const inputStyle: React.CSSProperties = { padding: '9px 10px', borderRadius: 8, border: '1px solid #d1d5db', background: '#fff', fontSize: 13, color: '#111827', minWidth: 0 };
-const primaryBtn: React.CSSProperties = { padding: '10px 14px', borderRadius: 8, border: '1px solid #111827', background: '#111827', color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer' };
-const secondaryBtn: React.CSSProperties = { padding: '10px 14px', borderRadius: 8, border: '1px solid #d1d5db', background: '#fff', color: '#374151', fontSize: 13, fontWeight: 600, cursor: 'pointer' };
-const smallBtn: React.CSSProperties = { padding: '6px 10px', borderRadius: 7, border: '1px solid #d1d5db', background: '#fff', color: '#374151', fontSize: 12, fontWeight: 600, cursor: 'pointer' };
-const smallDangerBtn: React.CSSProperties = { ...smallBtn, border: '1px solid #fecaca', color: '#b91c1c', background: '#fff5f5' };
+const labelStyle: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--text-muted)', fontWeight: 600 };
+const inputStyle: React.CSSProperties = { padding: '9px 10px', borderRadius: 8, border: '1px solid var(--border-strong)', background: 'var(--surface)', fontSize: 13, color: 'var(--text-main)', minWidth: 0 };
+const primaryBtn: React.CSSProperties = { padding: '10px 14px', borderRadius: 8, border: '1px solid var(--text-main)', background: 'var(--text-main)', color: 'var(--surface)', fontSize: 13, fontWeight: 700, cursor: 'pointer' };
+const secondaryBtn: React.CSSProperties = { padding: '10px 14px', borderRadius: 8, border: '1px solid var(--border-strong)', background: 'var(--surface)', color: 'var(--text-muted)', fontSize: 13, fontWeight: 600, cursor: 'pointer' };
+const smallBtn: React.CSSProperties = { padding: '6px 10px', borderRadius: 7, border: '1px solid var(--border-strong)', background: 'var(--surface)', color: 'var(--text-muted)', fontSize: 12, fontWeight: 600, cursor: 'pointer' };
+const smallDangerBtn: React.CSSProperties = { ...smallBtn, border: '1px solid #fecaca', color: 'var(--danger)', background: 'var(--surface)5f5' };
 const tableStyle: React.CSSProperties = { width: '100%', borderCollapse: 'separate', borderSpacing: '0 6px', fontSize: 13 };
-const thStyle: React.CSSProperties = { textAlign: 'left', padding: '8px 14px', borderBottom: 'none', color: '#64748B', fontWeight: 700, whiteSpace: 'nowrap', fontSize: 11, letterSpacing: '0.05em', textTransform: 'uppercase' };
-const tdStyle: React.CSSProperties = { padding: '14px 14px', borderBottom: 'none', background: '#FFFFFF', color: '#334155', verticalAlign: 'middle', boxShadow: '0 1px 3px rgba(15,23,42,0.03)' };
+const thStyle: React.CSSProperties = { textAlign: 'left', padding: '8px 14px', borderBottom: 'none', color: 'var(--text-subtle)', fontWeight: 700, whiteSpace: 'nowrap', fontSize: 11, letterSpacing: '0.05em', textTransform: 'uppercase' };
+const tdStyle: React.CSSProperties = { padding: '14px 14px', borderBottom: 'none', background: 'var(--surface)', color: 'var(--text-muted)', verticalAlign: 'middle', boxShadow: '0 1px 3px rgba(15,23,42,0.03)' };
 const monoStyle: React.CSSProperties = { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', fontSize: 12 };
-const errorBox: React.CSSProperties = { marginTop: 12, padding: '10px 12px', borderRadius: 8, background: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c', fontSize: 13 };
-const noticeBox: React.CSSProperties = { marginTop: 12, padding: '10px 12px', borderRadius: 8, background: '#ecfdf5', border: '1px solid #a7f3d0', color: '#065f46', fontSize: 13 };
+const errorBox: React.CSSProperties = { marginTop: 12, padding: '10px 12px', borderRadius: 8, background: '#fef2f2', border: '1px solid #fecaca', color: 'var(--danger)', fontSize: 13 };
+const noticeBox: React.CSSProperties = { marginTop: 12, padding: '10px 12px', borderRadius: 8, background: '#ecfdf5', border: '1px solid #a7f3d0', color: 'var(--success)', fontSize: 13 };

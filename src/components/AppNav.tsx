@@ -71,12 +71,12 @@ export default function AppNav({
         <span className={variant === 'compact' ? 'wms-topnav-link wms-topnav-link-disabled' : 'wms-nav-link wms-nav-link-disabled'} title="Akses terbatas (khusus scope ALL)">Overview</span>
       )}
       {canEpic ? (
-        <a href="/epic" className={variant === 'compact' ? 'wms-topnav-link' : `wms-nav-link ${active === 'epic' ? 'wms-nav-link-active' : ''}`} style={active === 'epic' ? { color: '#EA580C', fontWeight: 700 } : undefined}>CV. EPIC</a>
+        <a href="/epic" className={variant === 'compact' ? 'wms-topnav-link' : `wms-nav-link ${active === 'epic' ? 'wms-nav-link-active' : ''}`} style={active === 'epic' ? { color: '#EA3A15', fontWeight: 700 } : undefined}>CV. EPIC</a>
       ) : (
         <span className={variant === 'compact' ? 'wms-topnav-link wms-topnav-link-disabled' : 'wms-nav-link wms-nav-link-disabled'} title="Akses terbatas: khusus PT. GEA">CV. EPIC</span>
       )}
       {canGea ? (
-        <a href="/gea" className={variant === 'compact' ? 'wms-topnav-link' : `wms-nav-link ${active === 'gea' ? 'wms-nav-link-active' : ''}`} style={active === 'gea' ? { color: '#1D4ED8', fontWeight: 700 } : undefined}>PT. GEA</a>
+        <a href="/gea" className={variant === 'compact' ? 'wms-topnav-link' : `wms-nav-link ${active === 'gea' ? 'wms-nav-link-active' : ''}`} style={active === 'gea' ? { color: '#0B419C', fontWeight: 700 } : undefined}>PT. GEA</a>
       ) : (
         <span className={variant === 'compact' ? 'wms-topnav-link wms-topnav-link-disabled' : 'wms-nav-link wms-nav-link-disabled'} title="Akses terbatas: khusus CV. EPIC">PT. GEA</span>
       )}
@@ -91,8 +91,8 @@ export default function AppNav({
     return (
       <header
         style={{
-          background: '#fff',
-          border: '1px solid #e5e7eb',
+          background: 'var(--surface)',
+          border: '1px solid var(--border-subtle)',
           borderRadius: 14,
           padding: '10px 14px',
           marginBottom: 12,
@@ -102,15 +102,15 @@ export default function AppNav({
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0, flexWrap: 'wrap' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-              <div style={{ width: 34, height: 34, borderRadius: 10, border: '1px solid #e5e7eb', background: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 4, flexShrink: 0 }}>
+              <div style={{ width: 34, height: 34, borderRadius: 10, border: '1px solid var(--border-subtle)', background: 'var(--surface)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 4, flexShrink: 0 }}>
                 <img src={logoSrc} alt={logoAlt} style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }} />
               </div>
               <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: 10, fontWeight: 800, color: '#94a3b8', letterSpacing: 0.6, lineHeight: 1.2 }}>WMS</div>
-                <div style={{ fontSize: 15, fontWeight: 800, color: accentColor || '#0f172a', lineHeight: 1.2, whiteSpace: 'nowrap' }}>{title}</div>
+                <div style={{ fontSize: 10, fontWeight: 800, color: 'var(--text-subtle)', letterSpacing: 0.6, lineHeight: 1.2 }}>WMS</div>
+                <div style={{ fontSize: 15, fontWeight: 800, color: accentColor || 'var(--text-main)', lineHeight: 1.2, whiteSpace: 'nowrap' }}>{title}</div>
               </div>
             </div>
-            <div style={{ width: 1, height: 22, background: '#e5e7eb', flexShrink: 0 }} />
+            <div style={{ width: 1, height: 22, background: 'var(--border-subtle)', flexShrink: 0 }} />
             <nav aria-label="Navigasi utama" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
               {navLinks}
             </nav>
@@ -121,8 +121,8 @@ export default function AppNav({
             {isLoggedIn ? (
               <>
                 <div style={{ lineHeight: 1.2, textAlign: 'right' }}>
-                  <div style={{ fontSize: 12, fontWeight: 700, color: '#0f172a' }}>{user?.namaLengkap || user?.username}</div>
-                  <div style={{ fontSize: 11, color: '#64748b' }}>{role} · {scopeLabel(scope)}</div>
+                  <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-main)' }}>{user?.namaLengkap || user?.username}</div>
+                  <div style={{ fontSize: 11, color: 'var(--text-subtle)' }}>{role} · {scopeLabel(scope)}</div>
                 </div>
                 <button type="button" className="wms-btn" style={{ minHeight: 36, padding: '7px 12px' }} onClick={() => void handleLogout()} disabled={loggingOut}>
                   {loggingOut ? '...' : 'Logout'}
@@ -141,13 +141,13 @@ export default function AppNav({
     <header className="wms-card" style={{ padding: 18, marginBottom: 12 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', alignItems: 'flex-start' }}>
         <div style={{ display: 'flex', gap: 14, alignItems: 'flex-start', minWidth: 0 }}>
-          <div style={{ width: 52, height: 52, borderRadius: 12, border: '1px solid #e2e8f0', background: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 6, flexShrink: 0 }}>
+          <div style={{ width: 52, height: 52, borderRadius: 12, border: '1px solid var(--border-subtle)', background: 'var(--surface)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 6, flexShrink: 0 }}>
             <img src={logoSrc} alt={logoAlt} style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }} />
           </div>
           <div style={{ minWidth: 0 }}>
-            <p style={{ margin: 0, fontSize: 12, fontWeight: 700, color: '#64748b', letterSpacing: 0.5 }}>WMS INVENTORY CONTROL</p>
-            <h1 style={{ margin: '4px 0 4px', fontSize: 28, lineHeight: 1.2, color: accentColor || '#0f172a' }}>{title}</h1>
-            {subtitle ? <p style={{ margin: 0, fontSize: 13, color: '#475569' }}>{subtitle}</p> : null}
+            <p style={{ margin: 0, fontSize: 12, fontWeight: 700, color: 'var(--text-subtle)', letterSpacing: 0.5 }}>WMS INVENTORY CONTROL</p>
+            <h1 style={{ margin: '4px 0 4px', fontSize: 28, lineHeight: 1.2, color: accentColor || 'var(--text-main)' }}>{title}</h1>
+            {subtitle ? <p style={{ margin: 0, fontSize: 13, color: 'var(--text-muted)' }}>{subtitle}</p> : null}
           </div>
         </div>
 
@@ -155,8 +155,8 @@ export default function AppNav({
           {isLoggedIn ? (
             <>
               <div style={{ textAlign: 'right' }}>
-                <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a' }}>{user?.namaLengkap || user?.username}</div>
-                <div style={{ fontSize: 12, color: '#64748b' }}>{role} · Scope {scopeLabel(scope)}</div>
+                <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-main)' }}>{user?.namaLengkap || user?.username}</div>
+                <div style={{ fontSize: 12, color: 'var(--text-subtle)' }}>{role} · Scope {scopeLabel(scope)}</div>
               </div>
               <button type="button" className="wms-btn" onClick={() => void handleLogout()} disabled={loggingOut}>
                 {loggingOut ? 'Logout...' : 'Logout'}

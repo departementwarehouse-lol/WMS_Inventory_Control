@@ -55,11 +55,11 @@ function MetricCard({
 }) {
   return (
     <div style={{ ...panel, padding: '14px 16px', minWidth: 0 }}>
-      <div style={{ fontSize: 11, letterSpacing: '0.04em', color: '#64748b', fontWeight: 700 }}>{label}</div>
+      <div style={{ fontSize: 11, letterSpacing: '0.04em', color: 'var(--text-subtle)', fontWeight: 700 }}>{label}</div>
       <div style={{ marginTop: 6, fontSize: 22, fontWeight: 800, color: accent, lineHeight: 1.15, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>
         {value}
       </div>
-      {sub ? <div style={{ marginTop: 4, fontSize: 11, color: '#64748b', fontWeight: 600 }}>{sub}</div> : null}
+      {sub ? <div style={{ marginTop: 4, fontSize: 11, color: 'var(--text-subtle)', fontWeight: 600 }}>{sub}</div> : null}
     </div>
   );
 }
@@ -79,8 +79,8 @@ function ChartCard({
     <div style={{ ...panel, minWidth: 0 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap', marginBottom: 9 }}>
         <div>
-          <div style={{ fontSize: 14, fontWeight: 800, color: '#0f172a' }}>{title}</div>
-          <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>{subtitle}</div>
+          <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--text-main)' }}>{title}</div>
+          <div style={{ fontSize: 11, color: 'var(--text-subtle)', marginTop: 2 }}>{subtitle}</div>
         </div>
         {right}
       </div>
@@ -117,8 +117,8 @@ function OutflowChart({ data, color }: { data: DashboardOutflowMonth[]; color: s
           minHeight: 30,
           padding: '5px 10px',
           borderRadius: 8,
-          border: `1px solid ${active ? barColor : '#d7dfe8'}`,
-          background: active ? '#fff' : '#f8fafc',
+          border: `1px solid ${active ? barColor : 'var(--border-strong)'}`,
+          background: active ? 'var(--surface)' : 'var(--surface-muted)',
           color: active ? barColor : '#64748b',
           fontSize: 11,
           fontWeight: 700,
@@ -137,7 +137,7 @@ function OutflowChart({ data, color }: { data: DashboardOutflowMonth[]; color: s
       right={<div style={{ display: 'flex', gap: 6 }}>{toggleBtn('nilai', 'Nilai (Rp)')}{toggleBtn('qty', 'Qty')}</div>}
     >
       {!hasData ? (
-        <div style={{ border: '1px dashed #e2e8f0', borderRadius: 12, padding: '28px 14px', textAlign: 'center', color: '#64748b', fontSize: 12, background: '#fcfcfd' }}>
+        <div style={{ border: '1px dashed var(--border-subtle)', borderRadius: 12, padding: '28px 14px', textAlign: 'center', color: 'var(--text-subtle)', fontSize: 12, background: 'var(--surface-muted)' }}>
           Belum ada data outbound pada tahun ini.
         </div>
       ) : null}
@@ -153,14 +153,14 @@ function OutflowChart({ data, color }: { data: DashboardOutflowMonth[]; color: s
             const y = PAD.top + PLOT_H * (1 - p);
             return (
               <g key={`grid-${p}`}>
-                <line x1={PAD.left} y1={y} x2={PAD.left + PLOT_W} y2={y} stroke="#e5e7eb" strokeWidth={1} strokeDasharray={p === 0 ? undefined : '4 4'} />
-                <text x={PAD.left - 8} y={y + 3.5} textAnchor="end" fontSize={10.5} fill="#64748b">
+                <line x1={PAD.left} y1={y} x2={PAD.left + PLOT_W} y2={y} stroke="var(--border-subtle)" strokeWidth={1} strokeDasharray={p === 0 ? undefined : '4 4'} />
+                <text x={PAD.left - 8} y={y + 3.5} textAnchor="end" fontSize={10.5} fill="var(--text-subtle)">
                   {fmtCompact(hasData ? maxVal * p : 0)}
                 </text>
               </g>
             );
           })}
-          <line x1={PAD.left} y1={PAD.top + PLOT_H} x2={PAD.left + PLOT_W} y2={PAD.top + PLOT_H} stroke="#94a3b8" strokeWidth={1} />
+          <line x1={PAD.left} y1={PAD.top + PLOT_H} x2={PAD.left + PLOT_W} y2={PAD.top + PLOT_H} stroke="var(--border-strong)" strokeWidth={1} />
           {rows.map((d, i) => {
             const val = mode === 'nilai' ? toNum(d.nilai) : toNum(d.qty);
             const h = hasData ? (val / safeMax) * PLOT_H : 0;
@@ -172,7 +172,7 @@ function OutflowChart({ data, color }: { data: DashboardOutflowMonth[]; color: s
                 <rect x={x} y={y} width={barW} height={Math.max(0, h)} rx={4} fill={barColor} opacity={0.86}>
                   <title>{`${label}: ${fmtQty(toNum(d.qty))} qty · ${fmtRupiah(toNum(d.nilai))}`}</title>
                 </rect>
-                <text x={x + barW / 2} y={CHART_H - 11} textAnchor="middle" fontSize={10.5} fill="#64748b">
+                <text x={x + barW / 2} y={CHART_H - 11} textAnchor="middle" fontSize={10.5} fill="var(--text-subtle)">
                   {label.slice(0, 3)}
                 </text>
               </g>
@@ -209,7 +209,7 @@ function AccuracyChart({ data }: { data: DashboardAccuracyMonth[] }) {
   if (validCount === 0) {
     return (
       <ChartCard title="Grafik Akurasi Stock Opname Tahunan (Jan–Des)" subtitle="Akurasi = 1 − (Σ|selisih| ÷ Σ stok sistem) × 100%">
-        <div style={{ border: '1px dashed #e2e8f0', borderRadius: 12, padding: '28px 14px', textAlign: 'center', color: '#64748b', fontSize: 12, background: '#fcfcfd' }}>
+        <div style={{ border: '1px dashed var(--border-subtle)', borderRadius: 12, padding: '28px 14px', textAlign: 'center', color: 'var(--text-subtle)', fontSize: 12, background: 'var(--surface-muted)' }}>
           Belum ada data Stock Opname APPROVED pada tahun ini.
         </div>
       </ChartCard>
@@ -230,19 +230,19 @@ function AccuracyChart({ data }: { data: DashboardAccuracyMonth[] }) {
             const y = PAD.top + PLOT_H * (1 - tick / 100);
             return (
               <g key={`acc-grid-${tick}`}>
-                <line x1={PAD.left} y1={y} x2={PAD.left + PLOT_W} y2={y} stroke="#e5e7eb" strokeWidth={1} strokeDasharray={tick === 0 ? undefined : '4 4'} />
-                <text x={PAD.left - 8} y={y + 3.5} textAnchor="end" fontSize={10.5} fill="#64748b">
+                <line x1={PAD.left} y1={y} x2={PAD.left + PLOT_W} y2={y} stroke="var(--border-subtle)" strokeWidth={1} strokeDasharray={tick === 0 ? undefined : '4 4'} />
+                <text x={PAD.left - 8} y={y + 3.5} textAnchor="end" fontSize={10.5} fill="var(--text-subtle)">
                   {tick}%
                 </text>
               </g>
             );
           })}
-          <line x1={PAD.left} y1={PAD.top + PLOT_H} x2={PAD.left + PLOT_W} y2={PAD.top + PLOT_H} stroke="#94a3b8" strokeWidth={1} />
+          <line x1={PAD.left} y1={PAD.top + PLOT_H} x2={PAD.left + PLOT_W} y2={PAD.top + PLOT_H} stroke="var(--border-strong)" strokeWidth={1} />
           {rows.map((d, i) => {
             const x = PAD.left + i * MONTH_STEP + MONTH_STEP / 2;
             const label = d.bulan || String(d.bulanKe || i + 1);
             return (
-              <text key={`acc-x-${d.periode || i}`} x={x} y={CHART_H - 11} textAnchor="middle" fontSize={10.5} fill="#64748b">
+              <text key={`acc-x-${d.periode || i}`} x={x} y={CHART_H - 11} textAnchor="middle" fontSize={10.5} fill="var(--text-subtle)">
                 {label.slice(0, 3)}
               </text>
             );
@@ -254,7 +254,7 @@ function AccuracyChart({ data }: { data: DashboardAccuracyMonth[] }) {
           })}
           {segments.flat().map((p, idx) => (
             <g key={`acc-pt-${p.label}-${idx}`}>
-              <circle cx={p.x} cy={p.y} r={4.3} fill="#ffffff" stroke="var(--brand-secondary, #047857)" strokeWidth={2.3}>
+              <circle cx={p.x} cy={p.y} r={4.3} fill="var(--surface)" stroke="var(--brand-secondary, #047857)" strokeWidth={2.3}>
                 <title>{`${p.label}: ${fmtPct(p.akurasi)}`}</title>
               </circle>
               <text x={p.x} y={Math.max(PAD.top - 3, p.y - 8)} textAnchor="middle" fontSize={9.5} fontWeight={700} fill="var(--brand-secondary, #047857)">
@@ -309,14 +309,14 @@ export default function DashboardTab({
     <section style={{ marginTop: 14, display: 'grid', gap: 12 }}>
       <div style={{ ...panel, padding: '12px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <div style={{ fontSize: 14, fontWeight: 800, color: '#0f172a' }}>Dashboard Analitik Gudang</div>
+          <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--text-main)' }}>Dashboard Analitik Gudang</div>
           <span style={{ fontSize: 10, fontWeight: 800, color: 'var(--brand-primary, ' + color + ')', background: 'var(--brand-soft, #fff7ed)', border: '1px solid var(--brand-border, #fed7aa)', borderRadius: 999, padding: '2px 8px' }}>
             {entityName}
           </span>
-          {busy ? <span style={{ fontSize: 11, color: '#64748b' }}>Memuat…</span> : null}
+          {busy ? <span style={{ fontSize: 11, color: 'var(--text-subtle)' }}>Memuat…</span> : null}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#64748b', fontWeight: 600 }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--text-subtle)', fontWeight: 600 }}>
             Tahun
             <select
               className="wms-input"
@@ -342,11 +342,11 @@ export default function DashboardTab({
       </div>
 
       {!data && busy ? (
-        <div style={{ ...panel, padding: '36px 16px', textAlign: 'center', color: '#64748b', fontSize: 13 }}>
+        <div style={{ ...panel, padding: '36px 16px', textAlign: 'center', color: 'var(--text-subtle)', fontSize: 13 }}>
           Memuat analitik dashboard gudang…
         </div>
       ) : !data ? (
-        <div style={{ ...panel, padding: '36px 16px', textAlign: 'center', color: '#64748b', fontSize: 13 }}>
+        <div style={{ ...panel, padding: '36px 16px', textAlign: 'center', color: 'var(--text-subtle)', fontSize: 13 }}>
           Data analitik belum tersedia. Klik Muat Ulang untuk mencoba lagi.
         </div>
       ) : (
@@ -354,10 +354,10 @@ export default function DashboardTab({
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 12 }}>
             <MetricCard label="INBOUND PEMBELIAN (QTY)" value={fmtQty(toNum(inbound.totalQty))} sub="Qty lolos QC (semua produk)" accent={color} />
             <MetricCard label="INBOUND PEMBELIAN (NILAI)" value={fmtRupiah(toNum(inbound.totalNilai))} sub="Qty lolos QC × harga beli / HPP" accent={color} />
-            <MetricCard label="OUTBOUND PENGELUARAN (QTY)" value={fmtQty(toNum(outbound.totalQty))} sub="PICKED / DISPATCHED / DELIVERED" accent="#1D4ED8" />
-            <MetricCard label="OUTBOUND PENGELUARAN (NILAI)" value={fmtRupiah(toNum(outbound.totalNilai))} sub="Qty keluar × HPP master barang" accent="#1D4ED8" />
-            <MetricCard label="AKURASI STOCK OPNAME" value={fmtPct(accuracy)} sub="1 − (Σ|selisih| ÷ Σ stok sistem)" accent={accuracy === null ? '#64748b' : accuracy >= 98 ? '#047857' : accuracy >= 95 ? '#B45309' : '#B91C1C'} />
-            <MetricCard label="STOCK AVAILABLE (PROYEKSI)" value={fmtPct(persenAvailable)} sub={availableSub} accent={persenAvailable === null ? '#64748b' : persenAvailable >= 75 ? '#047857' : persenAvailable >= 50 ? '#B45309' : '#B91C1C'} />
+            <MetricCard label="OUTBOUND PENGELUARAN (QTY)" value={fmtQty(toNum(outbound.totalQty))} sub="PICKED / DISPATCHED / DELIVERED" accent="var(--brand-secondary)" />
+            <MetricCard label="OUTBOUND PENGELUARAN (NILAI)" value={fmtRupiah(toNum(outbound.totalNilai))} sub="Qty keluar × HPP master barang" accent="var(--brand-secondary)" />
+            <MetricCard label="AKURASI STOCK OPNAME" value={fmtPct(accuracy)} sub="1 − (Σ|selisih| ÷ Σ stok sistem)" accent={accuracy === null ? 'var(--text-subtle)' : accuracy >= 98 ? '#059669' : accuracy >= 95 ? '#D97706' : '#DC2626'} />
+            <MetricCard label="STOCK AVAILABLE (PROYEKSI)" value={fmtPct(persenAvailable)} sub={availableSub} accent={persenAvailable === null ? 'var(--text-subtle)' : persenAvailable >= 75 ? '#059669' : persenAvailable >= 50 ? '#D97706' : '#DC2626'} />
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(330px, 1fr))', gap: 12 }}>

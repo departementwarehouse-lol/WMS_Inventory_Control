@@ -46,7 +46,7 @@ function fmtRupiah(n: number) {
 function QcStatusPill({ status }: { status: string }) {
   if (String(status || '').toUpperCase() === 'PENDING_QC') {
     return (
-      <span style={{ display: 'inline-block', padding: '5px 10px', borderRadius: 999, fontSize: 11, fontWeight: 700, color: '#92400E', background: '#FEF3C7', border: '1px solid #FDE68A' }}>
+      <span style={{ display: 'inline-block', padding: '5px 10px', borderRadius: 999, fontSize: 11, fontWeight: 700, color: '#D97706', background: '#FEF3C7', border: '1px solid #FDE68A' }}>
         PENDING_QC
       </span>
     );
@@ -177,13 +177,13 @@ export default function InboundTab({
     <section style={{ marginTop: 14 }}>
       <div style={{ ...kpiGrid, gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, marginBottom: 12 }}>
         {[
-          { label: 'ANTREAN PUTAWAY', value: fmtNum(kpi?.pendingQc ?? 0), accent: '#B45309' },
-          { label: 'TOTAL QC PASS', value: fmtNum(kpi?.totalLolosQc ?? 0), accent: '#047857' },
-          { label: 'TOTAL KARANTINA', value: fmtNum(kpi?.totalReject ?? 0), accent: '#B91C1C' },
-          { label: 'SUPPLIER', value: fmtNum(kpi?.totalSupplier ?? 0), accent: '#1D4ED8' },
+          { label: 'ANTREAN PUTAWAY', value: fmtNum(kpi?.pendingQc ?? 0), accent: '#D97706' },
+          { label: 'TOTAL QC PASS', value: fmtNum(kpi?.totalLolosQc ?? 0), accent: 'var(--success)' },
+          { label: 'TOTAL KARANTINA', value: fmtNum(kpi?.totalReject ?? 0), accent: 'var(--danger)' },
+          { label: 'SUPPLIER', value: fmtNum(kpi?.totalSupplier ?? 0), accent: '#0B419C' },
         ].map((k) => (
           <div key={k.label} style={{ ...panel, padding: '14px 16px', minWidth: 0 }}>
-            <div style={{ fontSize: 11, letterSpacing: '0.05em', color: '#64748b', fontWeight: 700 }}>{k.label}</div>
+            <div style={{ fontSize: 11, letterSpacing: '0.05em', color: 'var(--text-subtle)', fontWeight: 700 }}>{k.label}</div>
             <div style={{ marginTop: 6, fontSize: 24, fontWeight: 800, color: k.accent, lineHeight: 1.15, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>{k.value}</div>
           </div>
         ))}
@@ -192,7 +192,7 @@ export default function InboundTab({
       <div style={panel}>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', marginBottom: 10 }}>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end', flex: 1 }}>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: '#4b5563', fontWeight: 600, flex: 1, minWidth: 220, maxWidth: 360 }}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--text-muted)', fontWeight: 600, flex: 1, minWidth: 220, maxWidth: 360 }}>
               Pencarian
               <input style={inputStyle} placeholder="Cari No PO, supplier, SKU..." value={query} onChange={(e) => onQueryChange(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); onSearch(); } }} />
             </label>
@@ -224,10 +224,10 @@ export default function InboundTab({
                 type="button"
                 onClick={() => onStatusChange(t.value)}
                 disabled={busy}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '7px 11px', borderRadius: 999, border: `1px solid ${active ? color : '#D7DFE8'}`, background: active ? '#fff7ed' : '#fff', color: active ? color : '#475569', fontSize: 12, fontWeight: 700, cursor: 'pointer', minHeight: 34 }}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '7px 11px', borderRadius: 999, border: `1px solid ${active ? color : 'var(--border-strong)'}`, background: active ? 'var(--surface)7ed' : 'var(--surface)', color: active ? color : 'var(--text-muted)', fontSize: 12, fontWeight: 700, cursor: 'pointer', minHeight: 34 }}
               >
                 {t.label}
-                <span style={{ minWidth: 20, textAlign: 'center', padding: '1px 7px', borderRadius: 999, fontSize: 10, fontWeight: 800, background: active ? color : '#EEF2F7', color: active ? '#fff' : '#475569' }}>{fmtNum(t.count ?? 0)}</span>
+                <span style={{ minWidth: 20, textAlign: 'center', padding: '1px 7px', borderRadius: 999, fontSize: 10, fontWeight: 800, background: active ? color : 'var(--border-subtle)', color: active ? 'var(--surface)' : 'var(--text-muted)' }}>{fmtNum(t.count ?? 0)}</span>
               </button>
             );
           })}
@@ -252,7 +252,7 @@ export default function InboundTab({
             </thead>
             <tbody>
               {paged.length === 0 ? (
-                <tr><td style={td} colSpan={11}><span style={{ color: '#6b7280' }}>Belum ada data inbound.</span></td></tr>
+                <tr><td style={td} colSpan={11}><span style={{ color: 'var(--text-subtle)' }}>Belum ada data inbound.</span></td></tr>
               ) : paged.map((r) => {
                 const statusUpper = String(r.statusQc || '').toUpperCase();
                 const pendingQc = statusUpper === 'PENDING_QC' || statusUpper === 'PENDING_PUTAWAY';
@@ -263,10 +263,10 @@ export default function InboundTab({
                       <div>{r.noDokumen}</div>
                       <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 4, flexWrap: 'wrap' }}>
                         {r.pengajuanId ? (
-                          <span style={{ fontSize: 10, fontWeight: 700, color: '#1D4ED8', background: '#EFF6FF', border: '1px solid #BFDBFE', borderRadius: 999, padding: '1px 7px' }}>Dari PO</span>
+                          <span style={{ fontSize: 10, fontWeight: 700, color: '#0B419C', background: 'var(--brand-soft)', border: '1px solid var(--brand-border)', borderRadius: 999, padding: '1px 7px' }}>Dari PO</span>
                         ) : null}
                         {pendingQc && r.qtyTarget !== null ? (
-                          <span style={{ fontSize: 10, fontWeight: 700, color: '#92400E', background: '#FFFBEB', border: '1px solid #FDE68A', borderRadius: 999, padding: '1px 7px' }}>Target: {fmtNum(r.qtyTarget)}</span>
+                          <span style={{ fontSize: 10, fontWeight: 700, color: '#D97706', background: '#FFFBEB', border: '1px solid #FDE68A', borderRadius: 999, padding: '1px 7px' }}>Target: {fmtNum(r.qtyTarget)}</span>
                         ) : null}
                       </div>
                     </td>
@@ -285,12 +285,12 @@ export default function InboundTab({
                             Terima &amp; QC
                           </button>
                           {pendingQc && (
-                            <button type="button" className="wms-btn" style={{ minHeight: 30, padding: '5px 8px', fontSize: 11, borderColor: '#86EFAC', color: '#166534', background: '#F0FDF4' }} onClick={() => setQuick({ mode: 'putaway', row: r })} disabled={busy}>
+                            <button type="button" className="wms-btn" style={{ minHeight: 30, padding: '5px 8px', fontSize: 11, borderColor: '#86EFAC', color: 'var(--success)', background: '#F0FDF4' }} onClick={() => setQuick({ mode: 'putaway', row: r })} disabled={busy}>
                               Selesai Putaway
                             </button>
                           )}
                           {String(r.statusQc || '').toUpperCase() !== 'REJECTED' && (
-                            <button type="button" className="wms-btn" style={{ minHeight: 30, padding: '5px 8px', fontSize: 11, borderColor: '#FECACA', color: '#B91C1C', background: '#FEF2F2' }} onClick={() => setQuick({ mode: 'karantina', row: r })} disabled={busy}>
+                            <button type="button" className="wms-btn" style={{ minHeight: 30, padding: '5px 8px', fontSize: 11, borderColor: '#FECACA', color: 'var(--danger)', background: '#FEF2F2' }} onClick={() => setQuick({ mode: 'karantina', row: r })} disabled={busy}>
                               Karantina
                             </button>
                           )}
@@ -384,7 +384,7 @@ export default function InboundTab({
                 <Field label="Catatan"><textarea style={{ ...inputStyle, minHeight: 70, height: 'auto', resize: 'vertical' }} value={qcForm.catatan} onChange={(e) => setQcForm({ ...qcForm, catatan: e.target.value })} placeholder="Catatan hasil penerimaan / QC (opsional)" /></Field>
               </div>
             </form>
-            <div style={{ fontSize: 11, color: '#94a3b8' }}>
+            <div style={{ fontSize: 11, color: 'var(--text-subtle)' }}>
               Stok hanya bertambah jika Status QC <b>PASSED</b> (atau RECEIVED/PUTAWAY_COMPLETED). Status <b>PENDING_QC</b> menyimpan penerimaan tanpa menambah stok.
             </div>
           </div>
@@ -402,8 +402,8 @@ export default function InboundTab({
         busy={busy}
       >
         {quick && (
-          <div style={{ display: 'grid', gap: 10, fontSize: 13, color: '#334155' }}>
-            <div style={{ padding: '10px 12px', border: '1px solid #eef2f7', borderRadius: 10, background: '#fcfcfd' }}>
+          <div style={{ display: 'grid', gap: 10, fontSize: 13, color: 'var(--text-muted)' }}>
+            <div style={{ padding: '10px 12px', border: '1px solid var(--border-subtle)', borderRadius: 10, background: 'var(--surface-muted)' }}>
               {quick.mode === 'putaway'
                 ? 'Status akan diubah menjadi PASSED. Qty lolos QC akan memakai nilai lolos QC yang ada (atau qty diterima/target bila kosong).'
                 : 'Status akan diubah menjadi REJECTED dan qty reject akan diset ke qty diterima/target.'}
@@ -433,13 +433,13 @@ export default function InboundTab({
 
 function Info({ label, value }: { label: string; value: React.ReactNode }) {
   return (
-    <div style={{ padding: '10px 12px', border: '1px solid #eef2f7', borderRadius: 10, background: '#fcfcfd' }}>
-      <div style={{ fontSize: 11, color: '#64748b', fontWeight: 600, marginBottom: 4 }}>{label}</div>
-      <div style={{ fontSize: 13, color: '#0f172a', fontWeight: 700, whiteSpace: 'pre-wrap' }}>{value}</div>
+    <div style={{ padding: '10px 12px', border: '1px solid var(--border-subtle)', borderRadius: 10, background: 'var(--surface-muted)' }}>
+      <div style={{ fontSize: 11, color: 'var(--text-subtle)', fontWeight: 600, marginBottom: 4 }}>{label}</div>
+      <div style={{ fontSize: 13, color: 'var(--text-main)', fontWeight: 700, whiteSpace: 'pre-wrap' }}>{value}</div>
     </div>
   );
 }
 
-const filterLabel: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: '#4b5563', fontWeight: 600 };
+const filterLabel: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--text-muted)', fontWeight: 600 };
 
 export type { InboundForm };

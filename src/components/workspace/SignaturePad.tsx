@@ -128,9 +128,9 @@ export default function SignaturePad({
   return (
     <div style={{ display: 'grid', gap: 6 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        <span style={{ fontSize: 12, color: '#4b5563', fontWeight: 700 }}>{label}</span>
+        <span style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 700 }}>{label}</span>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <span style={{ fontSize: 10, fontWeight: 700, color: hasInk ? '#047857' : '#94a3b8' }}>
+          <span style={{ fontSize: 10, fontWeight: 700, color: hasInk ? '#059669' : 'var(--text-subtle)' }}>
             {hasInk ? 'Tanda tangan terisi' : 'Belum ditandatangani'}
           </span>
           <button
@@ -159,14 +159,14 @@ export default function SignaturePad({
           aspectRatio: `${CANVAS_WIDTH} / ${CANVAS_HEIGHT}`,
           display: 'block',
           background: '#ffffff',
-          border: '1px dashed #cbd5e1',
+          border: '1px dashed var(--border-strong)',
           borderRadius: 10,
           touchAction: 'none',
           cursor: disabled ? 'not-allowed' : 'crosshair',
           opacity: disabled ? 0.65 : 1,
         }}
       />
-      {hint ? <span style={{ fontSize: 11, color: '#94a3b8' }}>{hint}</span> : null}
+      {hint ? <span style={{ fontSize: 11, color: 'var(--text-subtle)' }}>{hint}</span> : null}
     </div>
   );
 }

@@ -357,7 +357,7 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
       workspaceNav={{ activeTab: tab, onTabChange: (t) => { if (t === 'stok') setStockInitialView('menu'); setTab(t); }, counts }}
       topbarRight={
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: '#64748b', fontWeight: 600 }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--text-subtle)', fontWeight: 600 }}>
             <span className="wms-hide-mobile">Bulan Kerja</span>
             <input type="month" value={month} onChange={(e) => { setMonth(e.target.value); setOutboundAllDates(false); setOutboundPage(1); }} className="wms-input" style={{ width: 150, minHeight: 34, padding: '6px 10px' }} />
           </label>

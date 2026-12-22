@@ -45,9 +45,9 @@ function fmtDateTime(iso: string | null): string {
 }
 
 function recBadgeStyle(rec: string): React.CSSProperties {
-  if (rec === 'ORDER NOW') return { background: '#FBECEC', color: '#B91C1C', border: '1px solid #FECACA' };
-  if (rec === 'MONITOR') return { background: '#FBF4E6', color: '#B45309', border: '1px solid #FDE68A' };
-  return { background: '#EDF7F1', color: '#047857', border: '1px solid #BBF7D0' };
+  if (rec === 'ORDER NOW') return { background: '#FBECEC', color: 'var(--danger)', border: '1px solid #FECACA' };
+  if (rec === 'MONITOR') return { background: '#FBF4E6', color: '#D97706', border: '1px solid #FDE68A' };
+  return { background: '#EDF7F1', color: 'var(--success)', border: '1px solid #BBF7D0' };
 }
 
 const chipStyle: React.CSSProperties = {
@@ -56,9 +56,9 @@ const chipStyle: React.CSSProperties = {
   borderRadius: 999,
   fontSize: 11,
   fontWeight: 700,
-  color: '#475569',
-  background: '#F1F5F9',
-  border: '1px solid #E2E8F0',
+  color: 'var(--text-muted)',
+  background: 'var(--surface-muted)',
+  border: '1px solid var(--border-subtle)',
 };
 
 const numTd: React.CSSProperties = {
@@ -73,7 +73,7 @@ const labelStyle: React.CSSProperties = {
   alignItems: 'center',
   gap: 6,
   fontSize: 12,
-  color: '#64748b',
+  color: 'var(--text-subtle)',
   fontWeight: 600,
 };
 
@@ -126,8 +126,8 @@ export function RopPlanningPanel({
     <div style={panel}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
         <div>
-          <div style={{ fontSize: 14, fontWeight: 800, color: '#0f172a' }}>ROP &amp; ROQ per SKU Aktif</div>
-          <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>
+          <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--text-main)' }}>ROP &amp; ROQ per SKU Aktif</div>
+          <div style={{ fontSize: 11, color: 'var(--text-subtle)', marginTop: 2 }}>
             Avg demand = qty keluar 30 hari terakhir ÷ 30 · ROP = ceil((avg × lead time) + safety stock) · ROQ = max(0, ceil((avg × 30) + safety stock − sisa stok))
           </div>
         </div>
@@ -142,7 +142,7 @@ export function RopPlanningPanel({
         </div>
       </div>
 
-      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: 12, padding: '10px 12px', border: '1px solid #eef2f7', borderRadius: 10, background: '#fcfcfd' }}>
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: 12, padding: '10px 12px', border: '1px solid var(--border-subtle)', borderRadius: 10, background: 'var(--surface-muted)' }}>
         <label style={labelStyle}>
           Lead Time (hari)
           <input
@@ -181,7 +181,7 @@ export function RopPlanningPanel({
         >
           Reset Otomatis
         </button>
-        <div style={{ fontSize: 11, color: '#64748b', marginLeft: 'auto' }}>
+        <div style={{ fontSize: 11, color: 'var(--text-subtle)', marginLeft: 'auto' }}>
           Lead time aktif: <b>{planning?.leadTimeHari ?? 14} hari</b> ({leadSourceLabel})
           {planning?.demandWindow ? ` · jendela demand ${planning.demandWindow.from} s.d. ${planning.demandWindow.to}` : ''}
         </div>
@@ -208,7 +208,7 @@ export function RopPlanningPanel({
             {planningRows.length === 0 ? (
               <tr>
                 <td style={td} colSpan={11}>
-                  <span style={{ color: '#6b7280' }}>{busy ? 'Memuat perencanaan…' : 'Belum ada SKU aktif untuk dihitung.'}</span>
+                  <span style={{ color: 'var(--text-subtle)' }}>{busy ? 'Memuat perencanaan…' : 'Belum ada SKU aktif untuk dihitung.'}</span>
                 </td>
               </tr>
             ) : (
@@ -281,8 +281,8 @@ export function ProjectionPlanningPanel({
       <div style={panel}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
           <div>
-            <div style={{ fontSize: 14, fontWeight: 800, color: '#0f172a' }}>Proyeksi Stock &amp; Stock Available</div>
-            <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>
+            <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--text-main)' }}>Proyeksi Stock &amp; Stock Available</div>
+            <div style={{ fontSize: 11, color: 'var(--text-subtle)', marginTop: 2 }}>
               Proyeksi kebutuhan qty per SKU per bulan (YYYY-MM). Stock Available = total sisa stok ÷ total qty proyeksi × 100%.
             </div>
           </div>
@@ -302,21 +302,21 @@ export function ProjectionPlanningPanel({
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10, marginBottom: 12 }}>
-          <div style={{ padding: '10px 12px', border: '1px solid #eef2f7', borderRadius: 10, background: '#fcfcfd' }}>
-            <div style={{ fontSize: 11, color: '#64748b', fontWeight: 700 }}>TOTAL SISA STOK (SKU AKTIF)</div>
-            <div style={{ marginTop: 4, fontSize: 18, fontWeight: 800, color: '#0f172a', fontVariantNumeric: 'tabular-nums' }}>{fmtNum(projection?.totalSisaStok ?? 0)}</div>
+          <div style={{ padding: '10px 12px', border: '1px solid var(--border-subtle)', borderRadius: 10, background: 'var(--surface-muted)' }}>
+            <div style={{ fontSize: 11, color: 'var(--text-subtle)', fontWeight: 700 }}>TOTAL SISA STOK (SKU AKTIF)</div>
+            <div style={{ marginTop: 4, fontSize: 18, fontWeight: 800, color: 'var(--text-main)', fontVariantNumeric: 'tabular-nums' }}>{fmtNum(projection?.totalSisaStok ?? 0)}</div>
           </div>
-          <div style={{ padding: '10px 12px', border: '1px solid #eef2f7', borderRadius: 10, background: '#fcfcfd' }}>
-            <div style={{ fontSize: 11, color: '#64748b', fontWeight: 700 }}>TOTAL QTY PROYEKSI ({projection?.periode || projectionPeriode})</div>
-            <div style={{ marginTop: 4, fontSize: 18, fontWeight: 800, color: '#0f172a', fontVariantNumeric: 'tabular-nums' }}>{fmtNum(projection?.totalQtyProyeksi ?? 0)}</div>
+          <div style={{ padding: '10px 12px', border: '1px solid var(--border-subtle)', borderRadius: 10, background: 'var(--surface-muted)' }}>
+            <div style={{ fontSize: 11, color: 'var(--text-subtle)', fontWeight: 700 }}>TOTAL QTY PROYEKSI ({projection?.periode || projectionPeriode})</div>
+            <div style={{ marginTop: 4, fontSize: 18, fontWeight: 800, color: 'var(--text-main)', fontVariantNumeric: 'tabular-nums' }}>{fmtNum(projection?.totalQtyProyeksi ?? 0)}</div>
           </div>
-          <div style={{ padding: '10px 12px', border: '1px solid #eef2f7', borderRadius: 10, background: '#fcfcfd' }}>
-            <div style={{ fontSize: 11, color: '#64748b', fontWeight: 700 }}>STOCK AVAILABLE (%)</div>
+          <div style={{ padding: '10px 12px', border: '1px solid var(--border-subtle)', borderRadius: 10, background: 'var(--surface-muted)' }}>
+            <div style={{ fontSize: 11, color: 'var(--text-subtle)', fontWeight: 700 }}>STOCK AVAILABLE (%)</div>
             <div style={{ marginTop: 4, fontSize: 18, fontWeight: 800, color, fontVariantNumeric: 'tabular-nums' }}>{fmtPct(projection?.stockAvailablePercent ?? null)}</div>
             {(projection?.totalQtyProyeksi ?? 0) <= 0 ? (
-              <div style={{ marginTop: 2, fontSize: 10, color: '#94a3b8' }}>Belum ada proyeksi pada periode ini.</div>
+              <div style={{ marginTop: 2, fontSize: 10, color: 'var(--text-subtle)' }}>Belum ada proyeksi pada periode ini.</div>
             ) : projection?.stockAvailableActualPercent != null && projection.stockAvailableActualPercent > 100 ? (
-              <div style={{ marginTop: 2, fontSize: 10, color: '#94a3b8' }}>Aktual {fmtPct(projection.stockAvailableActualPercent)} (ditampilkan maks. 100%)</div>
+              <div style={{ marginTop: 2, fontSize: 10, color: 'var(--text-subtle)' }}>Aktual {fmtPct(projection.stockAvailableActualPercent)} (ditampilkan maks. 100%)</div>
             ) : null}
           </div>
         </div>
@@ -339,7 +339,7 @@ export function ProjectionPlanningPanel({
               {projectionRows.length === 0 ? (
                 <tr>
                   <td style={td} colSpan={8}>
-                    <span style={{ color: '#6b7280' }}>{busy ? 'Memuat proyeksi…' : `Belum ada data proyeksi untuk periode ${projectionPeriode}. Gunakan tombol Import Proyeksi.`}</span>
+                    <span style={{ color: 'var(--text-subtle)' }}>{busy ? 'Memuat proyeksi…' : `Belum ada data proyeksi untuk periode ${projectionPeriode}. Gunakan tombol Import Proyeksi.`}</span>
                   </td>
                 </tr>
               ) : (
@@ -352,7 +352,7 @@ export function ProjectionPlanningPanel({
                     <td style={{ ...numTd, fontWeight: 700 }}>{fmtNum(r.qtyProyeksi)}</td>
                     <td style={numTd}>{fmtPct(r.coveragePercent)}</td>
                     <td style={{ ...td, whiteSpace: 'normal' }}>{r.catatan || '-'}</td>
-                    <td style={{ ...td, whiteSpace: 'normal', fontSize: 11, color: '#64748b' }}>
+                    <td style={{ ...td, whiteSpace: 'normal', fontSize: 11, color: 'var(--text-subtle)' }}>
                       {fmtDateTime(r.updatedAt)}{r.updatedBy ? ` · ${r.updatedBy}` : ''}
                     </td>
                   </tr>
@@ -412,12 +412,12 @@ export default function PlanningTab({
     <section style={{ marginTop: 14, display: 'grid', gap: 12 }}>
       <div style={{ ...panel, padding: '12px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <div style={{ fontSize: 14, fontWeight: 800, color: '#0f172a' }}>Perencanaan (ROP/ROQ &amp; Proyeksi)</div>
-          <span style={{ fontSize: 10, fontWeight: 800, color, background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 999, padding: '2px 8px' }}>{entityName}</span>
-          {busy ? <span style={{ fontSize: 11, color: '#64748b' }}>Memuat…</span> : null}
+          <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--text-main)' }}>Perencanaan (ROP/ROQ &amp; Proyeksi)</div>
+          <span style={{ fontSize: 10, fontWeight: 800, color, background: 'var(--surface)7ed', border: '1px solid var(--brand-border)', borderRadius: 999, padding: '2px 8px' }}>{entityName}</span>
+          {busy ? <span style={{ fontSize: 11, color: 'var(--text-subtle)' }}>Memuat…</span> : null}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          {planning?.generatedAt ? <span style={{ fontSize: 11, color: '#64748b' }}>Data per {planning.asOfDate} · {fmtDateTime(planning.generatedAt)}</span> : null}
+          {planning?.generatedAt ? <span style={{ fontSize: 11, color: 'var(--text-subtle)' }}>Data per {planning.asOfDate} · {fmtDateTime(planning.generatedAt)}</span> : null}
           <button type="button" className="wms-btn" onClick={onReload} disabled={busy} style={{ minHeight: 34, padding: '6px 10px', borderColor: color, color }}>↻ Muat Ulang</button>
         </div>
       </div>

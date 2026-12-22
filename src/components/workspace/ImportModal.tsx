@@ -98,7 +98,7 @@ export default function ImportModal({
           <button type="button" style={buttonGhost} onClick={() => downloadCsv(`${templateName}.csv`, templateHeaders, templateRows ?? [])}>Download Template (.csv)</button>
         </div>
 
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: '#4b5563', fontWeight: 600 }}>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--text-muted)', fontWeight: 600 }}>
           Upload File (.csv / .xlsx, maks. 5 MB)
           <input type="file" accept=".csv,.xlsx,.xls" onChange={(e) => void handleFile(e.target.files?.[0] ?? null)} style={{ fontSize: 13 }} />
         </label>
@@ -106,11 +106,11 @@ export default function ImportModal({
         {fileName ? <div style={{ fontSize: 12, color: '#475569' }}>File: <b>{fileName}</b> · <b>{rows.length}</b> baris terdeteksi</div> : null}
 
         {parseError ? (
-          <div style={{ padding: '8px 12px', borderRadius: 10, border: '1px solid #fecaca', background: '#fef2f2', color: '#b91c1c', fontSize: 12, fontWeight: 600 }}>{parseError}</div>
+          <div style={{ padding: '8px 12px', borderRadius: 10, border: '1px solid #fecaca', background: 'var(--danger-soft)', color: 'var(--danger)', fontSize: 12, fontWeight: 600 }}>{parseError}</div>
         ) : null}
 
         {previewRows.length > 0 && (
-          <div style={{ overflowX: 'auto', border: '1px solid #e5e7eb', borderRadius: 10 }}>
+          <div className="wms-table-wrap" style={{ overflowX: 'auto', border: '1px solid var(--border-subtle)', borderRadius: 10 }}>
             <table style={tableStyle}>
               <thead>
                 <tr>{previewHeaders.map((h) => <th key={h} style={th}>{h}</th>)}</tr>
@@ -123,7 +123,7 @@ export default function ImportModal({
             </table>
           </div>
         )}
-        {rows.length > 5 ? <div style={{ fontSize: 11, color: '#94a3b8' }}>Menampilkan 5 baris contoh dari {rows.length} baris.</div> : null}
+        {rows.length > 5 ? <div style={{ fontSize: 11, color: 'var(--text-subtle)' }}>Menampilkan 5 baris contoh dari {rows.length} baris.</div> : null}
 
         {result ? (
           <div style={{ display: 'grid', gap: 6 }}>
@@ -131,7 +131,7 @@ export default function ImportModal({
               Hasil: {result.success} berhasil · {result.failed} gagal
             </div>
             {result.errors && result.errors.length > 0 ? (
-              <ul style={{ margin: 0, paddingLeft: 18, fontSize: 11, color: '#b91c1c', maxHeight: 140, overflow: 'auto' }}>
+              <ul style={{ margin: 0, paddingLeft: 18, fontSize: 11, color: 'var(--danger)', maxHeight: 140, overflow: 'auto' }}>
                 {result.errors.slice(0, 20).map((err, idx) => <li key={idx}>{err}</li>)}
               </ul>
             ) : null}
