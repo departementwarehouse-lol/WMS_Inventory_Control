@@ -7,7 +7,7 @@ import type {
   DashboardOutflowMonth,
   WarehouseEntity,
 } from './types';
-import { KpiCard, panel } from './shared';
+import { panel } from './shared';
 
 function toNum(v: unknown): number {
   const n = typeof v === 'number' ? v : Number(v);
@@ -40,6 +40,28 @@ function fmtCompact(n: number): string {
 function fmtPct(n: number | null): string {
   if (n === null || !Number.isFinite(n)) return '—';
   return `${n.toLocaleString('id-ID', { maximumFractionDigits: 2 })}%`;
+}
+
+function KpiCard({
+  label,
+  value,
+  sub,
+  accent,
+}: {
+  label: string;
+  value: string;
+  sub?: string;
+  accent: string;
+}) {
+  return (
+    <div style={{ ...panel, padding: '14px 16px', minWidth: 0 }}>
+      <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.05em', color: 'var(--text-subtle)', textTransform: 'uppercase' }}>{label}</div>
+      <div style={{ marginTop: 6, fontSize: 24, fontWeight: 800, lineHeight: 1.15, fontVariantNumeric: 'tabular-nums', color: accent, overflowWrap: 'anywhere' }}>
+        {value}
+      </div>
+      {sub ? <div style={{ marginTop: 4, fontSize: 11, fontWeight: 600, color: 'var(--text-subtle)' }}>{sub}</div> : null}
+    </div>
+  );
 }
 
 function ChartCard({

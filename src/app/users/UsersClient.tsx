@@ -7,7 +7,6 @@ import DialogModal from '@/components/ui/DialogModal';
 import { ToastBanner } from '@/components/ui/ToastBanner';
 import TablePagination, { paginate } from '@/components/ui/TablePagination';
 import ImportModal from '@/components/workspace/ImportModal';
-import { KpiCard } from '@/components/workspace/shared';
 
 type SessionUser = { id: number; username: string; namaLengkap: string; role: string; warehouseScope: string };
 type UserRow = {
@@ -202,10 +201,10 @@ export default function UsersClient({ user }: { user: SessionUser }) {
       {notice && <div style={{ marginTop: 12 }}><ToastBanner tone="success" message={notice} onClose={() => setNotice(null)} /></div>}
 
       <section style={kpiGrid}>
-        <KpiCard label="Total Akun" value={counts.total} accent="var(--text-main)" />
-        <KpiCard label="Akun Aktif" value={counts.aktif} accent="var(--success)" />
-        <KpiCard label="Scope EPIC" value={counts.epic} accent={EPIC} />
-        <KpiCard label="Scope GEA" value={counts.gea} accent={GEA} />
+        <KpiCard label="Total Akun" value={counts.total} color="var(--text-main)" />
+        <KpiCard label="Akun Aktif" value={counts.aktif} color="var(--success)" />
+        <KpiCard label="Scope EPIC" value={counts.epic} color={EPIC} />
+        <KpiCard label="Scope GEA" value={counts.gea} color={GEA} />
       </section>
 
       <section style={{ ...panel, marginTop: 16 }}>
@@ -358,6 +357,15 @@ export default function UsersClient({ user }: { user: SessionUser }) {
         onConfirm={() => void confirmToggleActive()}
       />
     </AppShell>
+  );
+}
+
+function KpiCard({ label, value, color }: { label: string; value: number; color: string }) {
+  return (
+    <div style={panel}>
+      <div style={{ fontSize: 12, color: 'var(--text-subtle)', fontWeight: 600 }}>{label}</div>
+      <div style={{ marginTop: 6, fontSize: 28, fontWeight: 800, color }}>{value}</div>
+    </div>
   );
 }
 

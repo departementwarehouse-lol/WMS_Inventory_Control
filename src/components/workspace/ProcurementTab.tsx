@@ -9,7 +9,7 @@ import type { TabularRow } from '@/lib/import-export';
 import { downloadCsv, downloadXlsx } from '@/lib/import-export';
 import ImportModal from './ImportModal';
 import SignaturePad from './SignaturePad';
-import { Field, KpiCard, StatusPill, buttonGhost, buttonPrimary, formGrid, inputStyle, panel, tableStyle, td, th, todayWitaIso } from './shared';
+import { Field, StatusPill, buttonGhost, buttonPrimary, formGrid, inputStyle, panel, tableStyle, td, th, todayWitaIso } from './shared';
 
 type LineForm = { key: string; kodeBarang: string; namaBarang: string; qtyOrder: string; hargaSatuan: string };
 type ProcForm = {
@@ -524,7 +524,10 @@ export default function ProcurementTab({
               { label: 'Total Nilai', value: fmtRupiah(kpis.totalNilai), accent: 'var(--success)' },
               { label: view === 'history' ? 'Selesai' : 'Pending', value: fmtNum(view === 'history' ? kpis.done : kpis.pending), accent: view === 'history' ? 'var(--success)' : '#D97706' },
             ].map((k) => (
-              <KpiCard key={k.label} compact label={k.label} value={k.value} accent={k.accent} />
+              <div key={k.label} style={{ border: '1px solid var(--border-subtle)', borderRadius: 10, padding: '10px 12px', background: 'var(--surface-muted)' }}>
+                <div style={{ fontSize: 11, color: 'var(--text-subtle)', fontWeight: 600 }}>{k.label}</div>
+                <div style={{ marginTop: 4, fontSize: 18, fontWeight: 800, color: k.accent, fontVariantNumeric: 'tabular-nums' }}>{k.value}</div>
+              </div>
             ))}
           </div>
 

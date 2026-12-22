@@ -7,7 +7,7 @@ import TablePagination, { paginate } from '@/components/ui/TablePagination';
 import type { InboundCounts, InboundItem, InboundKpi, StockItem, WarehouseEntity, WorkspaceUser } from './types';
 import type { TabularRow } from '@/lib/import-export';
 import ImportModal from './ImportModal';
-import { Field, KpiCard, StatusPill, buttonGhost, buttonPrimary, formGrid, inputStyle, kpiGrid, panel, tableStyle, td, th, todayWitaIso } from './shared';
+import { Field, StatusPill, buttonGhost, buttonPrimary, formGrid, inputStyle, kpiGrid, panel, tableStyle, td, th, todayWitaIso } from './shared';
 
 type InboundForm = {
   noDokumen: string; tanggal: string; supplier: string; kodeBarang: string; namaBarang: string;
@@ -182,7 +182,10 @@ export default function InboundTab({
           { label: 'TOTAL KARANTINA', value: fmtNum(kpi?.totalReject ?? 0), accent: 'var(--danger)' },
           { label: 'SUPPLIER', value: fmtNum(kpi?.totalSupplier ?? 0), accent: '#0B419C' },
         ].map((k) => (
-          <KpiCard key={k.label} label={k.label} value={k.value} accent={k.accent} />
+          <div key={k.label} style={{ ...panel, padding: '14px 16px', minWidth: 0 }}>
+            <div style={{ fontSize: 11, letterSpacing: '0.05em', color: 'var(--text-subtle)', fontWeight: 700 }}>{k.label}</div>
+            <div style={{ marginTop: 6, fontSize: 24, fontWeight: 800, color: k.accent, lineHeight: 1.15, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>{k.value}</div>
+          </div>
         ))}
       </div>
 

@@ -10,7 +10,7 @@ import { ProjectionPlanningPanel, RopPlanningPanel } from './PlanningTab';
 import type { LedgerPayload, PlanningPayload, ProjectionPayload, StockItem, WorkspaceSummary, WorkspaceUser, WarehouseEntity } from './types';
 import type { TabularRow } from '@/lib/import-export';
 import type { ImportResult } from './ImportModal';
-import { KpiCard, StatusPill, buttonGhost, inputStyle, kpiGrid, panel, tableStyle, td, th } from './shared';
+import { StatusPill, buttonGhost, inputStyle, kpiGrid, panel, tableStyle, td, th } from './shared';
 
 type ToastTone = 'success' | 'error' | 'info' | 'warning';
 type Summary = WorkspaceSummary;
@@ -338,7 +338,11 @@ export default function StockTab({
     <section style={{ marginTop: 14 }}>
       <div style={{ ...kpiGrid, gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, marginBottom: 12 }}>
         {metrics.map((m) => (
-          <KpiCard key={m.label} label={m.label} value={m.value} accent={m.accent} sub={m.hint} />
+          <div key={m.label} style={{ ...panel, padding: '14px 16px', minWidth: 0 }}>
+            <div style={{ fontSize: 12, color: 'var(--text-subtle)', fontWeight: 600 }}>{m.label}</div>
+            <div style={{ marginTop: 6, fontSize: 22, fontWeight: 800, color: m.accent, lineHeight: 1.15, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>{m.value}</div>
+            {m.hint ? <div style={{ marginTop: 4, fontSize: 11, color: 'var(--text-subtle)', fontWeight: 600 }}>{m.hint}</div> : null}
+          </div>
         ))}
       </div>
 

@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import AppShell from '@/components/AppShell';
 import TablePagination, { paginate } from '@/components/ui/TablePagination';
 import { ToastBanner } from '@/components/ui/ToastBanner';
-import { KpiCard } from '@/components/workspace/shared';
 
 type SessionUser = { id: number; username: string; namaLengkap: string; role: string };
 type SoRow = {
@@ -106,11 +105,11 @@ export default function DashboardSoClient({ user }: { user: SessionUser }) {
 
       <section style={{ marginTop: 16 }}>
         <div style={kpiGrid}>
-          <KpiCard label="Total Sesi/Baris SO" value={fmtNum(k.totalRows)} accent="var(--text-main)" />
-          <KpiCard label="Pending Approval" value={fmtNum(k.pendingApproval)} accent="#D97706" />
-          <KpiCard label="Approved" value={fmtNum(k.approved)} accent="var(--success)" />
-          <KpiCard label="Akurasi SO" value={fmtPct(k.akurasi)} accent="#0B419C" />
-          <KpiCard label="Total Selisih Fisik (Qty)" value={fmtNum(k.totalSelisihFisik)} accent="var(--danger)" />
+          <Kpi label="Total Sesi/Baris SO" value={fmtNum(k.totalRows)} color="var(--text-main)" />
+          <Kpi label="Pending Approval" value={fmtNum(k.pendingApproval)} color="#D97706" />
+          <Kpi label="Approved" value={fmtNum(k.approved)} color="var(--success)" />
+          <Kpi label="Akurasi SO" value={fmtPct(k.akurasi)} color="#0B419C" />
+          <Kpi label="Total Selisih Fisik (Qty)" value={fmtNum(k.totalSelisihFisik)} color="var(--danger)" />
         </div>
       </section>
 
@@ -172,6 +171,15 @@ export default function DashboardSoClient({ user }: { user: SessionUser }) {
         <TablePagination total={rows.length} page={page} pageSize={10} onPageChange={setPage} />
       </section>
     </AppShell>
+  );
+}
+
+function Kpi({ label, value, color }: { label: string; value: string; color: string }) {
+  return (
+    <div style={panel}>
+      <div style={{ fontSize: 11, color: 'var(--text-subtle)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.3 }}>{label}</div>
+      <div style={{ marginTop: 6, fontSize: 24, fontWeight: 800, color, lineHeight: 1.15, fontVariantNumeric: 'tabular-nums' }}>{value}</div>
+    </div>
   );
 }
 

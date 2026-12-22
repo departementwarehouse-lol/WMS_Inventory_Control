@@ -6,7 +6,6 @@ import TablePagination, { paginate } from '@/components/ui/TablePagination';
 import DialogModal from '@/components/ui/DialogModal';
 import { ToastBanner } from '@/components/ui/ToastBanner';
 import SearchableSelect, { type SearchableOption } from '@/components/ui/SearchableSelect';
-import { KpiCard } from '@/components/workspace/shared';
 
 type SessionUser = {
   id: number;
@@ -287,11 +286,26 @@ export default function HrWatchlistClient({
           ))}
         </div>
         <div style={kpiGrid}>
-          <KpiCard label="Cabang Aktif" value={counts.aktif} accent="#D97706" />
-          <KpiCard label="Selesai (Watchlist)" value={counts.selesai} accent="var(--success)" />
-          <KpiCard label="Kelengkapan 100%" value={counts.completed100} accent="var(--success)" />
-          <KpiCard label="Belum Lengkap" value={counts.incomplete} accent="var(--danger)" />
-          <KpiCard label="Total Tampil" value={counts.total} accent="var(--text-main)" />
+          <div style={panelStyle}>
+            <div style={kpiLabel}>Cabang Aktif</div>
+            <div style={{ ...kpiValue, color: '#D97706' }}>{counts.aktif}</div>
+          </div>
+          <div style={panelStyle}>
+            <div style={kpiLabel}>Selesai (Watchlist)</div>
+            <div style={{ ...kpiValue, color: 'var(--success)' }}>{counts.selesai}</div>
+          </div>
+          <div style={panelStyle}>
+            <div style={kpiLabel}>Kelengkapan 100%</div>
+            <div style={{ ...kpiValue, color: 'var(--success)' }}>{counts.completed100}</div>
+          </div>
+          <div style={panelStyle}>
+            <div style={kpiLabel}>Belum Lengkap</div>
+            <div style={{ ...kpiValue, color: 'var(--danger)' }}>{counts.incomplete}</div>
+          </div>
+          <div style={panelStyle}>
+            <div style={kpiLabel}>Total Tampil</div>
+            <div style={{ ...kpiValue, color: 'var(--text-main)' }}>{counts.total}</div>
+          </div>
         </div>
       </section>
 
@@ -495,6 +509,8 @@ const navLink: React.CSSProperties = { display: 'inline-block', padding: '8px 12
 const navLinkActive: React.CSSProperties = { ...navLink, border: '1px solid var(--text-main)', color: 'var(--text-main)', background: 'var(--surface-muted)' };
 const panelStyle: React.CSSProperties = { background: 'var(--surface)', border: '1px solid rgba(226,232,240,0.75)', borderRadius: 16, padding: 18, boxShadow: '0 2px 8px rgba(15,23,42,0.04)' };
 const kpiGrid: React.CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12 };
+const kpiLabel: React.CSSProperties = { fontSize: 12, color: 'var(--text-subtle)', fontWeight: 600 };
+const kpiValue: React.CSSProperties = { marginTop: 6, fontSize: 28, fontWeight: 800, lineHeight: 1.1 };
 const sectionTitle: React.CSSProperties = { margin: '0 0 10px', fontSize: 16, color: 'var(--text-main)' };
 const formGrid: React.CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10, alignItems: 'end' };
 const toolbarStyle: React.CSSProperties = { display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', alignItems: 'flex-end' };

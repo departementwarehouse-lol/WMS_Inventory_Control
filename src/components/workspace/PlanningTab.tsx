@@ -4,7 +4,6 @@ import { useEffect, useState } from 'react';
 import { downloadCsv, downloadXlsx, type TabularRow } from '@/lib/import-export';
 import ImportModal, { type ImportResult } from './ImportModal';
 import {
-  KpiCard,
   buttonGhost,
   buttonPrimary,
   inputStyle,
@@ -303,21 +302,23 @@ export function ProjectionPlanningPanel({
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10, marginBottom: 12 }}>
-          <KpiCard compact label="TOTAL SISA STOK (SKU AKTIF)" value={fmtNum(projection?.totalSisaStok ?? 0)} accent="var(--text-main)" />
-          <KpiCard compact label={`TOTAL QTY PROYEKSI (${projection?.periode || projectionPeriode})`} value={fmtNum(projection?.totalQtyProyeksi ?? 0)} accent="var(--text-main)" />
-          <KpiCard
-            compact
-            label="STOCK AVAILABLE (%)"
-            value={fmtPct(projection?.stockAvailablePercent ?? null)}
-            accent={color}
-            sub={
-              (projection?.totalQtyProyeksi ?? 0) <= 0
-                ? 'Belum ada proyeksi pada periode ini.'
-                : projection?.stockAvailableActualPercent != null && projection.stockAvailableActualPercent > 100
-                  ? `Aktual ${fmtPct(projection.stockAvailableActualPercent)} (ditampilkan maks. 100%)`
-                  : undefined
-            }
-          />
+          <div style={{ padding: '10px 12px', border: '1px solid var(--border-subtle)', borderRadius: 10, background: 'var(--surface-muted)' }}>
+            <div style={{ fontSize: 11, color: 'var(--text-subtle)', fontWeight: 700 }}>TOTAL SISA STOK (SKU AKTIF)</div>
+            <div style={{ marginTop: 4, fontSize: 18, fontWeight: 800, color: 'var(--text-main)', fontVariantNumeric: 'tabular-nums' }}>{fmtNum(projection?.totalSisaStok ?? 0)}</div>
+          </div>
+          <div style={{ padding: '10px 12px', border: '1px solid var(--border-subtle)', borderRadius: 10, background: 'var(--surface-muted)' }}>
+            <div style={{ fontSize: 11, color: 'var(--text-subtle)', fontWeight: 700 }}>TOTAL QTY PROYEKSI ({projection?.periode || projectionPeriode})</div>
+            <div style={{ marginTop: 4, fontSize: 18, fontWeight: 800, color: 'var(--text-main)', fontVariantNumeric: 'tabular-nums' }}>{fmtNum(projection?.totalQtyProyeksi ?? 0)}</div>
+          </div>
+          <div style={{ padding: '10px 12px', border: '1px solid var(--border-subtle)', borderRadius: 10, background: 'var(--surface-muted)' }}>
+            <div style={{ fontSize: 11, color: 'var(--text-subtle)', fontWeight: 700 }}>STOCK AVAILABLE (%)</div>
+            <div style={{ marginTop: 4, fontSize: 18, fontWeight: 800, color, fontVariantNumeric: 'tabular-nums' }}>{fmtPct(projection?.stockAvailablePercent ?? null)}</div>
+            {(projection?.totalQtyProyeksi ?? 0) <= 0 ? (
+              <div style={{ marginTop: 2, fontSize: 10, color: 'var(--text-subtle)' }}>Belum ada proyeksi pada periode ini.</div>
+            ) : projection?.stockAvailableActualPercent != null && projection.stockAvailableActualPercent > 100 ? (
+              <div style={{ marginTop: 2, fontSize: 10, color: 'var(--text-subtle)' }}>Aktual {fmtPct(projection.stockAvailableActualPercent)} (ditampilkan maks. 100%)</div>
+            ) : null}
+          </div>
         </div>
 
         <div style={{ overflowX: 'auto' }}>
