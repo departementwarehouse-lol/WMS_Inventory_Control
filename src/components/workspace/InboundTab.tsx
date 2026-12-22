@@ -7,7 +7,7 @@ import TablePagination, { paginate } from '@/components/ui/TablePagination';
 import type { InboundCounts, InboundItem, InboundKpi, StockItem, WarehouseEntity, WorkspaceUser } from './types';
 import type { TabularRow } from '@/lib/import-export';
 import ImportModal from './ImportModal';
-import { Field, StatusPill, buttonGhost, buttonPrimary, formGrid, inputStyle, kpiGrid, panel, tableStyle, td, th, todayWitaIso } from './shared';
+import { Field, StatusPill, buttonGhost, buttonPrimary, formGrid, inputStyle, kpiGrid, panel, todayWitaIso } from './shared';
 
 type InboundForm = {
   noDokumen: string; tanggal: string; supplier: string; kodeBarang: string; namaBarang: string;
@@ -372,10 +372,9 @@ export default function InboundTab({
       {hubView === 'rcv' && (
         <div style={panel}>
           {rcvNotice && (
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '10px 12px', borderRadius: 10, background: 'var(--success-soft)', border: '1px solid color-mix(in srgb, var(--success) 35%, transparent)', color: 'var(--success)', fontSize: 12, fontWeight: 600, marginBottom: 12 }}>
-              <span>{fmtNum(rcvNotice.qty)} unit pindah ke antrean QC. Sisa {fmtNum(rcvNotice.sisa)} unit tetap di antrean RCV.</span>
-              <button type="button" onClick={() => setRcvNotice(null)} style={{ border: 'none', background: 'transparent', color: 'inherit', cursor: 'pointer', fontSize: 15, lineHeight: 1, padding: 2 }} aria-label="Tutup notifikasi">×</button>
-            </div>
+            <NoticeBanner onClose={() => setRcvNotice(null)}>
+              {fmtNum(rcvNotice.qty)} unit pindah ke antrean QC. Sisa {fmtNum(rcvNotice.sisa)} unit tetap di antrean RCV.
+            </NoticeBanner>
           )}
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', marginBottom: 12 }}>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--text-muted)', fontWeight: 600, flex: 1, minWidth: 220, maxWidth: 380 }}>
@@ -386,26 +385,20 @@ export default function InboundTab({
           </div>
           <div style={{ display: 'grid', gap: 8 }}>
             {filteredRcv.length === 0 ? (
-              <div style={{ border: '1px dashed var(--border-subtle)', borderRadius: 12, padding: '28px 14px', textAlign: 'center', color: 'var(--text-subtle)', fontSize: 12, background: 'var(--surface-muted)' }}>
-                Tidak ada antrean RCV. Antrean muncul dari pengajuan yang sudah di-approve.
-              </div>
+              <EmptyState>Tidak ada antrean RCV. Antrean muncul dari pengajuan yang sudah di-approve.</EmptyState>
             ) : filteredRcv.map((r) => (
-              <button
+              <QueueCard
                 key={r.id}
-                type="button"
-                onClick={() => openRcv(r)}
+                onOpen={() => openRcv(r)}
                 disabled={busy}
-                style={{ ...panel, background: 'var(--surface-muted)', boxShadow: 'none', width: '100%', textAlign: 'left', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', padding: '12px 14px' }}
-              >
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text-main)' }}>{r.kodeBarang} — {r.namaBarang || '-'}</div>
-                  <div style={{ marginTop: 4, fontSize: 11, color: 'var(--text-subtle)', fontWeight: 600 }}>PO {r.noDokumen} · {r.supplier || '-'}</div>
-                </div>
-                <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                  <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.05em', color: 'var(--text-subtle)' }}>TARGET QTY PO</div>
-                  <div style={{ marginTop: 2, fontSize: 18, fontWeight: 800, color, fontVariantNumeric: 'tabular-nums' }}>{fmtNum(r.qtyTarget ?? 0)}</div>
-                </div>
-              </button>
+                left={
+                  <>
+                    <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text-main)' }}>{r.kodeBarang} — {r.namaBarang || '-'}</div>
+                    <div style={{ marginTop: 4, fontSize: 11, color: 'var(--text-subtle)', fontWeight: 600 }}>PO {r.noDokumen} · {r.supplier || '-'}</div>
+                  </>
+                }
+                stats={<QueueStat label="TARGET QTY PO" value={fmtNum(r.qtyTarget ?? 0)} color={color} />}
+              />
             ))}
           </div>
         </div>
@@ -414,10 +407,7 @@ export default function InboundTab({
       {hubView === 'qc' && (
         <div style={panel}>
           {qcNotice && (
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '10px 12px', borderRadius: 10, background: 'var(--success-soft)', border: '1px solid color-mix(in srgb, var(--success) 35%, transparent)', color: 'var(--success)', fontSize: 12, fontWeight: 600, marginBottom: 12 }}>
-              <span>{qcNotice}</span>
-              <button type="button" onClick={() => setQcNotice(null)} style={{ border: 'none', background: 'transparent', color: 'inherit', cursor: 'pointer', fontSize: 15, lineHeight: 1, padding: 2 }} aria-label="Tutup notifikasi">×</button>
-            </div>
+            <NoticeBanner onClose={() => setQcNotice(null)}>{qcNotice}</NoticeBanner>
           )}
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', marginBottom: 12 }}>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--text-muted)', fontWeight: 600, flex: 1, minWidth: 220, maxWidth: 380 }}>
@@ -428,29 +418,21 @@ export default function InboundTab({
           </div>
           <div style={{ display: 'grid', gap: 8 }}>
             {filteredQcQueue.length === 0 ? (
-              <div style={{ border: '1px dashed var(--border-subtle)', borderRadius: 12, padding: '28px 14px', textAlign: 'center', color: 'var(--text-subtle)', fontSize: 12, background: 'var(--surface-muted)' }}>
-                Tidak ada barang di antrean QC &amp; Putaway.
-              </div>
+              <EmptyState>Tidak ada barang di antrean QC &amp; Putaway.</EmptyState>
             ) : filteredQcQueue.map((r) => (
-              <button
+              <QueueCard
                 key={r.id}
-                type="button"
-                onClick={() => openQc(r)}
+                onOpen={() => openQc(r)}
                 disabled={busy}
-                style={{ ...panel, background: 'var(--surface-muted)', boxShadow: 'none', width: '100%', textAlign: 'left', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', padding: '12px 14px' }}
-              >
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text-main)' }}>{r.kodeBarang} — {r.namaBarang || '-'}</div>
-                  <div style={{ marginTop: 4, fontSize: 11, color: 'var(--text-subtle)', fontWeight: 600 }}>PO {r.noDokumen} · {r.supplier || '-'}</div>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-                  <div style={{ textAlign: 'right' }}>
-                    <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.05em', color: 'var(--text-subtle)' }}>QTY DITERIMA</div>
-                    <div style={{ marginTop: 2, fontSize: 18, fontWeight: 800, color, fontVariantNumeric: 'tabular-nums' }}>{fmtNum(r.qtyDiterima)}</div>
-                  </div>
-                  <QcStatusPill status={r.statusQc} />
-                </div>
-              </button>
+                left={
+                  <>
+                    <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text-main)' }}>{r.kodeBarang} — {r.namaBarang || '-'}</div>
+                    <div style={{ marginTop: 4, fontSize: 11, color: 'var(--text-subtle)', fontWeight: 600 }}>PO {r.noDokumen} · {r.supplier || '-'}</div>
+                  </>
+                }
+                stats={<QueueStat label="QTY DITERIMA" value={fmtNum(r.qtyDiterima)} color={color} />}
+                statusPill={<QcStatusPill status={r.statusQc} />}
+              />
             ))}
           </div>
         </div>
@@ -509,7 +491,7 @@ export default function InboundTab({
                 type="button"
                 onClick={() => onStatusChange(t.value)}
                 disabled={busy}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '7px 11px', borderRadius: 999, border: `1px solid ${active ? color : 'var(--border-strong)'}`, background: active ? 'var(--surface)7ed' : 'var(--surface)', color: active ? color : 'var(--text-muted)', fontSize: 12, fontWeight: 700, cursor: 'pointer', minHeight: 34 }}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '7px 11px', borderRadius: 999, border: `1px solid ${active ? color : 'var(--border-strong)'}`, background: active ? 'var(--brand-soft)' : 'var(--surface)', color: active ? color : 'var(--text-muted)', fontSize: 12, fontWeight: 700, cursor: 'pointer', minHeight: 34 }}
               >
                 {t.label}
                 <span style={{ minWidth: 20, textAlign: 'center', padding: '1px 7px', borderRadius: 999, fontSize: 10, fontWeight: 800, background: active ? color : 'var(--border-subtle)', color: active ? 'var(--surface)' : 'var(--text-muted)' }}>{fmtNum(t.count ?? 0)}</span>
@@ -519,75 +501,53 @@ export default function InboundTab({
         </div>
         )}
 
-        <div style={{ overflowX: 'auto' }}>
-          <table style={tableStyle}>
-            <thead>
-              <tr>
-                <th style={th}>Tanggal</th>
-                <th style={th}>No Dokumen</th>
-                <th style={th}>Supplier</th>
-                <th style={th}>Kode</th>
-                <th style={th}>Nama</th>
-                <th style={{ ...th, textAlign: 'right' }}>Target</th>
-                <th style={{ ...th, textAlign: 'right' }}>Lolos QC</th>
-                <th style={{ ...th, textAlign: 'right' }}>Reject</th>
-                <th style={th}>Status</th>
-                <th style={th}>PIC</th>
-                <th style={th}>Aksi</th>
-              </tr>
-            </thead>
-            <tbody>
-              {paged.length === 0 ? (
-                <tr><td style={td} colSpan={11}><span style={{ color: 'var(--text-subtle)' }}>Belum ada data inbound.</span></td></tr>
-              ) : paged.map((r) => {
-                const statusUpper = String(r.statusQc || '').toUpperCase();
-                const pendingQc = statusUpper === 'PENDING_QC' || statusUpper === 'PENDING_PUTAWAY' || statusUpper === 'RECEIVED';
-                return (
-                  <tr key={r.id}>
-                    <td style={td}>{r.tanggal}</td>
-                    <td style={td}>
-                      <div>{r.noDokumen}</div>
-                      <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 4, flexWrap: 'wrap' }}>
-                        {r.pengajuanId ? (
-                          <span style={{ fontSize: 10, fontWeight: 700, color: '#0B419C', background: 'var(--brand-soft)', border: '1px solid var(--brand-border)', borderRadius: 999, padding: '1px 7px' }}>Dari PO</span>
-                        ) : null}
-                        {pendingQc && r.qtyTarget !== null ? (
-                          <span style={{ fontSize: 10, fontWeight: 700, color: '#D97706', background: '#FFFBEB', border: '1px solid #FDE68A', borderRadius: 999, padding: '1px 7px' }}>Target: {fmtNum(r.qtyTarget)}</span>
-                        ) : null}
-                      </div>
-                    </td>
-                    <td style={td}>{r.supplier || '-'}</td>
-                    <td style={td}>{r.kodeBarang}</td>
-                    <td style={{ ...td, whiteSpace: 'normal' }}>{r.namaBarang || '-'}</td>
-                    <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{pendingQc && r.qtyTarget !== null ? fmtNum(r.qtyTarget) : '-'}</td>
-                    <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtNum(r.qtyLolosQc)}</td>
-                    <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtNum(r.qtyReject)}</td>
-                    <td style={td}><QcStatusPill status={r.statusQc} /></td>
-                    <td style={td}>{r.pic || '-'}</td>
-                    <td style={td}>
-                      {!viewer && (
-                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                          <button type="button" className="wms-btn" style={{ minHeight: 30, padding: '5px 8px', fontSize: 11 }} onClick={() => openQc(r)} disabled={busy}>
-                            Terima &amp; QC
-                          </button>
-                          {pendingQc && (
-                            <button type="button" className="wms-btn" style={{ minHeight: 30, padding: '5px 8px', fontSize: 11, borderColor: '#86EFAC', color: 'var(--success)', background: '#F0FDF4' }} onClick={() => setQuick({ mode: 'putaway', row: r })} disabled={busy}>
-                              Selesai Putaway
-                            </button>
-                          )}
-                          {String(r.statusQc || '').toUpperCase() !== 'REJECTED' && (
-                            <button type="button" className="wms-btn" style={{ minHeight: 30, padding: '5px 8px', fontSize: 11, borderColor: '#FECACA', color: 'var(--danger)', background: '#FEF2F2' }} onClick={() => setQuick({ mode: 'karantina', row: r })} disabled={busy}>
-                              Karantina
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+        <div style={{ display: 'grid', gap: 8 }}>
+          {paged.length === 0 ? (
+            <EmptyState>Belum ada data inbound.</EmptyState>
+          ) : paged.map((r) => {
+            const statusUpper = String(r.statusQc || '').toUpperCase();
+            const pendingQc = statusUpper === 'PENDING_QC' || statusUpper === 'PENDING_PUTAWAY' || statusUpper === 'RECEIVED';
+            return (
+              <QueueCard
+                key={r.id}
+                left={
+                  <>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      <span style={{ fontSize: 13, fontWeight: 800, color: 'var(--text-main)' }}>{r.kodeBarang} — {r.namaBarang || '-'}</span>
+                      <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-muted)', background: 'var(--surface)', border: '1px solid var(--border-subtle)', borderRadius: 999, padding: '1px 7px' }}>{r.noDokumen}</span>
+                      {r.pengajuanId ? (
+                        <span style={{ fontSize: 10, fontWeight: 700, color: '#0B419C', background: 'var(--brand-soft)', border: '1px solid var(--brand-border)', borderRadius: 999, padding: '1px 7px' }}>Dari PO</span>
+                      ) : null}
+                    </div>
+                    <div style={{ marginTop: 4, display: 'flex', gap: 10, flexWrap: 'wrap', fontSize: 11, color: 'var(--text-subtle)', fontWeight: 600 }}>
+                      <span>Supplier: {r.supplier || '-'}</span>
+                      <span>Tanggal: {r.tanggal || '-'}</span>
+                      <span>PIC: {r.pic || '-'}</span>
+                    </div>
+                  </>
+                }
+                stats={
+                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                    <QueueStat label="TARGET" value={pendingQc && r.qtyTarget !== null ? fmtNum(r.qtyTarget) : '-'} />
+                    <QueueStat label="LOLOS" value={fmtNum(r.qtyLolosQc)} color="var(--success)" />
+                    <QueueStat label="REJECT" value={fmtNum(r.qtyReject)} color="var(--danger)" />
+                  </div>
+                }
+                statusPill={<QcStatusPill status={r.statusQc} />}
+                actions={!viewer ? (
+                  <>
+                    <button type="button" className="wms-btn" style={{ minHeight: 30, padding: '5px 8px', fontSize: 11 }} onClick={() => openQc(r)} disabled={busy}>Terima &amp; QC</button>
+                    {pendingQc && (
+                      <button type="button" className="wms-btn" style={{ minHeight: 30, padding: '5px 8px', fontSize: 11, borderColor: '#86EFAC', color: 'var(--success)', background: '#F0FDF4' }} onClick={() => setQuick({ mode: 'putaway', row: r })} disabled={busy}>Selesai Putaway</button>
+                    )}
+                    {statusUpper !== 'REJECTED' && (
+                      <button type="button" className="wms-btn" style={{ minHeight: 30, padding: '5px 8px', fontSize: 11, borderColor: '#FECACA', color: 'var(--danger)', background: '#FEF2F2' }} onClick={() => setQuick({ mode: 'karantina', row: r })} disabled={busy}>Karantina</button>
+                    )}
+                  </>
+                ) : undefined}
+              />
+            );
+          })}
         </div>
         <TablePagination total={rows.length} page={page} pageSize={10} onPageChange={setPage} />
       </div>
@@ -787,6 +747,84 @@ export default function InboundTab({
         onImport={onImport}
       />
     </section>
+  );
+}
+
+function QueueCard({
+  left,
+  stats,
+  statusPill,
+  actions,
+  onOpen,
+  disabled,
+}: {
+  left: React.ReactNode;
+  stats?: React.ReactNode;
+  statusPill?: React.ReactNode;
+  actions?: React.ReactNode;
+  onOpen?: () => void;
+  disabled?: boolean;
+}) {
+  const clickable = !!onOpen && !disabled;
+  return (
+    <div
+      onClick={clickable ? onOpen : undefined}
+      role={onOpen ? 'button' : undefined}
+      tabIndex={clickable ? 0 : undefined}
+      onKeyDown={clickable ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen?.(); } } : undefined}
+      style={{
+        ...panel,
+        background: 'var(--surface-muted)',
+        boxShadow: 'none',
+        padding: '12px 14px',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 12,
+        flexWrap: 'wrap',
+        cursor: clickable ? 'pointer' : 'default',
+        opacity: disabled ? 0.7 : 1,
+      }}
+    >
+      <div style={{ minWidth: 0, flex: '1 1 260px' }}>{left}</div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+        {stats}
+        {statusPill}
+        {actions ? (
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }} onClick={(e) => e.stopPropagation()}>
+            {actions}
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function QueueStat({ label, value, color }: { label: string; value: string; color?: string }) {
+  return (
+    <div style={{ textAlign: 'right' }}>
+      <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.05em', color: 'var(--text-subtle)' }}>{label}</div>
+      <div style={{ marginTop: 2, fontSize: 16, fontWeight: 800, color: color || 'var(--text-main)', fontVariantNumeric: 'tabular-nums' }}>{value}</div>
+    </div>
+  );
+}
+
+function NoticeBanner({ children, onClose }: { children: React.ReactNode; onClose?: () => void }) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '10px 12px', borderRadius: 10, background: 'var(--success-soft)', border: '1px solid color-mix(in srgb, var(--success) 35%, transparent)', color: 'var(--success)', fontSize: 12, fontWeight: 600, marginBottom: 12 }}>
+      <span>{children}</span>
+      {onClose ? (
+        <button type="button" onClick={onClose} style={{ border: 'none', background: 'transparent', color: 'inherit', cursor: 'pointer', fontSize: 15, lineHeight: 1, padding: 2 }} aria-label="Tutup notifikasi">×</button>
+      ) : null}
+    </div>
+  );
+}
+
+function EmptyState({ children }: { children: React.ReactNode }) {
+  return (
+    <div style={{ border: '1px dashed var(--border-subtle)', borderRadius: 12, padding: '28px 14px', textAlign: 'center', color: 'var(--text-subtle)', fontSize: 12, background: 'var(--surface-muted)' }}>
+      {children}
+    </div>
   );
 }
 
