@@ -404,12 +404,12 @@ tbody tr.wms-row-empty td { background: transparent; box-shadow: none; border-to
 
 /* Entity-colored desktop sidebar (CV. EPIC & PT. GEA only) */
 .wms-shell[data-entity-theme="epic"] {
-  --sidebar-bg: linear-gradient(180deg, #EA3A15 0%, #C82E0F 100%);
-  --sidebar-active-fg: #EA3A15;
+  --sidebar-bg: linear-gradient(180deg, #C94A29 0%, #9E3318 100%);
+  --sidebar-active-fg: #B23C1E;
 }
 .wms-shell[data-entity-theme="gea"] {
-  --sidebar-bg: linear-gradient(180deg, #388E4A 0%, #2B733A 100%);
-  --sidebar-active-fg: #2B733A;
+  --sidebar-bg: linear-gradient(180deg, #326E44 0%, #234F30 100%);
+  --sidebar-active-fg: #235A34;
 }
 .wms-shell[data-entity-theme="epic"] .wms-shell-sidebar,
 .wms-shell[data-entity-theme="gea"] .wms-shell-sidebar {
