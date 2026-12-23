@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import TablePagination from '@/components/ui/TablePagination';
 import DialogModal from '@/components/ui/DialogModal';
 import SearchableSelect, { type SearchableOption } from '@/components/ui/SearchableSelect';
@@ -36,6 +36,27 @@ type DoGroup = {
 };
 
 const MAX_BUKTI_BYTES = 1.5 * 1024 * 1024;
+type OutboundView = 'menu' | 'picking';
+
+function PickingIcon({ size = 20 }: { size?: number }) {
+  const common = { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.75, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true };
+  return <svg {...common}><path d="M3 7h11v8H3z" /><path d="M14 10h4l3 3v2h-7v-5Z" /><circle cx="8" cy="18" r="2" /><circle cx="18" cy="18" r="2" /></svg>;
+}
+
+function iconBoxStyle(color: string): React.CSSProperties {
+  return {
+    width: 38,
+    height: 38,
+    borderRadius: 10,
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    background: `color-mix(in srgb, ${color} 10%, transparent)`,
+    color,
+    border: `1px solid color-mix(in srgb, ${color} 22%, transparent)`,
+  };
+}
+
 const NEXT_MAP: Record<string, { status: string; label: string }> = {
   DRAFT: { status: 'PICKED', label: 'Pick' },
   PICKED: { status: 'DISPATCHED', label: 'Dispatch' },
@@ -101,6 +122,8 @@ export default function OutboundTab({
 }) {
   const viewer = String(user?.role || '').toUpperCase() === 'VIEWER';
   const manager = ['SPV', 'SUPERVISOR', 'HOD'].includes(String(user?.role || '').toUpperCase());
+  const entityLabel = entity === 'EPIC' ? 'CV. EPIC' : 'PT. GEA';
+  const [view, setView] = useState<OutboundView>('menu');
   const [openCreate, setOpenCreate] = useState(false);
   const [form, setForm] = useState<OutboundForm>(makeEmptyForm);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
@@ -144,9 +167,18 @@ export default function OutboundTab({
     });
   }, [outletOptions]);
 
+  const pickingRows = useMemo(
+    () => rows.filter((r) => String(r.status || '').trim().toUpperCase() === 'PICKED'),
+    [rows]
+  );
+
+  useEffect(() => {
+    setSelectedIds([]);
+  }, [query, statusFilter, fromDate, toDate, otdFilter, pagination?.page, view]);
+
   const groups = useMemo<DoGroup[]>(() => {
     const map = new Map<string, OutboundItem[]>();
-    for (const r of rows) {
+    for (const r of pickingRows) {
       const list = map.get(r.noDo) ?? [];
       list.push(r);
       map.set(r.noDo, list);
@@ -170,7 +202,7 @@ export default function OutboundTab({
         buktiResiUrl: first.buktiResiUrl || null,
       };
     });
-  }, [rows]);
+  }, [pickingRows]);
 
   const pagedGroups = groups;
   const outboundPaginationInfo = pagination ?? { page: 1, pageSize: 10, totalGroups: groups.length, totalPages: 1 };
@@ -253,14 +285,19 @@ export default function OutboundTab({
   const tepatWaktuCount = kpi?.tepatWaktu ?? otdOnTimeCount;
   const terlambatCount = kpi?.terlambat ?? otdDelayCount;
 
-  const statusTabs: Array<{ value: string; label: string; count: number }> = [
-    { value: 'PICKED', label: 'Perlu Dispatch', count: counts?.PICKED ?? 0 },
-    { value: 'DISPATCHED', label: 'Dalam Pengiriman', count: counts?.DISPATCHED ?? 0 },
-    { value: 'DELIVERED', label: 'Delivered', count: counts?.DELIVERED ?? 0 },
-    { value: '', label: 'Semua Order', count: counts?.ALL ?? 0 },
-  ];
-  if ((counts?.DRAFT ?? 0) > 0) statusTabs.push({ value: 'DRAFT', label: 'Draft', count: counts.DRAFT });
-  if ((counts?.CANCELLED ?? 0) > 0) statusTabs.push({ value: 'CANCELLED', label: 'Cancelled', count: counts.CANCELLED });
+  const pickedCount = counts?.PICKED ?? pickingRows.length;
+
+  function openPicking() {
+    setView('picking');
+    setSelectedIds([]);
+    onStatusChange('PICKED');
+    onPageChange(1);
+  }
+
+  function backToMenu() {
+    setView('menu');
+    setSelectedIds([]);
+  }
 
   const toggleExpand = (noDo: string) => setExpanded((prev) => ({ ...prev, [noDo]: !prev[noDo] }));
 
@@ -452,6 +489,38 @@ export default function OutboundTab({
 
   return (
     <section style={{ marginTop: 14 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
+        {view !== 'menu' && (
+          <button type="button" style={buttonGhost} onClick={backToMenu}>← Kembali</button>
+        )}
+        <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-main)' }}>
+          Outbound DO{view === 'picking' ? ' / Picking' : ''}
+        </div>
+        <span style={{ fontSize: 10, fontWeight: 800, color, background: 'var(--surface-muted)', border: '1px solid var(--brand-border)', borderRadius: 999, padding: '2px 8px' }}>{entityLabel}</span>
+        {busy ? <span style={{ fontSize: 11, color: 'var(--text-subtle)' }}>Memuat…</span> : null}
+      </div>
+
+      {view === 'menu' && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: 12 }}>
+          <button
+            type="button"
+            onClick={openPicking}
+            style={{ ...panel, textAlign: 'left', cursor: 'pointer', display: 'grid', gap: 8, border: '1px solid rgba(226,232,240,0.9)' }}
+          >
+            <span style={iconBoxStyle(color)}><PickingIcon size={20} /></span>
+            <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text-main)' }}>Picking</div>
+            <div style={{ fontSize: 11, color: 'var(--text-subtle)', lineHeight: 1.5 }}>
+              Data DO berstatus PICKED: siap dispatch, lengkapi resi, ekspedisi, dan bukti pengiriman.
+            </div>
+            <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-subtle)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+              {fmtNum(pickedCount)} DO PICKED
+            </div>
+          </button>
+        </div>
+      )}
+
+      {view === 'picking' && (
+        <>
       <div style={{ ...panel, padding: '12px 16px', marginBottom: 12 }}>
         <div style={{ fontSize: 12, fontWeight: 800, color: 'var(--text-main)', marginBottom: 8 }}>Penyelesaian DO / PO</div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
@@ -490,14 +559,6 @@ export default function OutboundTab({
               Sampai
               <input style={{ ...inputStyle, width: 145 }} type="date" value={toDate} onChange={(e) => onToDateChange(e.target.value)} />
             </label>
-            <label style={filterLabel}>
-              OTD
-              <select style={{ ...inputStyle, width: 150 }} value={otdFilter} onChange={(e) => onOtdChange(e.target.value)}>
-                <option value="">Semua OTD</option>
-                <option value="ON_TIME">On-Time</option>
-                <option value="DELAY">Delay</option>
-              </select>
-            </label>
             <button style={buttonGhost} onClick={onSearch} disabled={busy} type="button">Cari</button>
             <button style={buttonGhost} onClick={onResetDate} disabled={busy} type="button">Semua</button>
           </div>
@@ -510,27 +571,9 @@ export default function OutboundTab({
           )}
         </div>
 
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
-          {statusTabs.map((t) => {
-            const active = (statusFilter || '') === t.value;
-            return (
-              <button
-                key={t.value || 'ALL'}
-                type="button"
-                onClick={() => onStatusChange(t.value)}
-                disabled={busy}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '7px 11px', borderRadius: 999, border: `1px solid ${active ? color : 'var(--border-strong)'}`, background: active ? 'var(--surface)7ed' : 'var(--surface)', color: active ? color : 'var(--text-muted)', fontSize: 12, fontWeight: 700, cursor: 'pointer', minHeight: 34 }}
-              >
-                {t.label}
-                <span style={{ minWidth: 20, textAlign: 'center', padding: '1px 7px', borderRadius: 999, fontSize: 10, fontWeight: 800, background: active ? color : 'var(--border-subtle)', color: active ? 'var(--surface)' : 'var(--text-muted)' }}>{fmtNum(t.count ?? 0)}</span>
-              </button>
-            );
-          })}
-        </div>
-
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', fontSize: 12, color: 'var(--text-subtle)', marginBottom: 8 }}>
           <span><b style={{ color: 'var(--text-main)' }}>{outboundPaginationInfo.totalGroups}</b> order</span>
-          <span>Menampilkan halaman <b style={{ color: 'var(--text-main)' }}>{outboundPaginationInfo.page}</b> dari <b style={{ color: 'var(--text-main)' }}>{outboundPaginationInfo.totalPages}</b> � Total {outboundPaginationInfo.totalGroups} No DO</span>
+          <span>Menampilkan halaman <b style={{ color: 'var(--text-main)' }}>{outboundPaginationInfo.page}</b> dari <b style={{ color: 'var(--text-main)' }}>{outboundPaginationInfo.totalPages}</b> · Total {outboundPaginationInfo.totalGroups} No DO</span>
         </div>
 
         {!viewer && (
@@ -577,7 +620,7 @@ export default function OutboundTab({
                       <td style={td}>
                         <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
                           <button type="button" onClick={() => toggleExpand(g.noDo)} style={{ border: '1px solid var(--border-subtle)', background: 'var(--surface)', borderRadius: 6, width: 24, height: 24, cursor: 'pointer', color: 'var(--text-muted)', lineHeight: 1 }}>
-                            {expanded[g.noDo] ? '?' : '?'}
+                            {expanded[g.noDo] ? '▾' : '▸'}
                           </button>
                           <div>
                             <div style={{ fontWeight: 700, color: 'var(--text-main)' }}>{g.noDo}</div>
@@ -831,7 +874,7 @@ export default function OutboundTab({
       >
         {batchModal && (
           <div style={{ display: 'grid', gap: 12 }}>
-            <div style={{ fontSize: 12, color: 'var(--text-subtle)' }}>Status tujuan: <b style={{ color: 'var(--text-main)' }}>{batchModal.status}</b> � {selectedCount} baris dipilih.</div>
+            <div style={{ fontSize: 12, color: 'var(--text-subtle)' }}>Status tujuan: <b style={{ color: 'var(--text-main)' }}>{batchModal.status}</b> · {selectedCount} baris dipilih.</div>
             <label style={filterLabel}>
               Tanggal {batchModal.status === 'PICKED' ? 'Pick' : batchModal.status === 'DISPATCHED' ? 'Dispatch' : 'Aktual Tiba'}
               <input style={inputStyle} type="date" value={batchModal.tanggal} onChange={(e) => setBatchModal({ ...batchModal, tanggal: e.target.value })} />
@@ -844,7 +887,7 @@ export default function OutboundTab({
       <DialogModal
         open={!!editDatesModal}
         title="Edit Tanggal DO"
-        description={editDatesModal ? `${editDatesModal.row.noDo} � ${editDatesModal.row.kodeBarang}` : undefined}
+        description={editDatesModal ? `${editDatesModal.row.noDo} — ${editDatesModal.row.kodeBarang}` : undefined}
         onClose={() => { if (!busy) setEditDatesModal(null); }}
         confirmLabel={busy ? 'Menyimpan...' : 'Simpan Tanggal'}
         cancelLabel="Batal"
@@ -893,6 +936,8 @@ export default function OutboundTab({
           };
         }}
       />
+        </>
+      )}
     </section>
   );
 }
