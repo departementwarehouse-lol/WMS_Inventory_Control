@@ -168,15 +168,17 @@ export default function AppShell({
   const brandName = activeModule === 'epic' ? 'CV. EPIC' : activeModule === 'gea' ? 'PT. GEA' : 'WMS Anemone';
   const brandColor = activeModule === 'epic' ? 'var(--epic-primary)' : activeModule === 'gea' ? 'var(--gea-primary)' : 'var(--brand-primary)';
   const brandLogo = activeModule === 'epic' ? '/images/logo-epic.png' : activeModule === 'gea' ? '/images/logo-gea.png' : '/images/logo-anemone.png';
-  const activeBg = 'var(--brand-soft)';
+  const themedSidebar = activeModule === 'epic' || activeModule === 'gea';
+  const sidebarActiveFg = themedSidebar ? 'var(--sidebar-active-fg)' : 'var(--brand-primary)';
+  const activeBg = themedSidebar ? '#FFFFFF' : 'var(--brand-soft)';
   const activeBorder = 'transparent';
 
   const SideLink = ({ href, label, active, disabled, icon }: { href?: string; label: string; active?: boolean; disabled?: boolean; icon: IconName }) => {
     const className = `wms-side-link ${active ? 'is-active' : ''} ${disabled ? 'is-disabled' : ''}`;
-    const style = active ? { color: 'var(--brand-primary)', background: activeBg, borderColor: 'var(--border-subtle)' } : undefined;
+    const style = active ? { color: sidebarActiveFg, background: activeBg, borderColor: activeBorder } : undefined;
     const content = (
       <>
-        <span className="wms-side-link-icon" style={{ color: active ? 'var(--brand-primary)' : undefined }}><Icon name={icon} /></span>
+        <span className="wms-side-link-icon" style={{ color: active ? sidebarActiveFg : undefined }}><Icon name={icon} /></span>
         {!collapsed && <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</span>}
       </>
     );
@@ -199,7 +201,7 @@ export default function AppShell({
           {!collapsed && (
             <div className="wms-side-brand-title">
               <div className="wms-side-brand-over">WMS INVENTORY</div>
-              <div className="wms-side-brand-name" style={{ color: brandColor }}>{brandName}</div>
+              <div className="wms-side-brand-name" style={{ color: themedSidebar ? '#FFFFFF' : brandColor }}>{brandName}</div>
             </div>
           )}
         </div>
@@ -218,9 +220,9 @@ export default function AppShell({
                       className={`wms-side-link ${active ? 'is-active' : ''}`}
                       onClick={() => { workspaceNav.onTabChange(t.key); setMobileOpen(false); }}
                       title={t.label}
-                      style={active ? { color: 'var(--brand-primary)', background: activeBg, borderColor: activeBorder } : undefined}
+                      style={active ? { color: sidebarActiveFg, background: activeBg, borderColor: activeBorder } : undefined}
                     >
-                      <span className="wms-side-link-icon" style={{ color: active ? 'var(--brand-primary)' : undefined }}><Icon name={t.icon} /></span>
+                      <span className="wms-side-link-icon" style={{ color: active ? sidebarActiveFg : undefined }}><Icon name={t.icon} /></span>
                       {!collapsed && <span style={{ flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t.label}</span>}
                       {!collapsed && typeof t.badge === 'number' && t.badge > 0 && (
                         <span className={`wms-side-link-badge ${t.badgeTone === 'danger' ? 'is-danger' : t.badgeTone === 'warn' ? 'is-warn' : ''}`}>{t.badge}</span>

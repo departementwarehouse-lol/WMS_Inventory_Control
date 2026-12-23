@@ -402,3 +402,108 @@ tbody tr.wms-row-empty td { background: transparent; box-shadow: none; border-to
 [data-color-mode="dark"] .wms-toast-info { background: rgba(30,64,175,0.22); color: #BFDBFE; }
 [data-color-mode="dark"] .wms-toast-warning { background: rgba(146,64,14,0.22); color: #FDE68A; }
 
+/* Entity-colored desktop sidebar (CV. EPIC & PT. GEA only) */
+.wms-shell[data-entity-theme="epic"] {
+  --sidebar-bg: linear-gradient(180deg, #EA3A15 0%, #C82E0F 100%);
+  --sidebar-active-fg: #EA3A15;
+}
+.wms-shell[data-entity-theme="gea"] {
+  --sidebar-bg: linear-gradient(180deg, #388E4A 0%, #2B733A 100%);
+  --sidebar-active-fg: #2B733A;
+}
+.wms-shell[data-entity-theme="epic"] .wms-shell-sidebar,
+.wms-shell[data-entity-theme="gea"] .wms-shell-sidebar {
+  background: var(--sidebar-bg);
+  border-color: rgba(255, 255, 255, 0.15);
+  scrollbar-color: rgba(255, 255, 255, 0.45) transparent;
+}
+.wms-shell[data-entity-theme="epic"] .wms-side-nav,
+.wms-shell[data-entity-theme="gea"] .wms-side-nav {
+  scrollbar-color: rgba(255, 255, 255, 0.45) transparent;
+}
+.wms-shell[data-entity-theme="epic"] .wms-side-nav::-webkit-scrollbar-thumb,
+.wms-shell[data-entity-theme="gea"] .wms-side-nav::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.45);
+  border-radius: 999px;
+}
+.wms-shell[data-entity-theme="epic"] .wms-side-brand,
+.wms-shell[data-entity-theme="gea"] .wms-side-brand {
+  border-bottom-color: rgba(255, 255, 255, 0.15);
+}
+.wms-shell[data-entity-theme="epic"] .wms-side-brand-logo,
+.wms-shell[data-entity-theme="gea"] .wms-side-brand-logo {
+  background: #FFFFFF;
+  border-color: rgba(255, 255, 255, 0.65);
+  border-radius: 12px;
+  padding: 4px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.18);
+}
+.wms-shell[data-entity-theme="epic"] .wms-side-brand-over,
+.wms-shell[data-entity-theme="gea"] .wms-side-brand-over {
+  color: rgba(255, 255, 255, 0.75);
+}
+.wms-shell[data-entity-theme="epic"] .wms-side-brand-name,
+.wms-shell[data-entity-theme="gea"] .wms-side-brand-name {
+  color: #FFFFFF;
+}
+.wms-shell[data-entity-theme="epic"] .wms-side-group-label,
+.wms-shell[data-entity-theme="gea"] .wms-side-group-label {
+  color: rgba(255, 255, 255, 0.75);
+}
+.wms-shell[data-entity-theme="epic"] .wms-side-link,
+.wms-shell[data-entity-theme="gea"] .wms-side-link {
+  color: rgba(255, 255, 255, 0.85);
+  border-color: transparent;
+  background: transparent;
+}
+.wms-shell[data-entity-theme="epic"] .wms-side-link:hover,
+.wms-shell[data-entity-theme="gea"] .wms-side-link:hover {
+  background: rgba(255, 255, 255, 0.15);
+  color: #FFFFFF;
+}
+.wms-shell[data-entity-theme="epic"] .wms-side-link.is-active,
+.wms-shell[data-entity-theme="gea"] .wms-side-link.is-active {
+  background: #FFFFFF;
+  color: var(--sidebar-active-fg);
+  border-color: transparent;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.16);
+}
+.wms-shell[data-entity-theme="epic"] .wms-side-link.is-active:hover,
+.wms-shell[data-entity-theme="gea"] .wms-side-link.is-active:hover {
+  background: #FFFFFF;
+  color: var(--sidebar-active-fg);
+}
+.wms-shell[data-entity-theme="epic"] .wms-side-link.is-disabled,
+.wms-shell[data-entity-theme="gea"] .wms-side-link.is-disabled {
+  color: rgba(255, 255, 255, 0.55);
+  opacity: 0.75;
+}
+.wms-shell[data-entity-theme="epic"] .wms-side-link-badge,
+.wms-shell[data-entity-theme="epic"] .wms-side-link-badge.is-warn,
+.wms-shell[data-entity-theme="epic"] .wms-side-link-badge.is-danger,
+.wms-shell[data-entity-theme="gea"] .wms-side-link-badge,
+.wms-shell[data-entity-theme="gea"] .wms-side-link-badge.is-warn,
+.wms-shell[data-entity-theme="gea"] .wms-side-link-badge.is-danger {
+  background: #FFFFFF;
+  color: var(--sidebar-active-fg);
+  border-color: color-mix(in srgb, var(--sidebar-active-fg) 30%, #FFFFFF);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12);
+}
+.wms-shell[data-entity-theme="epic"] .wms-side-footer,
+.wms-shell[data-entity-theme="gea"] .wms-side-footer {
+  border-top-color: rgba(255, 255, 255, 0.15);
+}
+.wms-shell[data-entity-theme="epic"] .wms-side-user,
+.wms-shell[data-entity-theme="gea"] .wms-side-user {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.18);
+}
+.wms-shell[data-entity-theme="epic"] .wms-side-user-name,
+.wms-shell[data-entity-theme="gea"] .wms-side-user-name {
+  color: #FFFFFF;
+}
+.wms-shell[data-entity-theme="epic"] .wms-side-user-meta,
+.wms-shell[data-entity-theme="gea"] .wms-side-user-meta {
+  color: rgba(255, 255, 255, 0.75);
+}
+
