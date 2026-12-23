@@ -11,13 +11,14 @@ import ImportModal from './ImportModal';
 import { Field, StatusPill, buttonGhost, buttonPrimary, formGrid, inputStyle, panel, smallBtn, tableStyle, td, th, thisMonthWita, todayWitaIso } from './shared';
 
 type OpnameForm = { periode: string; tanggalSo: string; kodeBarang: string; stokFisik: string; alasanSelisih: string };
-type View = 'menu' | 'perintah' | 'input' | 'approval' | 'riwayat';
-type IconName = 'order' | 'input' | 'approval' | 'history';
+type View = 'menu' | 'perintah' | 'input' | 'approval' | 'riwayat' | 'discrepancy';
+type IconName = 'order' | 'input' | 'approval' | 'history' | 'discrepancy';
 
 const MENU: Array<{ key: View; label: string; desc: string; icon: IconName }> = [
   { key: 'perintah', label: 'Perintah SO', desc: 'Buat jadwal/perintah SO baru (manual atau import).', icon: 'order' },
   { key: 'input', label: 'Input SO', desc: 'Input/ubah stok fisik & catatan lapangan untuk baris OPEN/PENDING.', icon: 'input' },
   { key: 'approval', label: 'Hasil SO & Approval', desc: 'Review selisih, re-sync sistem, approve, atau batalkan.', icon: 'approval' },
+  { key: 'discrepancy', label: 'Selisih SO (Discrepancy)', desc: 'Filter baris dengan selisih stok dan isi alasan tindak lanjut.', icon: 'discrepancy' },
   { key: 'riwayat', label: 'Riwayat & Rekap SO', desc: 'Arsip APPROVED/CANCELLED dengan filter dan export.', icon: 'history' },
 ];
 
@@ -25,6 +26,7 @@ const VIEW_TITLE: Record<Exclude<View, 'menu'>, string> = {
   perintah: 'Perintah SO',
   input: 'Input SO',
   approval: 'Hasil SO & Approval',
+  discrepancy: 'Selisih SO (Discrepancy)',
   riwayat: 'Riwayat & Rekap SO',
 };
 
@@ -39,6 +41,8 @@ function OpnameIcon({ name, size = 20 }: { name: IconName; size?: number }) {
       return <svg {...common}><path d="M9 4h6l1 2h2v14H6V6h2l1-2Z" /><path d="m9 13 2 2 4-5" /></svg>;
     case 'history':
       return <svg {...common}><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>;
+    case 'discrepancy':
+      return <svg {...common}><path d="M10.3 3.9 2.4 17.5A2 2 0 0 0 4.1 20.5h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" /><path d="M12 9v4" /><path d="M12 17h.01" /></svg>;
   }
 }
 
@@ -106,6 +110,7 @@ export default function OpnameTab({
   const [approveModal, setApproveModal] = useState<{ row: OpnameItem; kategori: string; analisa: string } | null>(null);
   const [cancelModal, setCancelModal] = useState<{ row: OpnameItem; reason: string } | null>(null);
   const [editModal, setEditModal] = useState<{ row: OpnameItem; stokFisik: string; alasanSelisih: string } | null>(null);
+  const [reasonModal, setReasonModal] = useState<{ row: OpnameItem; alasanSelisih: string } | null>(null);
   const [filterOpen, setFilterOpen] = useState(false);
   const [draftPeriod, setDraftPeriod] = useState(periode);
   const [draftStatus, setDraftStatus] = useState(statusFilter);
@@ -124,9 +129,16 @@ export default function OpnameTab({
     [stockOptions]
   );
 
+  const discrepancyRows = useMemo(
+    () => rows.filter((row) => Number(row.selisih) !== 0),
+    [rows]
+  );
+
   function openView(next: View) {
     setView(next);
+    onPageChange(1);
     if (next === 'riwayat') onStatusChange('APPROVED');
+    else if (next === 'discrepancy') onStatusChange('');
     else onStatusChange('OPEN');
   }
 
@@ -152,6 +164,28 @@ export default function OpnameTab({
       setEditModal(null);
       await onReload();
     } catch (err: any) { pushToast('error', err.message || 'Terjadi kesalahan.'); }
+    finally { setActionBusy(false); }
+  }
+
+  async function submitReason() {
+    if (!reasonModal) return;
+    const alasanSelisih = reasonModal.alasanSelisih.trim();
+    if (!alasanSelisih) {
+      pushToast('error', 'Alasan selisih wajib diisi.');
+      return;
+    }
+    setActionBusy(true);
+    try {
+      await postJson(apiBase, 'PATCH', {
+        id: reasonModal.row.id,
+        action: 'EDIT',
+        stokFisik: Number(reasonModal.row.stokFisik),
+        alasanSelisih,
+      });
+      pushToast('success', `Alasan selisih SO #${reasonModal.row.id} disimpan.`);
+      setReasonModal(null);
+      await onReload();
+    } catch (err: any) { pushToast('error', err.message || 'Gagal menyimpan alasan selisih.'); }
     finally { setActionBusy(false); }
   }
 
@@ -209,7 +243,15 @@ export default function OpnameTab({
 
   const statusTabs: Array<{ value: string; label: string; count?: number }> = view === 'riwayat'
     ? [{ value: 'APPROVED', label: 'Approved', count: counts?.APPROVED ?? 0 }, { value: 'CANCELLED', label: 'Cancelled', count: counts?.CANCELLED ?? 0 }]
-    : [{ value: 'OPEN', label: 'Open', count: counts?.OPEN ?? 0 }, { value: 'PENDING', label: 'Pending' }];
+    : view === 'discrepancy'
+      ? [
+          { value: '', label: 'Semua', count: counts?.ALL ?? 0 },
+          { value: 'OPEN', label: 'Open', count: counts?.OPEN ?? 0 },
+          { value: 'PENDING', label: 'Pending' },
+          { value: 'APPROVED', label: 'Approved', count: counts?.APPROVED ?? 0 },
+          { value: 'CANCELLED', label: 'Cancelled', count: counts?.CANCELLED ?? 0 },
+        ]
+      : [{ value: 'OPEN', label: 'Open', count: counts?.OPEN ?? 0 }, { value: 'PENDING', label: 'Pending' }];
 
   const activeChips = [entityLabel, allDates ? 'Semua Periode' : periode || 'Semua Periode', statusFilter ? `Status: ${statusFilter}` : 'Status: Semua', query ? `Cari: ${query}` : null].filter((c): c is string => Boolean(c));
 
@@ -235,7 +277,12 @@ export default function OpnameTab({
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: 12 }}>
           {MENU.map((m) => (
             <button key={m.key} type="button" onClick={() => openView(m.key)} style={{ ...panel, textAlign: 'left', cursor: 'pointer', display: 'grid', gap: 8, border: '1px solid rgba(226,232,240,0.9)' }}>
-              <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 38, height: 38, borderRadius: 10, background: 'var(--surface-muted)', border: '1px solid var(--border-subtle)', color }}><OpnameIcon name={m.icon} /></span>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 38, height: 38, borderRadius: 10, background: 'var(--surface-muted)', border: '1px solid var(--border-subtle)', color }}><OpnameIcon name={m.icon} /></span>
+                {m.key === 'discrepancy' && (
+                  <span aria-label={`${discrepancyRows.length} baris selisih`} style={{ minWidth: 24, textAlign: 'center', padding: '2px 8px', borderRadius: 999, fontSize: 11, fontWeight: 800, background: discrepancyRows.length > 0 ? 'var(--danger)' : 'var(--border-subtle)', color: discrepancyRows.length > 0 ? 'var(--surface)' : 'var(--text-muted)' }}>{fmtNum(discrepancyRows.length)}</span>
+                )}
+              </div>
               <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text-main)' }}>{m.label}</div>
               <div style={{ fontSize: 11, color: 'var(--text-subtle)' }}>{m.desc}</div>
             </button>
@@ -292,41 +339,92 @@ export default function OpnameTab({
             <span style={chipStyle}>Selisih Approved: {fmtNum(kpi?.totalSelisihApproved ?? 0)}</span>
           </div>
 
-          <div style={{ overflowX: 'auto' }}>
-            <table style={tableStyle}>
-              <thead><tr><th style={th}>Periode</th><th style={th}>Tanggal</th><th style={th}>Kode</th><th style={th}>Nama</th><th style={{ ...th, textAlign: 'right' }}>Sistem</th><th style={{ ...th, textAlign: 'right' }}>Fisik</th><th style={{ ...th, textAlign: 'right' }}>Selisih</th><th style={th}>Status</th>{view !== 'riwayat' && <th style={th}>Aksi</th>}</tr></thead>
-              <tbody>
-                {rows.length === 0 ? <tr><td style={td} colSpan={view === 'riwayat' ? 8 : 9}><span style={{ color: 'var(--text-subtle)' }}>Belum ada data opname.</span></td></tr> : rows.map((r) => {
+          {view === 'discrepancy' ? (
+            discrepancyRows.length === 0 ? (
+              <div style={{ border: '1px dashed var(--border-subtle)', borderRadius: 12, padding: '26px 14px', textAlign: 'center', color: 'var(--text-subtle)', fontSize: 12, background: 'var(--surface-muted)' }}>Tidak ada baris dengan selisih stok.</div>
+            ) : (
+              <div style={{ display: 'grid', gap: 10 }}>
+                {discrepancyRows.map((r) => {
                   const statusUpper = String(r.statusRekonsiliasi || '').toUpperCase();
                   const editable = statusUpper === 'OPEN' || statusUpper === 'PENDING';
                   return (
-                    <tr key={r.id}>
-                      <td style={td}>{r.periode}</td><td style={td}>{r.tanggalSo}</td><td style={td}>{r.kodeBarang}</td><td style={{ ...td, whiteSpace: 'normal' }}>{r.namaBarang || '-'}</td>
-                      <td style={numTd}>{fmtNum(r.stokSistem)}</td><td style={numTd}>{fmtNum(r.stokFisik)}</td>
-                      <td style={{ ...numTd, fontWeight: 700, color: r.selisih < 0 ? 'var(--danger)' : r.selisih > 0 ? 'var(--success)' : 'var(--text-main)' }}>{fmtNum(r.selisih)}</td>
-                      <td style={td}><StatusPill status={r.statusRekonsiliasi} /></td>
-                      {view !== 'riwayat' && (
-                        <td style={td}>
-                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                            {editable && !viewer && (view === 'input' || view === 'approval') && (
-                              <button type="button" style={smallBtn(color)} onClick={() => setEditModal({ row: r, stokFisik: String(r.stokFisik), alasanSelisih: r.alasanSelisih || '' })} disabled={busy}>Input Fisik</button>
-                            )}
-                            {editable && manager && view === 'approval' && (
-                              <>
-                                <button type="button" style={buttonGhost} onClick={() => void submitResync(r)} disabled={busy || actionBusy}>Re-sync</button>
-                                <button type="button" style={smallBtn(color)} onClick={() => { const parsed = parseCause(r.alasanSelisih); setApproveModal({ row: r, kategori: parsed.kategori, analisa: parsed.analisa }); }} disabled={busy}>Approve</button>
-                                <button type="button" style={{ ...smallBtn('var(--danger)'), color: 'var(--danger)' }} onClick={() => setCancelModal({ row: r, reason: '' })} disabled={busy}>Batal</button>
-                              </>
-                            )}
-                          </div>
-                        </td>
-                      )}
-                    </tr>
+                    <div key={r.id} style={{ border: '1px solid var(--border-subtle)', borderRadius: 12, padding: 12, display: 'grid', gap: 10, background: 'var(--surface)' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text-main)' }}>{r.kodeBarang} — {r.namaBarang || '-'}</div>
+                          <div style={{ marginTop: 2, fontSize: 11, color: 'var(--text-subtle)' }}>{r.periode} · {r.tanggalSo} · PIC: {r.pic || '-'}</div>
+                        </div>
+                        <StatusPill status={r.statusRekonsiliasi} />
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 8 }}>
+                        <div style={metricBox}>
+                          <div style={metricLabel}>STOK SISTEM</div>
+                          <div style={metricValue}>{fmtNum(r.stokSistem)}</div>
+                        </div>
+                        <div style={metricBox}>
+                          <div style={metricLabel}>STOK FISIK</div>
+                          <div style={metricValue}>{fmtNum(r.stokFisik)}</div>
+                        </div>
+                        <div style={metricBox}>
+                          <div style={metricLabel}>SELISIH</div>
+                          <div style={{ ...metricValue, color: r.selisih < 0 ? 'var(--danger)' : r.selisih > 0 ? 'var(--success)' : 'var(--text-main)' }}>{fmtNum(r.selisih)}</div>
+                        </div>
+                      </div>
+                      <div style={{ padding: '9px 11px', borderRadius: 10, background: 'var(--surface-muted)', border: '1px solid var(--border-subtle)' }}>
+                        <div style={metricLabel}>ALASAN SELISIH</div>
+                        <div style={{ marginTop: 3, fontSize: 12, color: r.alasanSelisih ? 'var(--text-main)' : 'var(--text-subtle)', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{r.alasanSelisih || 'Belum diisi'}</div>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        {editable && !viewer ? (
+                          <button type="button" style={smallBtn(color)} onClick={() => setReasonModal({ row: r, alasanSelisih: r.alasanSelisih || '' })} disabled={busy || actionBusy}>
+                            {r.alasanSelisih ? 'Ubah Alasan Selisih' : 'Isi Alasan Selisih'}
+                          </button>
+                        ) : (
+                          <span style={{ fontSize: 11, color: 'var(--text-subtle)' }}>{viewer ? 'Hanya lihat' : `Status ${statusUpper} terkunci`}</span>
+                        )}
+                      </div>
+                    </div>
                   );
                 })}
-              </tbody>
-            </table>
-          </div>
+              </div>
+            )
+          ) : (
+            <div style={{ overflowX: 'auto' }}>
+              <table style={tableStyle}>
+                <thead><tr><th style={th}>Periode</th><th style={th}>Tanggal</th><th style={th}>Kode</th><th style={th}>Nama</th><th style={{ ...th, textAlign: 'right' }}>Sistem</th><th style={{ ...th, textAlign: 'right' }}>Fisik</th><th style={{ ...th, textAlign: 'right' }}>Selisih</th><th style={th}>Status</th>{view !== 'riwayat' && <th style={th}>Aksi</th>}</tr></thead>
+                <tbody>
+                  {rows.length === 0 ? <tr><td style={td} colSpan={view === 'riwayat' ? 8 : 9}><span style={{ color: 'var(--text-subtle)' }}>Belum ada data opname.</span></td></tr> : rows.map((r) => {
+                    const statusUpper = String(r.statusRekonsiliasi || '').toUpperCase();
+                    const editable = statusUpper === 'OPEN' || statusUpper === 'PENDING';
+                    return (
+                      <tr key={r.id}>
+                        <td style={td}>{r.periode}</td><td style={td}>{r.tanggalSo}</td><td style={td}>{r.kodeBarang}</td><td style={{ ...td, whiteSpace: 'normal' }}>{r.namaBarang || '-'}</td>
+                        <td style={numTd}>{fmtNum(r.stokSistem)}</td><td style={numTd}>{fmtNum(r.stokFisik)}</td>
+                        <td style={{ ...numTd, fontWeight: 700, color: r.selisih < 0 ? 'var(--danger)' : r.selisih > 0 ? 'var(--success)' : 'var(--text-main)' }}>{fmtNum(r.selisih)}</td>
+                        <td style={td}><StatusPill status={r.statusRekonsiliasi} /></td>
+                        {view !== 'riwayat' && (
+                          <td style={td}>
+                            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                              {editable && !viewer && (view === 'input' || view === 'approval') && (
+                                <button type="button" style={smallBtn(color)} onClick={() => setEditModal({ row: r, stokFisik: String(r.stokFisik), alasanSelisih: r.alasanSelisih || '' })} disabled={busy}>Input Fisik</button>
+                              )}
+                              {editable && manager && view === 'approval' && (
+                                <>
+                                  <button type="button" style={buttonGhost} onClick={() => void submitResync(r)} disabled={busy || actionBusy}>Re-sync</button>
+                                  <button type="button" style={smallBtn(color)} onClick={() => { const parsed = parseCause(r.alasanSelisih); setApproveModal({ row: r, kategori: parsed.kategori, analisa: parsed.analisa }); }} disabled={busy}>Approve</button>
+                                  <button type="button" style={{ ...smallBtn('var(--danger)'), color: 'var(--danger)' }} onClick={() => setCancelModal({ row: r, reason: '' })} disabled={busy}>Batal</button>
+                                </>
+                              )}
+                            </div>
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
           <TablePagination total={pagination?.totalRows ?? rows.length} page={pagination?.page ?? 1} pageSize={pagination?.pageSize ?? 10} onPageChange={onPageChange} />
         </div>
       )}
@@ -348,6 +446,40 @@ export default function OpnameTab({
           <div style={formGrid}>
             <Field label="Stok Fisik"><input style={inputStyle} type="number" step="any" value={editModal.stokFisik} onChange={(e) => setEditModal({ ...editModal, stokFisik: e.target.value })} /></Field>
             <Field label="Catatan"><input style={inputStyle} value={editModal.alasanSelisih} onChange={(e) => setEditModal({ ...editModal, alasanSelisih: e.target.value })} /></Field>
+          </div>
+        )}
+      </DialogModal>
+
+      <DialogModal
+        open={!!reasonModal}
+        title="Isi Alasan Selisih"
+        description={reasonModal ? `#${reasonModal.row.id} · ${reasonModal.row.kodeBarang} — ${reasonModal.row.namaBarang || '-'} · selisih ${fmtNum(reasonModal.row.selisih)}` : undefined}
+        onClose={() => !actionBusy && setReasonModal(null)}
+        onConfirm={() => void submitReason()}
+        confirmLabel={actionBusy ? 'Menyimpan...' : 'Simpan'}
+        cancelLabel="Batal"
+        busy={actionBusy}
+        confirmDisabled={!reasonModal?.alasanSelisih.trim()}
+        maxWidth={560}
+      >
+        {reasonModal && (
+          <div style={formGrid}>
+            <div style={{ ...metricBox, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', gap: 8 }}>
+              <div><div style={metricLabel}>STOK SISTEM</div><div style={metricValue}>{fmtNum(reasonModal.row.stokSistem)}</div></div>
+              <div><div style={metricLabel}>STOK FISIK</div><div style={metricValue}>{fmtNum(reasonModal.row.stokFisik)}</div></div>
+              <div><div style={metricLabel}>SELISIH</div><div style={{ ...metricValue, color: reasonModal.row.selisih < 0 ? 'var(--danger)' : reasonModal.row.selisih > 0 ? 'var(--success)' : 'var(--text-main)' }}>{fmtNum(reasonModal.row.selisih)}</div></div>
+            </div>
+            <Field label="Alasan Selisih">
+              <textarea
+                style={{ ...inputStyle, minHeight: 90, height: 'auto', resize: 'vertical' }}
+                value={reasonModal.alasanSelisih}
+                onChange={(e) => setReasonModal({ ...reasonModal, alasanSelisih: e.target.value })}
+                placeholder="Jelaskan penyebab selisih dan tindak lanjutnya..."
+              />
+            </Field>
+            <div style={{ fontSize: 11, color: 'var(--text-subtle)' }}>
+              Stok fisik existing ({fmtNum(reasonModal.row.stokFisik)}) dipertahankan; hanya alasan selisih yang diperbarui.
+            </div>
           </div>
         )}
       </DialogModal>
@@ -411,5 +543,8 @@ export default function OpnameTab({
 }
 
 const filterLabel: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--text-muted)', fontWeight: 600 };
+const metricBox: React.CSSProperties = { padding: '8px 10px', borderRadius: 10, background: 'var(--surface-muted)', border: '1px solid var(--border-subtle)' };
+const metricLabel: React.CSSProperties = { fontSize: 10, fontWeight: 700, color: 'var(--text-subtle)' };
+const metricValue: React.CSSProperties = { marginTop: 2, fontSize: 13, fontWeight: 800, color: 'var(--text-main)', fontVariantNumeric: 'tabular-nums' };
 const numTd: React.CSSProperties = { ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' };
 const chipStyle: React.CSSProperties = { display: 'inline-block', padding: '3px 9px', borderRadius: 999, fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', background: 'var(--surface-muted)', border: '1px solid var(--border-subtle)' };

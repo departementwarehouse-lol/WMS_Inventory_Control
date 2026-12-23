@@ -6,6 +6,52 @@ import { normalizeNumber } from '@/lib/normalize';
 import { canManageUsers } from '@/lib/user-admin';
 import { jsonError, requireWarehouseContext } from '@/lib/warehouse-api';
 
+export async function GET(
+  request: Request,
+  { params }: { params: Promise<{ entity: string; kodeBarang: string }> }
+) {
+  try {
+    const { entity: entityParam, kodeBarang: kodeBarangParam } = await params;
+    const ctx = await requireWarehouseContext(entityParam);
+    if (!ctx.ok) return ctx.response;
+    const { db } = ctx;
+
+    const kodeBarang = decodeURIComponent(String(kodeBarangParam || '')).trim();
+    if (!kodeBarang) {
+      return NextResponse.json({ error: 'SKU tidak ditemukan' }, { status: 404 });
+    }
+
+    const rows = await db
+      .select({
+        kodeBarang: masterBarang.kodeBarang,
+        namaBarang: masterBarang.namaBarang,
+        satuan: masterBarang.satuan,
+        aktif: masterBarang.aktif,
+      })
+      .from(masterBarang)
+      .where(eq(masterBarang.kodeBarang, kodeBarang))
+      .limit(1);
+
+    const row = rows[0];
+    if (!row) {
+      return NextResponse.json({ error: 'SKU tidak ditemukan' }, { status: 404 });
+    }
+
+    return NextResponse.json({
+      kodeBarang: row.kodeBarang,
+      namaBarang: row.namaBarang,
+      satuan: row.satuan,
+      aktif: row.aktif,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unknown error';
+    return NextResponse.json(
+      { error: 'Gagal memuat data SKU.', detail: process.env.NODE_ENV === 'production' ? undefined : message },
+      { status: 500 }
+    );
+  }
+}
+
 export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ entity: string; kodeBarang: string }> }

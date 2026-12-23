@@ -46,6 +46,13 @@ type MobileOpnameRow = {
   pic: string | null;
 };
 
+type MobileProductLookup = {
+  kodeBarang: string;
+  namaBarang: string;
+  satuan: string;
+  aktif: boolean;
+};
+
 function todayWitaIso(): string {
   return new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
@@ -125,7 +132,9 @@ export default function MobileWmsApp({
 
   const [soSku, setSoSku] = useState('');
   const [soQty, setSoQty] = useState('');
-  const [soReason, setSoReason] = useState('');
+  const [soProduct, setSoProduct] = useState<MobileProductLookup | null>(null);
+  const [soLookupLoading, setSoLookupLoading] = useState(false);
+  const [soLookupError, setSoLookupError] = useState<string | null>(null);
 
   const [saving, setSaving] = useState(false);
   const [sheetError, setSheetError] = useState<string | null>(null);
@@ -197,6 +206,53 @@ export default function MobileWmsApp({
     void loadQc();
     void loadSoHistory();
   }, [loadRcv, loadQc, loadSoHistory]);
+
+  useEffect(() => {
+    const sku = soSku.trim();
+    if (!sku) {
+      setSoProduct(null);
+      setSoLookupError(null);
+      setSoLookupLoading(false);
+      return;
+    }
+
+    setSoProduct(null);
+    setSoLookupError(null);
+    setSoLookupLoading(true);
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await fetch(`${apiBase}/stock/${encodeURIComponent(sku)}`, {
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+        if (res.status === 401) {
+          router.push('/login');
+          throw new Error('Sesi habis. Silakan login kembali.');
+        }
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(json?.error || 'SKU tidak ditemukan');
+        setSoProduct({
+          kodeBarang: String(json?.kodeBarang || sku),
+          namaBarang: String(json?.namaBarang || ''),
+          satuan: String(json?.satuan || ''),
+          aktif: Boolean(json?.aktif),
+        });
+      } catch (e: any) {
+        if (e?.name === 'AbortError') return;
+        setSoProduct(null);
+        setSoLookupError(e?.message || 'SKU tidak ditemukan');
+      } finally {
+        if (!controller.signal.aborted) setSoLookupLoading(false);
+      }
+    }, 300);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [soSku, apiBase, router]);
 
   const filteredRcv = useMemo(() => rcvRows.filter((r) => matchesQuery(r, rcvQuery)), [rcvRows, rcvQuery]);
   const filteredQc = useMemo(() => qcRows.filter((r) => matchesQuery(r, qcQuery)), [qcRows, qcQuery]);
@@ -333,11 +389,10 @@ export default function MobileWmsApp({
       await fetchJson(`${apiBase}/opname`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ kodeBarang: sku, stokFisik: qty, alasanSelisih: soReason }),
+        body: JSON.stringify({ kodeBarang: sku, stokFisik: qty }),
       });
       setNotice(`Hasil opname ${sku} tersimpan (status OPEN).`);
       setSoQty('');
-      setSoReason('');
       await loadSoHistory();
     } catch (e: any) {
       setSoError(e?.message || 'Gagal menyimpan hasil opname.');
@@ -459,13 +514,35 @@ export default function MobileWmsApp({
                 SKU
                 <input value={soSku} onChange={(e) => setSoSku(e.target.value)} placeholder="Scan atau ketik SKU manual" style={mobileInput} />
               </label>
+              <div style={mobileLabel}>
+                <span>Nama Produk</span>
+                <div
+                  aria-live="polite"
+                  style={{
+                    ...mobileInput,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                    background: 'var(--surface-muted)',
+                    color: soProduct ? 'var(--text-main)' : 'var(--text-subtle)',
+                    fontWeight: 600,
+                  }}
+                >
+                  {soLookupLoading
+                    ? 'Mencari produk…'
+                    : soProduct
+                      ? `${soProduct.namaBarang || '-'}${soProduct.satuan ? ` (${soProduct.satuan})` : ''}`
+                      : 'Nama produk muncul otomatis setelah SKU diisi'}
+                  {!soLookupLoading && soProduct && !soProduct.aktif ? (
+                    <span style={{ fontSize: 10, fontWeight: 800, color: 'var(--warning)', whiteSpace: 'nowrap' }}>NONAKTIF</span>
+                  ) : null}
+                </div>
+                {soLookupError ? <span style={{ fontSize: 11, color: 'var(--danger)', fontWeight: 600 }}>{soLookupError}</span> : null}
+              </div>
               <label style={mobileLabel}>
                 Stok Fisik Hitungan
                 <input value={soQty} onChange={(e) => setSoQty(e.target.value)} inputMode="numeric" type="number" min={0} step="any" placeholder="0" style={mobileInput} />
-              </label>
-              <label style={mobileLabel}>
-                Alasan Selisih (opsional)
-                <textarea value={soReason} onChange={(e) => setSoReason(e.target.value)} rows={2} placeholder="Contoh: barang rusak / salah input" style={{ ...mobileInput, minHeight: 64, height: 'auto', resize: 'vertical' }} />
               </label>
               {soError ? <div style={{ fontSize: 12, color: 'var(--danger)', fontWeight: 600 }}>{soError}</div> : null}
               <button type="button" onClick={() => void saveSo()} disabled={saving} style={{ ...btnPrimary, opacity: saving ? 0.7 : 1 }}>
