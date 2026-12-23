@@ -347,16 +347,30 @@ export default function MobileWmsApp({
   }
 
   return (
-    <div style={{ minHeight: '100vh', background: 'var(--bg-app)', color: 'var(--text-main)', paddingBottom: 92 }}>
-      <header style={{ position: 'sticky', top: 0, zIndex: 40, background: 'var(--surface)', borderBottom: '1px solid var(--border-subtle)', padding: '12px 14px' }}>
+    <div data-entity-theme={entity === 'EPIC' ? 'epic' : 'gea'} style={{ minHeight: '100vh', background: 'var(--bg-app)', color: 'var(--text-main)', paddingBottom: 92 }}>
+      <header style={{ position: 'sticky', top: 0, zIndex: 40, background: 'var(--surface)', borderTop: '3px solid var(--brand-primary)', borderBottom: '1px solid var(--border-subtle)', padding: '12px 14px' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-          <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: 15, fontWeight: 800, letterSpacing: -0.2 }}>WMS Mobile</div>
-            <div style={{ fontSize: 10.5, color: 'var(--text-subtle)', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{user.namaLengkap} · {user.role}</div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
+            <div style={{ width: 38, height: 38, borderRadius: 11, border: '1px solid var(--brand-border)', background: 'var(--brand-soft)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, overflow: 'hidden' }}>
+              <img
+                src={entity === 'EPIC' ? '/images/logo-epic.png' : '/images/logo-gea.png'}
+                alt={entity === 'EPIC' ? 'CV EPIC' : 'PT GEA'}
+                style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }}
+              />
+            </div>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                <span style={{ fontSize: 15, fontWeight: 800, letterSpacing: -0.2, whiteSpace: 'nowrap' }}>WMS Mobile</span>
+                <span style={{ padding: '2px 8px', borderRadius: 999, fontSize: 9.5, fontWeight: 800, letterSpacing: '0.04em', color: 'var(--brand-primary)', background: 'var(--brand-soft)', border: '1px solid var(--brand-border)', whiteSpace: 'nowrap' }}>
+                  {entity === 'EPIC' ? 'CV. EPIC' : 'PT. GEA'}
+                </span>
+              </div>
+              <div style={{ fontSize: 10.5, color: 'var(--text-subtle)', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{user.namaLengkap} · {user.role}</div>
+            </div>
           </div>
           <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
-            <button type="button" onClick={() => openScanner('header')} style={{ ...btnGhost, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2" /><path d="M7 12h10" /></svg>
+            <button type="button" onClick={() => openScanner('header')} style={{ ...btnGhost, color: 'var(--brand-primary)', borderColor: 'var(--brand-border)', background: 'var(--brand-soft)', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <ScanIcon size={15} />
               Scan
             </button>
             <a href={`/${entity.toLowerCase()}`} style={{ ...btnGhost, textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}>Desktop</a>
@@ -388,7 +402,7 @@ export default function MobileWmsApp({
           <>
             <div style={{ display: 'flex', gap: 8 }}>
               <input value={rcvQuery} onChange={(e) => setRcvQuery(e.target.value)} placeholder="Cari SKU / Nama / No PO" style={{ ...mobileInput, flex: 1 }} />
-              <button type="button" onClick={() => openScanner('rcv')} aria-label="Scan barcode RCV" style={{ ...btnScan }}>▣</button>
+              <button type="button" onClick={() => openScanner('rcv')} aria-label="Scan barcode RCV" style={{ ...btnScan, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><ScanIcon size={20} /></button>
             </div>
             <div style={{ fontSize: 11.5, color: 'var(--text-subtle)', fontWeight: 600 }}>{filteredRcv.length} SKU antrean RCV{rcvLoading ? ' · Memuat…' : ''}</div>
             {filteredRcv.length === 0 ? (
@@ -412,7 +426,7 @@ export default function MobileWmsApp({
           <>
             <div style={{ display: 'flex', gap: 8 }}>
               <input value={qcQuery} onChange={(e) => setQcQuery(e.target.value)} placeholder="Cari SKU / Nama / No PO" style={{ ...mobileInput, flex: 1 }} />
-              <button type="button" onClick={() => openScanner('qc')} aria-label="Scan barcode QC" style={{ ...btnScan }}>▣</button>
+              <button type="button" onClick={() => openScanner('qc')} aria-label="Scan barcode QC" style={{ ...btnScan, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><ScanIcon size={20} /></button>
             </div>
             <div style={{ fontSize: 11.5, color: 'var(--text-subtle)', fontWeight: 600 }}>{filteredQc.length} baris antrean QC{qcLoading ? ' · Memuat…' : ''}</div>
             {filteredQc.length === 0 ? (
@@ -436,7 +450,7 @@ export default function MobileWmsApp({
         {tab === 'so' && (
           <>
             <button type="button" onClick={() => openScanner('so')} style={{ ...btnPrimary, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2" /><path d="M7 12h10" /></svg>
+              <ScanIcon size={17} />
               Scan Barcode SKU
             </button>
 
@@ -482,7 +496,7 @@ export default function MobileWmsApp({
         )}
       </main>
 
-      <nav style={{ position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 50, background: 'var(--surface)', borderTop: '1px solid var(--border-subtle)', display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6, padding: '8px 10px calc(8px + env(safe-area-inset-bottom))' }}>
+      <nav style={{ position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 50, background: 'var(--surface)', borderTop: '2px solid var(--brand-primary)', display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6, padding: '8px 10px calc(8px + env(safe-area-inset-bottom))' }}>
         {([
           { key: 'rcv' as const, label: 'RCV' },
           { key: 'qc' as const, label: 'QC' },
@@ -490,7 +504,15 @@ export default function MobileWmsApp({
         ]).map((t) => {
           const active = tab === t.key;
           return (
-            <button key={t.key} type="button" onClick={() => setTab(t.key)} style={{ minHeight: 48, borderRadius: 12, border: `1px solid ${active ? 'var(--brand-primary)' : 'transparent'}`, background: active ? 'var(--brand-soft)' : 'transparent', color: active ? 'var(--brand-primary)' : 'var(--text-muted)', fontSize: 13, fontWeight: 800, cursor: 'pointer' }}>
+            <button
+              key={t.key}
+              type="button"
+              onClick={() => setTab(t.key)}
+              aria-current={active ? 'page' : undefined}
+              style={{ minHeight: 54, borderRadius: 12, border: `1px solid ${active ? 'var(--brand-border)' : 'transparent'}`, background: active ? 'var(--brand-soft)' : 'transparent', color: active ? 'var(--brand-primary)' : 'var(--text-muted)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 3, fontSize: 11, fontWeight: 800, letterSpacing: '0.03em', cursor: 'pointer', padding: '6px 4px' }}
+            >
+              <span aria-hidden style={{ width: 18, height: 3, borderRadius: 999, background: active ? 'var(--brand-primary)' : 'transparent' }} />
+              <TabIcon tab={t.key} />
               {t.label}
             </button>
           );
@@ -641,6 +663,68 @@ function InfoMini({ label, value }: { label: string; value: string }) {
       <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-subtle)' }}>{label}</div>
       <div style={{ marginTop: 2, fontSize: 12.5, fontWeight: 700, color: 'var(--text-main)', wordBreak: 'break-word' }}>{value}</div>
     </div>
+  );
+}
+
+function ScanIcon({ size = 18 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+      <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+      <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+      <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+      <path d="M8 8v8" />
+      <path d="M12 8v8" />
+      <path d="M16 8v8" />
+    </svg>
+  );
+}
+
+function TabIcon({ tab }: { tab: MobileTab }) {
+  const common = {
+    width: 23,
+    height: 23,
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 2,
+    strokeLinecap: 'round' as const,
+    strokeLinejoin: 'round' as const,
+    'aria-hidden': true,
+  };
+
+  if (tab === 'rcv') {
+    // Inbox / paket diterima
+    return (
+      <svg {...common}>
+        <path d="M22 12h-6l-2 3h-4l-2-3H2" />
+        <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11Z" />
+      </svg>
+    );
+  }
+
+  if (tab === 'qc') {
+    // Clipboard check
+    return (
+      <svg {...common}>
+        <rect x="8" y="2" width="8" height="4" rx="1" />
+        <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+        <path d="m9 14 2 2 4-4" />
+      </svg>
+    );
+  }
+
+  // Scan barcode / daftar hitung
+  return (
+    <svg {...common}>
+      <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+      <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+      <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+      <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+      <path d="M8 7v10" />
+      <path d="M12 7v10" />
+      <path d="M17 7v10" />
+    </svg>
   );
 }
 
