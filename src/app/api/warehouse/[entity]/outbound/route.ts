@@ -67,6 +67,15 @@ async function getCurrentSaldo(db: any, kodeBarang: string): Promise<number> {
   });
 }
 
+function daysBetweenIso(fromIso: string | null | undefined, toIso: string): number {
+  const fromRaw = String(fromIso ?? '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fromRaw)) return 0;
+  const from = Date.parse(`${fromRaw}T00:00:00Z`);
+  const to = Date.parse(`${toIso}T00:00:00Z`);
+  if (!Number.isFinite(from) || !Number.isFinite(to)) return 0;
+  return Math.max(0, Math.floor((to - from) / 86400000));
+}
+
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ entity: string }> }
@@ -133,7 +142,7 @@ export async function GET(
       .groupBy(outboundLog.noDo)
       .as('delivered_group');
 
-    const [totalRows, pageGroups, statusGroups, kpiRows, otdRows, progressRows] = await Promise.all([
+    const [totalRows, pageGroups, statusGroups, kpiRows, otdRows, progressRows, pickingAgg, dispatchAgg] = await Promise.all([
       // Total grup No DO unik yang cocok dengan seluruh filter.
       db.select({ total: sql<number>`count(distinct ${outboundLog.noDo})::int` }).from(outboundLog).where(whereClause),
       // Daftar No DO untuk halaman ini (distinct, urut MAX(tanggal_order) DESC, no_do DESC).
@@ -168,6 +177,23 @@ export async function GET(
         })
         .from(outboundLog)
         .where(dateWhere),
+      // Agregat ringan khusus KPI menu Picking (status PICKED, rentang tanggal aktif).
+      db
+        .select({
+          totalQty: sql<string>`coalesce(sum(${outboundLog.qty}), 0)`,
+          oldestDate: sql<string | null>`min(coalesce(nullif(trim(${outboundLog.tanggalPick}), ''), ${outboundLog.tanggalOrder}))`,
+        })
+        .from(outboundLog)
+        .where(and(dateWhere, sql`upper(trim(${outboundLog.status})) = 'PICKED'`)),
+      // Agregat ringan khusus KPI menu Dispatch (status DISPATCHED, rentang tanggal aktif).
+      db
+        .select({
+          withResi: sql<number>`(count(distinct ${outboundLog.noDo}) filter (where ${outboundLog.noResi} is not null and trim(${outboundLog.noResi}) <> ''))::int`,
+          withoutResi: sql<number>`(count(distinct ${outboundLog.noDo}) filter (where ${outboundLog.noResi} is null or trim(${outboundLog.noResi}) = ''))::int`,
+          expeditionCount: sql<number>`(count(distinct ${outboundLog.ekspedisi}) filter (where ${outboundLog.ekspedisi} is not null and trim(${outboundLog.ekspedisi}) <> ''))::int`,
+        })
+        .from(outboundLog)
+        .where(and(dateWhere, sql`upper(trim(${outboundLog.status})) = 'DISPATCHED'`)),
     ]);
 
     // Ambil SELURUH line item untuk No DO di halaman ini agar tidak ada DO terpotong.
@@ -218,6 +244,9 @@ export async function GET(
     const selesai = toNum(progressRows[0]?.selesai);
     const aktif = toNum(progressRows[0]?.aktif);
     const persenSelesai = totalOrderUnique > 0 ? Math.round((selesai / totalOrderUnique) * 10000) / 100 : 0;
+    const pickingAggRow = pickingAgg[0];
+    const dispatchAggRow = dispatchAgg[0];
+    const todayWita = getTodayWitaIso();
     const kpi = {
       totalOrder: totalOrderUnique,
       dalamProses: counts.PICKED + counts.DISPATCHED,
@@ -230,6 +259,11 @@ export async function GET(
       persenSelesai,
       tepatWaktu: otdOnTime,
       terlambat: otdDelay,
+      pickingTotalQty: toNum(pickingAggRow?.totalQty),
+      pickingOldestDays: daysBetweenIso(pickingAggRow?.oldestDate, todayWita),
+      dispatchWithResi: toNum(dispatchAggRow?.withResi),
+      dispatchWithoutResi: toNum(dispatchAggRow?.withoutResi),
+      dispatchExpeditionCount: toNum(dispatchAggRow?.expeditionCount),
     };
 
     const totalGroups = toNum(totalRows[0]?.total);

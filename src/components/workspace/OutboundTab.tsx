@@ -5,7 +5,7 @@ import TablePagination from '@/components/ui/TablePagination';
 import DialogModal from '@/components/ui/DialogModal';
 import SearchableSelect, { type SearchableOption } from '@/components/ui/SearchableSelect';
 import type { OutboundCounts, OutboundItem, OutboundKpi, OutboundPagination, StockItem, WarehouseEntity, WorkspaceUser } from './types';
-import { StatusPill, Field, buttonGhost, buttonPrimary, formGrid, inputStyle, kpiGrid, panel, smallBtn, tableStyle, td, th, todayWitaIso } from './shared';
+import { StatusPill, Field, buttonGhost, buttonPrimary, formGrid, inputStyle, panel, smallBtn, tableStyle, td, th, todayWitaIso } from './shared';
 import ImportModal from './ImportModal';
 
 type OutletOption = { kodeOutlet: string; namaOutlet: string; kotaKab: string | null; leadTimeHari: number | null };
@@ -38,6 +38,13 @@ type DoGroup = {
 const MAX_BUKTI_BYTES = 1.5 * 1024 * 1024;
 type OutboundCardView = 'picking' | 'dispatch' | 'shipment';
 type OutboundView = 'menu' | OutboundCardView;
+type OutboundKpiExt = OutboundKpi & {
+  pickingTotalQty?: number;
+  pickingOldestDays?: number;
+  dispatchWithResi?: number;
+  dispatchWithoutResi?: number;
+  dispatchExpeditionCount?: number;
+};
 
 function PickingIcon({ size = 20 }: { size?: number }) {
   const common = { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.75, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true };
@@ -312,18 +319,28 @@ export default function OutboundTab({
     }
   }
 
-  const otdOnTimeCount = kpi?.otdOnTime ?? 0;
-  const otdDelayCount = kpi?.otdDelay ?? 0;
-  const otdSub = otdOnTimeCount + otdDelayCount === 0 && (kpi?.sudahTerkirim ?? 0) > 0
-    ? 'Belum ada data SLA/selisih hari'
-    : `${fmtNum(otdOnTimeCount)} on-time · ${fmtNum(otdDelayCount)} delay dari ${fmtNum(kpi?.sudahTerkirim ?? 0)} order terkirim`;
-
-  const totalDoCount = kpi?.totalOrder ?? 0;
-  const selesaiCount = kpi?.selesai ?? kpi?.sudahTerkirim ?? 0;
-  const aktifCount = kpi?.aktif ?? ((counts?.DRAFT ?? 0) + (counts?.PICKED ?? 0) + (counts?.DISPATCHED ?? 0));
-  const persenSelesai = kpi?.persenSelesai ?? (totalDoCount > 0 ? Math.round((selesaiCount / totalDoCount) * 10000) / 100 : 0);
-  const tepatWaktuCount = kpi?.tepatWaktu ?? otdOnTimeCount;
-  const terlambatCount = kpi?.terlambat ?? otdDelayCount;
+  const kpiExt = kpi as OutboundKpiExt | null | undefined;
+  const aktifFallback = (counts?.DRAFT ?? 0) + (counts?.PICKED ?? 0) + (counts?.DISPATCHED ?? 0);
+  const kpiCards = view === 'picking'
+    ? [
+        { label: 'DO PICKED', value: fmtNum(counts?.PICKED ?? 0), accent: color, sub: 'No. DO unik siap dispatch' },
+        { label: 'TOTAL QTY', value: fmtNum(kpiExt?.pickingTotalQty ?? 0), accent: '#0B419C', sub: 'Total unit pada status PICKED' },
+        { label: 'USIA TERLAMA', value: `${fmtNum(kpiExt?.pickingOldestDays ?? 0)} hari`, accent: '#D97706', sub: 'Sejak tanggal pick / order' },
+        { label: 'TOTAL AKTIF', value: fmtNum(kpiExt?.aktif ?? aktifFallback), accent: '#D97706', sub: 'DRAFT + PICKED + DISPATCHED' },
+      ]
+    : view === 'dispatch'
+    ? [
+        { label: 'DO DISPATCHED', value: fmtNum(counts?.DISPATCHED ?? 0), accent: color, sub: 'No. DO unik dalam perjalanan' },
+        { label: 'SUDAH ADA RESI', value: fmtNum(kpiExt?.dispatchWithResi ?? 0), accent: 'var(--success)', sub: 'DO dengan No. Resi terisi' },
+        { label: 'BELUM ADA RESI', value: fmtNum(kpiExt?.dispatchWithoutResi ?? 0), accent: '#D97706', sub: 'Perlu dilengkapi No. Resi' },
+        { label: 'EKSPEDISI AKTIF', value: fmtNum(kpiExt?.dispatchExpeditionCount ?? 0), accent: '#0B419C', sub: 'Jumlah ekspedisi unik' },
+      ]
+    : [
+        { label: 'DO DELIVERED', value: fmtNum(counts?.DELIVERED ?? kpiExt?.sudahTerkirim ?? 0), accent: color, sub: 'No. DO unik diterima customer' },
+        { label: 'TEPAT WAKTU', value: fmtNum(kpiExt?.otdOnTime ?? 0), accent: 'var(--success)', sub: 'On-time sesuai lead time' },
+        { label: 'TERLAMBAT', value: fmtNum(kpiExt?.otdDelay ?? 0), accent: '#D97706', sub: 'Delay melewati lead time' },
+        { label: 'KPI OTD', value: `${kpiExt?.otdPercent ?? 0}%`, accent: '#0B419C', sub: `${kpiExt?.otdOnTime ?? 0} on-time · ${kpiExt?.otdDelay ?? 0} delay` },
+      ];
 
   function openCard(card: (typeof OUTBOUND_CARDS)[number]) {
     setView(card.view);
@@ -567,26 +584,11 @@ export default function OutboundTab({
       {view !== 'menu' && (
         <>
       <div style={{ ...panel, padding: '12px 16px', marginBottom: 12 }}>
-        <div style={{ fontSize: 12, fontWeight: 800, color: 'var(--text-main)', marginBottom: 8 }}>Penyelesaian DO / PO</div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
-          <SmallKpiCard label="TOTAL DO" value={fmtNum(totalDoCount)} accent={color} sub="No. DO unik" />
-          <SmallKpiCard label="SELESAI" value={fmtNum(selesaiCount)} accent="var(--success)" sub="Status DELIVERED" />
-          <SmallKpiCard label="AKTIF" value={fmtNum(aktifCount)} accent="#D97706" sub="DRAFT + PICKED + DISPATCHED" />
-          <SmallKpiCard label="% SELESAI" value={`${persenSelesai.toLocaleString('id-ID', { maximumFractionDigits: 2 })}%`} accent="#0B419C" sub={`${fmtNum(selesaiCount)} dari ${fmtNum(totalDoCount)} DO`} />
-          <SmallKpiCard label="TEPAT WAKTU VS TERLAMBAT" value={`${fmtNum(tepatWaktuCount)} / ${fmtNum(terlambatCount)}`} accent={terlambatCount > 0 ? '#D97706' : 'var(--success)'} sub="On-time / Terlambat (selisih hari vs lead time)" />
+          {kpiCards.map((card) => (
+            <SmallKpiCard key={card.label} label={card.label} value={card.value} accent={card.accent} sub={card.sub} />
+          ))}
         </div>
-      </div>
-
-      <div style={{ ...kpiGrid, gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 12, marginBottom: 12 }}>
-        <KpiCard label="TOTAL ORDER" value={fmtNum(kpi?.totalOrder ?? 0)} accent={color} sub="No. DO unik" />
-        <KpiCard label="DALAM PROSES" value={fmtNum(kpi?.dalamProses ?? 0)} accent="#D97706" sub="PICKED + DISPATCHED · No. DO unik" />
-        <KpiCard label="SUDAH TERKIRIM" value={fmtNum(kpi?.sudahTerkirim ?? 0)} accent="var(--success)" sub="DELIVERED · No. DO unik" />
-        <KpiCard
-          label="KPI OTD"
-          value={`${(kpi?.otdPercent ?? 0).toLocaleString('id-ID', { maximumFractionDigits: 2 })}%`}
-          accent="#0B419C"
-          sub={otdSub}
-        />
       </div>
 
       <div style={panel}>
@@ -984,16 +986,6 @@ export default function OutboundTab({
         </>
       )}
     </section>
-  );
-}
-
-function KpiCard({ label, value, accent, sub }: { label: string; value: string; accent: string; sub?: string }) {
-  return (
-    <div style={{ ...panel, padding: '14px 16px', minWidth: 0 }}>
-      <div style={{ fontSize: 11, letterSpacing: '0.05em', color: 'var(--text-subtle)', fontWeight: 700 }}>{label}</div>
-      <div style={{ marginTop: 6, fontSize: 24, fontWeight: 800, color: accent, lineHeight: 1.15, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>{value}</div>
-      {sub ? <div style={{ marginTop: 4, fontSize: 11, color: 'var(--text-subtle)', fontWeight: 600 }}>{sub}</div> : null}
-    </div>
   );
 }
 
