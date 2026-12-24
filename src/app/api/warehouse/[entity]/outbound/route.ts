@@ -6,6 +6,7 @@ import { leadTimeOutlet, masterOutlet } from '@/db/schema/master';
 import { inboundLog, masterBarang, outboundLog, stockOpname } from '@/db/schema/warehouse';
 import { normalizeDateToWitaIso, normalizeNumber } from '@/lib/normalize';
 import {
+  addDaysToIsoDate,
   canTransitionOutboundStatus,
   computeSelisihHari,
   computeStockSaldo,
@@ -130,6 +131,13 @@ export async function GET(
       conditions.push(or(ilike(outboundLog.noDo, like), ilike(outboundLog.namaOutlet, like), ilike(outboundLog.kodeOutlet, like), ilike(outboundLog.kodeBarang, like), ilike(outboundLog.namaBarang, like)));
     }
     const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+
+    // Mode ringan: kembalikan semua ID baris yang cocok dengan filter (untuk "Pilih semua hasil filter" di UI).
+    const idsOnly = String(url.searchParams.get('idsOnly') || '').toLowerCase() === 'true';
+    if (idsOnly) {
+      const idRows = await db.select({ id: outboundLog.id }).from(outboundLog).where(whereClause).orderBy(desc(outboundLog.id));
+      return NextResponse.json({ ok: true, entity, ids: idRows.map((r) => r.id), total: idRows.length });
+    }
 
     // Subquery per No DO untuk OTD: MAX(selisih_hari) tiap DO berstatus DELIVERED.
     const deliveredGroup = db
@@ -269,6 +277,19 @@ export async function GET(
     const totalGroups = toNum(totalRows[0]?.total);
     const totalPages = Math.max(1, Math.ceil(totalGroups / pageSize));
 
+    // Sinkronkan leadTimeHari dari Master Lead Time (per outlet) agar Target Tiba tampil sesuai master.
+    const outletCodes = Array.from(new Set(rows.map((r) => String(r.kodeOutlet || '').trim()).filter(Boolean)));
+    const masterLeadRows = outletCodes.length > 0
+      ? await dbMaster
+          .select({ kodeOutlet: leadTimeOutlet.kodeOutlet, leadTimeHari: leadTimeOutlet.leadTimeHari })
+          .from(leadTimeOutlet)
+          .where(inArray(leadTimeOutlet.kodeOutlet, outletCodes))
+      : [];
+    const masterLeadByOutlet = new Map<string, number>();
+    for (const lr of masterLeadRows) {
+      if (Number.isFinite(Number(lr.leadTimeHari))) masterLeadByOutlet.set(lr.kodeOutlet, Number(lr.leadTimeHari));
+    }
+
     return NextResponse.json({
       ok: true,
       entity,
@@ -276,7 +297,11 @@ export async function GET(
       pagination: { page, pageSize, totalGroups, totalPages },
       kpi,
       counts,
-      rows: rows.map((r) => ({ ...r, qty: toNum(r.qty) })),
+      rows: rows.map((r) => {
+        const masterLead = masterLeadByOutlet.get(String(r.kodeOutlet || '').trim());
+        const effectiveLead = typeof masterLead === 'number' ? masterLead : (r.leadTimeHari ?? null);
+        return { ...r, qty: toNum(r.qty), leadTimeHari: effectiveLead };
+      }),
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error';
@@ -503,6 +528,151 @@ export async function PATCH(
         .returning({ id: outboundLog.id, noDo: outboundLog.noDo, status: outboundLog.status, tanggalPick: outboundLog.tanggalPick, tanggalDispatch: outboundLog.tanggalDispatch, tglAktualTiba: outboundLog.tglAktualTiba, selisihHari: outboundLog.selisihHari });
 
       return NextResponse.json({ ok: true, entity, action: 'update_dates', row: updated[0] ?? null });
+    }
+
+    // --- batch_dispatch_deliver: aksi khusus SPV/HOD (PICKED/DISPATCHED -> DISPATCHED+DELIVERED sekaligus) ---
+    if (action === 'batch_dispatch_deliver') {
+      const roleUpper = String(session.role || '').trim().toUpperCase();
+      const allowedRoles = ['SPV', 'SUPERVISOR', 'HOD'];
+      if (!allowedRoles.includes(roleUpper)) {
+        return jsonError('Akses ditolak. Hanya Supervisor (SPV) dan HOD yang dapat memproses Dispatch & Delivery massal.', 403);
+      }
+
+      const idsRaw = Array.isArray(body.ids) ? body.ids : [];
+      const ids = Array.from(new Set(idsRaw.map((v) => Number(v)).filter((n) => Number.isFinite(n) && n > 0)));
+      const allMatching = body.allMatching === true;
+
+      let rows: any[] = [];
+      if (ids.length > 0) {
+        rows = await db.select().from(outboundLog).where(inArray(outboundLog.id, ids));
+      } else if (allMatching) {
+        // Resolve IDs by the same filter semantics used by GET (status/from/to/q/otd)
+        const statusFilter = normalizeStatus(body.statusFilter ?? body.filterStatus);
+        const fromRaw = String(body.from ?? '').trim();
+        const toRaw = String(body.to ?? '').trim();
+        const q = String(body.q ?? '').trim();
+        const rawOtd = String(body.otd ?? '').trim().toUpperCase();
+        if (fromRaw && !isIsoDateString(fromRaw)) return jsonError('Parameter from tidak valid. Gunakan YYYY-MM-DD.');
+        if (toRaw && !isIsoDateString(toRaw)) return jsonError('Parameter to tidak valid. Gunakan YYYY-MM-DD.');
+        if (fromRaw && toRaw && fromRaw > toRaw) return jsonError('Parameter tanggal tidak valid (from harus <= to).');
+
+        const conds = [] as any[];
+        if (fromRaw) conds.push(gte(outboundLog.tanggalOrder, fromRaw));
+        if (toRaw) conds.push(lte(outboundLog.tanggalOrder, toRaw));
+        if (statusFilter) conds.push(eq(outboundLog.status, statusFilter));
+        if (rawOtd === 'ON_TIME') conds.push(lte(outboundLog.selisihHari, 0));
+        if (rawOtd === 'DELAY') conds.push(gt(outboundLog.selisihHari, 0));
+        if (q) {
+          const like = `%${q}%`;
+          conds.push(or(ilike(outboundLog.noDo, like), ilike(outboundLog.namaOutlet, like), ilike(outboundLog.kodeOutlet, like), ilike(outboundLog.kodeBarang, like), ilike(outboundLog.namaBarang, like)));
+        }
+        const whereClause = conds.length > 0 ? and(...conds) : undefined;
+        rows = await db.select().from(outboundLog).where(whereClause);
+      } else {
+        return jsonError('ids wajib diisi (minimal 1) atau gunakan allMatching=true.');
+      }
+
+      if (rows.length === 0) return jsonError('DO tidak ditemukan.', 404);
+
+      const today = getTodayWitaIso();
+      const tanggalDispatchInput = body.tanggalDispatch !== undefined && String(body.tanggalDispatch ?? '').trim() !== ''
+        ? (normalizeDateToWitaIso(body.tanggalDispatch) || null)
+        : null;
+      if (body.tanggalDispatch !== undefined && String(body.tanggalDispatch ?? '').trim() !== '' && !tanggalDispatchInput) {
+        return jsonError('tanggalDispatch tidak valid.');
+      }
+      const tanggalTibaInputRaw = body.tglAktualTiba !== undefined ? String(body.tglAktualTiba ?? '').trim() : '';
+      const tanggalTibaInput = tanggalTibaInputRaw ? (normalizeDateToWitaIso(tanggalTibaInputRaw) || null) : null;
+      if (tanggalTibaInputRaw && !tanggalTibaInput) {
+        return jsonError('tglAktualTiba tidak valid.');
+      }
+      const ekspedisiInput = body.ekspedisi !== undefined ? (String(body.ekspedisi ?? '').trim() || null) : undefined;
+      const noResiInput = body.noResi !== undefined ? (String(body.noResi ?? '').trim() || null) : undefined;
+      const catatanInput = body.catatan !== undefined ? (String(body.catatan ?? '').trim() || null) : undefined;
+
+      // Resolve master lead time per outlet (source of truth) in one query.
+      const outletCodes = Array.from(new Set(rows.map((r) => String(r.kodeOutlet || '').trim()).filter(Boolean)));
+      const leadRows = outletCodes.length > 0
+        ? await dbMaster
+            .select({ kodeOutlet: leadTimeOutlet.kodeOutlet, leadTimeHari: leadTimeOutlet.leadTimeHari })
+            .from(leadTimeOutlet)
+            .where(inArray(leadTimeOutlet.kodeOutlet, outletCodes))
+        : [];
+      const leadByOutlet = new Map<string, number>();
+      for (const lr of leadRows) {
+        if (Number.isFinite(Number(lr.leadTimeHari))) leadByOutlet.set(lr.kodeOutlet, Number(lr.leadTimeHari));
+      }
+
+      // Eligible: PICKED or DISPATCHED only (per spec). Others are skipped.
+      const eligible = rows.filter((r) => {
+        const st = (normalizeStatus(r.status) || 'DRAFT') as OutboundStatus;
+        return st === 'PICKED' || st === 'DISPATCHED';
+      });
+      if (eligible.length === 0) {
+        return jsonError('Tidak ada baris PICKED/DISPATCHED yang dapat diproses menjadi DISPATCH & DELIVERED.', 409);
+      }
+
+      const updatedRows: any[] = [];
+      for (const row of eligible) {
+        const fromStatus = (normalizeStatus(row.status) || 'DRAFT') as OutboundStatus;
+        const masterLead = leadByOutlet.has(String(row.kodeOutlet || '').trim())
+          ? (leadByOutlet.get(String(row.kodeOutlet || '').trim()) as number)
+          : (typeof row.leadTimeHari === 'number' && Number.isFinite(row.leadTimeHari) ? row.leadTimeHari : null);
+
+        const tanggalDispatch = fromStatus === 'DISPATCHED'
+          ? (row.tanggalDispatch || tanggalDispatchInput || today)
+          : (row.tanggalDispatch || tanggalDispatchInput || today);
+
+        // Target Tiba default = tanggalOrder + master lead time (sesuai rumus existing: tanggalOrder + leadTimeHari)
+        const targetTiba = (masterLead !== null && masterLead !== undefined)
+          ? addDaysToIsoDate(row.tanggalOrder, masterLead)
+          : null;
+        const tglAktualTiba = tanggalTibaInput || targetTiba || tanggalDispatch || today;
+
+        const rowUpdates: Record<string, unknown> = {
+          status: 'DELIVERED',
+          tanggalDispatch,
+          tglAktualTiba,
+          leadTimeHari: masterLead,
+          selisihHari: computeSelisihHari({
+            tanggalOrder: row.tanggalOrder,
+            tglAktualTiba,
+            leadTimeHari: masterLead,
+          }),
+        };
+        if (ekspedisiInput !== undefined) rowUpdates.ekspedisi = ekspedisiInput;
+        if (noResiInput !== undefined) rowUpdates.noResi = noResiInput;
+        if (catatanInput !== undefined) rowUpdates.catatan = catatanInput;
+        // Jika masih PICKED, pastikan tanggalPick tetap ada (tidak diubah).
+
+        const updated = await db
+          .update(outboundLog)
+          .set(rowUpdates)
+          .where(eq(outboundLog.id, row.id))
+          .returning({
+            id: outboundLog.id,
+            noDo: outboundLog.noDo,
+            status: outboundLog.status,
+            tanggalDispatch: outboundLog.tanggalDispatch,
+            tglAktualTiba: outboundLog.tglAktualTiba,
+            leadTimeHari: outboundLog.leadTimeHari,
+            selisihHari: outboundLog.selisihHari,
+          });
+        if (updated[0]) updatedRows.push(updated[0]);
+      }
+
+      return NextResponse.json({
+        ok: true,
+        entity,
+        action: 'batch_dispatch_deliver',
+        to: 'DELIVERED',
+        requested: ids.length > 0 ? ids.length : rows.length,
+        matched: rows.length,
+        eligible: eligible.length,
+        updatedCount: updatedRows.length,
+        skipped: rows.length - updatedRows.length,
+        rows: updatedRows,
+      });
     }
 
     // --- default: transisi status (perilaku lama) ---

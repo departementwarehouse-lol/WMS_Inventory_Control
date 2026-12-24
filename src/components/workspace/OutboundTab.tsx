@@ -186,6 +186,15 @@ export default function OutboundTab({
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [batchModal, setBatchModal] = useState<{ status: 'PICKED' | 'DISPATCHED' | 'DELIVERED'; tanggal: string } | null>(null);
   const [editDatesModal, setEditDatesModal] = useState<{ row: OutboundItem; ids: number[]; tanggalPick: string; tanggalDispatch: string; tglAktualTiba: string } | null>(null);
+  const [selectAllMatching, setSelectAllMatching] = useState(false);
+  const [selectAllMatchingCount, setSelectAllMatchingCount] = useState(0);
+  const [dispatchDeliverModal, setDispatchDeliverModal] = useState<{
+    tanggalDispatch: string;
+    tglAktualTiba: string;
+    useTargetTiba: boolean;
+    ekspedisi: string;
+    catatan: string;
+  } | null>(null);
 
   const apiBase = `/api/warehouse/${entity.toLowerCase()}/outbound`;
 
@@ -221,7 +230,14 @@ export default function OutboundTab({
 
   useEffect(() => {
     setSelectedIds([]);
-  }, [query, statusFilter, fromDate, toDate, otdFilter, pagination?.page, view]);
+    setSelectAllMatching(false);
+    setSelectAllMatchingCount(0);
+  }, [query, statusFilter, fromDate, toDate, otdFilter, view]);
+
+  useEffect(() => {
+    // Pindah halaman: reset seleksi halaman (mode "semua hasil filter" tetap dipertahankan).
+    setSelectedIds([]);
+  }, [pagination?.page]);
 
   const groups = useMemo<DoGroup[]>(() => {
     const map = new Map<string, OutboundItem[]>();
@@ -258,15 +274,49 @@ export default function OutboundTab({
   const selectedCount = selectedIds.length;
 
   function toggleSelectId(id: number) {
+    setSelectAllMatching(false);
+    setSelectAllMatchingCount(0);
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   }
   function toggleSelectGroup(g: DoGroup) {
+    setSelectAllMatching(false);
+    setSelectAllMatchingCount(0);
     const ids = g.items.map((it) => it.id);
     const hasAll = ids.every((id) => selectedIds.includes(id));
     setSelectedIds((prev) => hasAll ? prev.filter((id) => !ids.includes(id)) : Array.from(new Set([...prev, ...ids])));
   }
   function toggleSelectAll() {
+    setSelectAllMatching(false);
+    setSelectAllMatchingCount(0);
     setSelectedIds((prev) => allSelectedOnPage ? prev.filter((id) => !pageRowIds.includes(id)) : Array.from(new Set([...prev, ...pageRowIds])));
+  }
+
+  async function selectAllMatchingFilter() {
+    if (!activeStatus) return;
+    setBusy(true);
+    try {
+      const params = new URLSearchParams();
+      params.set('status', activeStatus);
+      params.set('idsOnly', 'true');
+      if (fromDate) params.set('from', fromDate);
+      if (toDate) params.set('to', toDate);
+      if (query.trim()) params.set('q', query.trim());
+      if (otdFilter && otdFilter !== 'ALL') params.set('otd', otdFilter);
+      if (!fromDate && !toDate) params.set('allDates', 'true');
+      const res = await fetch(`${apiBase}?${params.toString()}`);
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.ok) throw new Error(json?.error || `Gagal mengambil daftar DO (${res.status}).`);
+      const ids = Array.isArray(json.ids) ? json.ids.map((n: any) => Number(n)).filter((n: number) => Number.isFinite(n) && n > 0) : [];
+      setSelectedIds(ids);
+      setSelectAllMatching(true);
+      setSelectAllMatchingCount(ids.length);
+      if (ids.length === 0) pushToast('info', 'Tidak ada DO yang cocok dengan filter saat ini.');
+      else pushToast('success', `${ids.length} baris DO (semua hasil filter ${activeStatus}) dipilih.`);
+    } catch (e: any) {
+      pushToast('error', e?.message || 'Gagal memilih semua DO.');
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function submitBatchStatus() {
@@ -277,9 +327,55 @@ export default function OutboundTab({
       pushToast('success', `Batch status ${batchModal.status}: ${json?.updatedCount ?? 0} baris diperbarui.`);
       setBatchModal(null);
       setSelectedIds([]);
+      setSelectAllMatching(false);
+      setSelectAllMatchingCount(0);
       await onReload();
     } catch (e: any) {
       pushToast('error', e?.message || 'Gagal batch update status DO.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitBatchDispatchDeliver() {
+    if (!dispatchDeliverModal) return;
+    if (selectedIds.length === 0 && !selectAllMatching) {
+      pushToast('error', 'Pilih minimal 1 DO terlebih dahulu.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const payload: any = {
+        action: 'batch_dispatch_deliver',
+        tanggalDispatch: dispatchDeliverModal.tanggalDispatch || undefined,
+        ekspedisi: dispatchDeliverModal.ekspedisi.trim() || undefined,
+        catatan: dispatchDeliverModal.catatan.trim() || undefined,
+      };
+      // Kosong / mode Target Tiba = backend hitung Target Tiba (tanggalOrder + lead time master) per baris.
+      if (!dispatchDeliverModal.useTargetTiba && dispatchDeliverModal.tglAktualTiba) {
+        payload.tglAktualTiba = dispatchDeliverModal.tglAktualTiba;
+      }
+      if (selectAllMatching) {
+        payload.allMatching = true;
+        payload.statusFilter = activeStatus;
+        payload.from = fromDate || undefined;
+        payload.to = toDate || undefined;
+        payload.q = query.trim() || undefined;
+        payload.otd = otdFilter && otdFilter !== 'ALL' ? otdFilter : undefined;
+      } else {
+        payload.ids = selectedIds;
+      }
+
+      const json = await postJson(apiBase, 'PATCH', payload);
+      const skipped = Number(json?.skipped ?? 0);
+      pushToast('success', `Dispatch & Delivery massal: ${json?.updatedCount ?? 0} baris diperbarui${skipped > 0 ? `, ${skipped} dilewati` : ''}.`);
+      setDispatchDeliverModal(null);
+      setSelectedIds([]);
+      setSelectAllMatching(false);
+      setSelectAllMatchingCount(0);
+      await onReload();
+    } catch (e: any) {
+      pushToast('error', e?.message || 'Gagal memproses Dispatch & Delivery massal.');
     } finally {
       setBusy(false);
     }
@@ -629,8 +725,26 @@ export default function OutboundTab({
             <button type="button" className="wms-btn" style={{ minHeight: 32, padding: '6px 10px' }} disabled={busy || selectedCount === 0} onClick={() => setBatchModal({ status: 'PICKED', tanggal: todayWitaIso() })}>PICKED</button>
             <button type="button" className="wms-btn" style={{ minHeight: 32, padding: '6px 10px' }} disabled={busy || selectedCount === 0} onClick={() => setBatchModal({ status: 'DISPATCHED', tanggal: todayWitaIso() })}>DISPATCHED</button>
             <button type="button" className="wms-btn" style={{ minHeight: 32, padding: '6px 10px' }} disabled={busy || selectedCount === 0} onClick={() => setBatchModal({ status: 'DELIVERED', tanggal: todayWitaIso() })}>DELIVERED</button>
-            <span style={{ fontSize: 12, color: 'var(--text-subtle)' }}>{selectedCount > 0 ? `${selectedCount} baris dipilih` : 'Pilih baris/DO untuk aksi batch.'}</span>
-            {selectedCount > 0 && <button type="button" style={{ ...buttonGhost, minHeight: 32, padding: '6px 10px' }} onClick={() => setSelectedIds([])}>Bersihkan</button>}
+            <button type="button" style={{ ...buttonGhost, minHeight: 32, padding: '6px 10px' }} disabled={busy || outboundPaginationInfo.totalGroups === 0} onClick={() => void selectAllMatchingFilter()}>Pilih Semua DO (Hasil Filter)</button>
+            {manager && (
+              <button
+                type="button"
+                className="wms-btn"
+                style={{ minHeight: 32, padding: '6px 10px', borderColor: 'color-mix(in srgb, #0B419C 30%, transparent)', color: '#0B419C', background: 'rgba(11,65,156,0.06)' }}
+                disabled={busy || selectedCount === 0}
+                onClick={() => setDispatchDeliverModal({ tanggalDispatch: todayWitaIso(), tglAktualTiba: '', useTargetTiba: true, ekspedisi: '', catatan: '' })}
+              >
+                Proses Dispatch &amp; Delivery
+              </button>
+            )}
+            <span style={{ fontSize: 12, color: 'var(--text-subtle)' }}>
+              {selectAllMatching
+                ? `${selectedCount} baris dipilih (semua hasil filter)`
+                : selectedCount > 0
+                  ? `${selectedCount} baris dipilih`
+                  : 'Pilih baris/DO untuk aksi batch.'}
+            </span>
+            {(selectedCount > 0 || selectAllMatching) && <button type="button" style={{ ...buttonGhost, minHeight: 32, padding: '6px 10px' }} onClick={() => { setSelectedIds([]); setSelectAllMatching(false); setSelectAllMatchingCount(0); }}>Bersihkan</button>}
           </div>
         )}
 
@@ -908,6 +1022,59 @@ export default function OutboundTab({
           };
         }}
       />
+
+      <DialogModal
+        open={!!dispatchDeliverModal}
+        title="Proses Dispatch & Delivery (SPV/HOD)"
+        description={dispatchDeliverModal ? `Proses ${selectedCount} baris terpilih langsung menjadi DISPATCH lalu DELIVERED. Lead time & Target Tiba dihitung ulang dari Master Lead Time.` : undefined}
+        onClose={() => { if (!busy) setDispatchDeliverModal(null); }}
+        confirmLabel={busy ? 'Memproses...' : 'Proses Sekarang'}
+        cancelLabel="Batal"
+        onConfirm={() => void submitBatchDispatchDeliver()}
+        busy={busy}
+        maxWidth={560}
+      >
+        {dispatchDeliverModal && (
+          <div style={{ display: 'grid', gap: 12 }}>
+            <div style={{ fontSize: 12, color: 'var(--text-subtle)' }}>
+              {selectAllMatching ? `Mode: semua hasil filter (${selectedCount} baris).` : `${selectedCount} baris dipilih.`} Status yang diproses: <b style={{ color: 'var(--text-main)' }}>PICKED / DISPATCHED</b> (status lain dilewati).
+            </div>
+            <label style={filterLabel}>
+              Tanggal Dispatch
+              <input style={inputStyle} type="date" value={dispatchDeliverModal.tanggalDispatch} onChange={(e) => setDispatchDeliverModal({ ...dispatchDeliverModal, tanggalDispatch: e.target.value })} />
+              <span style={{ fontSize: 11, color: 'var(--text-subtle)', fontWeight: 500 }}>Kosongkan untuk memakai tanggal hari ini (WITA). Dispatch yang sudah terisi tidak ditimpa.</span>
+            </label>
+            <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 12, color: 'var(--text-main)', fontWeight: 600 }}>
+              <input
+                type="checkbox"
+                checked={dispatchDeliverModal.useTargetTiba}
+                onChange={(e) => setDispatchDeliverModal({ ...dispatchDeliverModal, useTargetTiba: e.target.checked })}
+                style={{ marginTop: 2 }}
+              />
+              <span>
+                Gunakan Target Tiba otomatis (default)
+                <div style={{ fontSize: 11, color: 'var(--text-subtle)', fontWeight: 500, marginTop: 2 }}>
+                  Target Tiba = Tanggal Order + Lead Time master outlet (per DO).
+                </div>
+              </span>
+            </label>
+            {!dispatchDeliverModal.useTargetTiba && (
+              <label style={filterLabel}>
+                Tanggal Aktual Tiba (manual)
+                <input style={inputStyle} type="date" value={dispatchDeliverModal.tglAktualTiba} onChange={(e) => setDispatchDeliverModal({ ...dispatchDeliverModal, tglAktualTiba: e.target.value })} />
+              </label>
+            )}
+            <label style={filterLabel}>
+              Ekspedisi (opsional)
+              <input style={inputStyle} value={dispatchDeliverModal.ekspedisi} onChange={(e) => setDispatchDeliverModal({ ...dispatchDeliverModal, ekspedisi: e.target.value })} placeholder="Contoh: JNE / J&T / Internal" />
+            </label>
+            <label style={filterLabel}>
+              Catatan (opsional)
+              <input style={inputStyle} value={dispatchDeliverModal.catatan} onChange={(e) => setDispatchDeliverModal({ ...dispatchDeliverModal, catatan: e.target.value })} placeholder="Catatan proses massal..." />
+            </label>
+          </div>
+        )}
+      </DialogModal>
 
       <DialogModal
         open={!!batchModal}

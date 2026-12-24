@@ -109,6 +109,20 @@ export function computeSelisihHari(input: {
   return actualDays - lead;
 }
 
+/**
+ * Adds calendar days to an ISO date (YYYY-MM-DD) and returns ISO date.
+ * Returns null for invalid input.
+ */
+export function addDaysToIsoDate(dateIso: string, days: number): string | null {
+  const ms = parseIsoDateToUtcMs(dateIso);
+  if (ms === null || !Number.isFinite(days)) return null;
+  const next = new Date(ms + Math.round(days) * 86_400_000);
+  const y = next.getUTCFullYear();
+  const m = String(next.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(next.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 export function normalizeMonthFilter(value: string | null | undefined): string | null {
   if (!value) return null;
   const trimmed = value.trim();
