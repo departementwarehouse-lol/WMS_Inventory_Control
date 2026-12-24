@@ -435,6 +435,7 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
           onResetDate={() => { setInboundFrom(''); setInboundTo(''); }}
           onSubmit={async (form) => { setBusy(true); try { await postJson(`/api/warehouse/${entity.toLowerCase()}/inbound`, 'POST', { ...form, qtyDiterima: Number(form.qtyDiterima), qtyLolosQc: Number(form.qtyLolosQc), qtyReject: Number(form.qtyReject || 0) }); pushToast('success', 'Inbound berhasil disimpan.'); await loadInbound({ silent: true }); await loadSummary({ silent: true }); return true; } catch (e: any) { pushToast('error', e.message || 'Terjadi kesalahan.'); return false; } finally { setBusy(false); } }}
           onQcSubmit={async (payload) => { setBusy(true); try { await postJson(`/api/warehouse/${entity.toLowerCase()}/inbound`, 'PATCH', payload); pushToast('success', 'Terima & QC inbound berhasil disimpan.'); await loadInbound({ silent: true }); await loadSummary({ silent: true }); return true; } catch (e: any) { pushToast('error', e.message || 'Terjadi kesalahan.'); return false; } finally { setBusy(false); } }}
+          onReload={async () => { await loadInbound({ silent: true }); await loadSummary({ silent: true }); }}
           onImport={async (rows) => {
             setBusy(true);
             try {

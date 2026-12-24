@@ -26,6 +26,7 @@ export async function GET(
         kodeBarang: masterBarang.kodeBarang,
         namaBarang: masterBarang.namaBarang,
         satuan: masterBarang.satuan,
+        stokAwal: masterBarang.stokAwal,
         aktif: masterBarang.aktif,
       })
       .from(masterBarang)
@@ -41,6 +42,7 @@ export async function GET(
       kodeBarang: row.kodeBarang,
       namaBarang: row.namaBarang,
       satuan: row.satuan,
+      stokAwal: Number(row.stokAwal) || 0,
       aktif: row.aktif,
     });
   } catch (error) {
@@ -63,7 +65,7 @@ export async function PATCH(
     const { db, entity, session } = ctx;
 
     if (!canManageUsers(session.role)) {
-      return jsonError('Akses ditolak. Hanya SPV/SUPERVISOR/HOD yang dapat mengubah minimum stok / HPP.', 403);
+      return jsonError('Akses ditolak. Hanya SPV/SUPERVISOR/HOD yang dapat mengubah data stok.', 403);
     }
 
     const kodeBarang = decodeURIComponent(String(kodeBarangParam || '')).trim();
@@ -74,8 +76,16 @@ export async function PATCH(
 
     const hasMinStok = body.minStok !== undefined && body.minStok !== null && body.minStok !== '';
     const hasHppSatuan = body.hppSatuan !== undefined && body.hppSatuan !== null && body.hppSatuan !== '';
-    if (!hasMinStok && !hasHppSatuan) {
-      return jsonError('minStok atau hppSatuan wajib diisi.');
+    const hasStokAwal = body.stokAwal !== undefined && body.stokAwal !== null && body.stokAwal !== '';
+    if (!hasMinStok && !hasHppSatuan && !hasStokAwal) {
+      return jsonError('minStok, hppSatuan, atau stokAwal wajib diisi.');
+    }
+
+    if (hasStokAwal) {
+      const role = String(session.role ?? '').trim().toUpperCase();
+      if (!['SPV', 'SUPERVISOR', 'HOD'].includes(role)) {
+        return jsonError('Akses ditolak. Hanya SPV/SUPERVISOR/HOD yang dapat mengubah saldo awal.', 403);
+      }
     }
 
     let minStok: number | null = null;
@@ -94,17 +104,32 @@ export async function PATCH(
       }
     }
 
+    let stokAwal: number | null = null;
+    if (hasStokAwal) {
+      stokAwal = normalizeNumber(body.stokAwal, NaN);
+      if (!Number.isFinite(stokAwal) || stokAwal < 0) {
+        return jsonError('stokAwal harus berupa angka >= 0.');
+      }
+    }
+
     const existing = await db
-      .select({ kodeBarang: masterBarang.kodeBarang, namaBarang: masterBarang.namaBarang, minStok: masterBarang.minStok, hppSatuan: masterBarang.hppSatuan })
+      .select({
+        kodeBarang: masterBarang.kodeBarang,
+        namaBarang: masterBarang.namaBarang,
+        minStok: masterBarang.minStok,
+        hppSatuan: masterBarang.hppSatuan,
+        stokAwal: masterBarang.stokAwal,
+      })
       .from(masterBarang)
       .where(eq(masterBarang.kodeBarang, kodeBarang))
       .limit(1);
     const row = existing[0];
     if (!row) return jsonError(`SKU ${kodeBarang} tidak ditemukan.`, 404);
 
-    const updates: { updatedAt: Date; minStok?: string; hppSatuan?: string } = { updatedAt: new Date() };
+    const updates: { updatedAt: Date; minStok?: string; hppSatuan?: string; stokAwal?: string } = { updatedAt: new Date() };
     if (minStok !== null) updates.minStok = String(minStok);
     if (hppSatuan !== null) updates.hppSatuan = String(hppSatuan);
+    if (stokAwal !== null) updates.stokAwal = String(stokAwal);
 
     const updated = await db
       .update(masterBarang)
@@ -115,6 +140,7 @@ export async function PATCH(
         namaBarang: masterBarang.namaBarang,
         satuan: masterBarang.satuan,
         kategori: masterBarang.kategori,
+        stokAwal: masterBarang.stokAwal,
         minStok: masterBarang.minStok,
         hppSatuan: masterBarang.hppSatuan,
         aktif: masterBarang.aktif,
@@ -125,8 +151,13 @@ export async function PATCH(
       ok: true,
       entity,
       row: out
-        ? { ...out, minStok: Number(out.minStok) || 0, hppSatuan: Number(out.hppSatuan) || 0 }
-        : { kodeBarang, namaBarang: row.namaBarang, minStok, hppSatuan },
+        ? {
+            ...out,
+            stokAwal: Number(out.stokAwal) || 0,
+            minStok: Number(out.minStok) || 0,
+            hppSatuan: Number(out.hppSatuan) || 0,
+          }
+        : { kodeBarang, namaBarang: row.namaBarang, stokAwal: stokAwal ?? (Number(row.stokAwal) || 0), minStok, hppSatuan },
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error';

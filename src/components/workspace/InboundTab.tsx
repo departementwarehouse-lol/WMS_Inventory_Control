@@ -87,6 +87,7 @@ function QcStatusPill({ status }: { status: string }) {
 export default function InboundTab({
   entity, color, busy, rows, query, onQueryChange, onSearch, onSubmit, onQcSubmit, stockOptions, user,
   kpi, counts, statusFilter, onStatusChange, fromDate, toDate, onFromDateChange, onToDateChange, onResetDate, onImport,
+  onReload,
 }: {
   entity: WarehouseEntity;
   color: string;
@@ -109,8 +110,10 @@ export default function InboundTab({
   onToDateChange: (v: string) => void;
   onResetDate: () => void;
   onImport: (rows: TabularRow[]) => Promise<{ success: number; failed: number; errors?: string[] }>;
+  onReload?: () => void;
 }) {
   const viewer = String(user?.role || '').toUpperCase() === 'VIEWER';
+  const manager = ['SPV', 'SUPERVISOR', 'HOD'].includes(String(user?.role || '').trim().toUpperCase());
   const entityLabel = entity === 'EPIC' ? 'CV. EPIC' : 'PT. GEA';
   const [hubView, setHubView] = useState<HubView>('menu');
   const [open, setOpen] = useState(false);
@@ -128,6 +131,9 @@ export default function InboundTab({
   const [qcLoading, setQcLoading] = useState(false);
   const [qcQuery, setQcQuery] = useState('');
   const [qcNotice, setQcNotice] = useState<string | null>(null);
+  const [qcNoticeTone, setQcNoticeTone] = useState<'success' | 'error'>('success');
+  const [batchOpen, setBatchOpen] = useState(false);
+  const [batchBusy, setBatchBusy] = useState(false);
   useEffect(() => { setPage(1); }, [query, rows, hubView]);
 
   const skuOptions = useMemo<SearchableOption[]>(() => {
@@ -181,6 +187,7 @@ export default function InboundTab({
     };
     const ok = await onQcSubmit(payload);
     if (ok) {
+      setQcNoticeTone('success');
       setQcNotice(qcWillSplit
         ? `QC bertahap: ${fmtNum(qcProcessed)} unit diproses, sisa ${fmtNum(qcQtyDiterima - qcProcessed)} unit tetap di antrean QC & Putaway.`
         : `QC disimpan: ${fmtNum(qcProcessed)} unit (${qcAutoStatus}).`);
@@ -243,6 +250,39 @@ export default function InboundTab({
     if (!q) return qcQueue;
     return qcQueue.filter((r) => `${r.kodeBarang} ${r.namaBarang || ''} ${r.noDokumen} ${r.supplier || ''}`.toLowerCase().includes(q));
   }, [qcQueue, qcQuery]);
+
+  const batchCandidates = useMemo(() => filteredQcQueue.slice(0, 200), [filteredQcQueue]);
+
+  async function submitBatchPutawayComplete() {
+    if (batchCandidates.length === 0) { setBatchOpen(false); return; }
+    setBatchBusy(true);
+    try {
+      const res = await fetch(`/api/warehouse/${entity.toLowerCase()}/inbound`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'batch_putaway_complete',
+          ids: batchCandidates.map((r) => r.id),
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.ok) throw new Error(json.error || 'Gagal memproses Putaway Complete Semua.');
+      const updated = Number(json.updated ?? 0);
+      const skipped = Number(json.skipped ?? 0);
+      const failed = Number(json.failed ?? 0);
+      setQcNoticeTone(failed > 0 ? 'error' : 'success');
+      setQcNotice(`Putaway Complete Semua selesai: ${updated} berhasil, ${skipped} dilewati, ${failed} gagal.`);
+      setBatchOpen(false);
+      await loadQcQueue();
+      onReload?.();
+    } catch (e: any) {
+      setQcNoticeTone('error');
+      setQcNotice(e?.message || 'Gagal memproses Putaway Complete Semua.');
+      setBatchOpen(false);
+    } finally {
+      setBatchBusy(false);
+    }
+  }
 
   const filteredRcv = useMemo(() => {
     const q = rcvQuery.trim().toLowerCase();
@@ -407,14 +447,27 @@ export default function InboundTab({
       {hubView === 'qc' && (
         <div style={panel}>
           {qcNotice && (
-            <NoticeBanner onClose={() => setQcNotice(null)}>{qcNotice}</NoticeBanner>
+            <NoticeBanner tone={qcNoticeTone} onClose={() => setQcNotice(null)}>{qcNotice}</NoticeBanner>
           )}
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', marginBottom: 12 }}>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--text-muted)', fontWeight: 600, flex: 1, minWidth: 220, maxWidth: 380 }}>
               Cari SKU / Nama / No PO / Supplier
               <input style={inputStyle} placeholder="Cari SKU, nama produk, No PO, supplier..." value={qcQuery} onChange={(e) => setQcQuery(e.target.value)} />
             </label>
-            <div style={{ fontSize: 12, color: 'var(--text-subtle)' }}>{filteredQcQueue.length} baris antrean{qcLoading ? ' · Memuat…' : ''}</div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+              <div style={{ fontSize: 12, color: 'var(--text-subtle)' }}>{filteredQcQueue.length} baris antrean{qcLoading ? ' · Memuat…' : ''}</div>
+              {manager && (
+                <button
+                  type="button"
+                  style={buttonPrimary(color)}
+                  onClick={() => setBatchOpen(true)}
+                  disabled={busy || batchBusy || qcLoading || batchCandidates.length === 0}
+                  title="Proses semua baris antrean QC & Putaway yang valid"
+                >
+                  Putaway Complete Semua
+                </button>
+              )}
+            </div>
           </div>
           <div style={{ display: 'grid', gap: 8 }}>
             {filteredQcQueue.length === 0 ? (
@@ -736,6 +789,35 @@ export default function InboundTab({
         )}
       </DialogModal>
 
+      <DialogModal
+        open={batchOpen}
+        title="Putaway Complete Semua"
+        description="Selesaikan putaway massal untuk seluruh baris antrean QC & Putaway yang valid."
+        confirmLabel={batchBusy ? 'Memproses...' : 'Konfirmasi Putaway Complete Semua'}
+        cancelLabel="Batal"
+        busy={batchBusy}
+        confirmDisabled={batchBusy || batchCandidates.length === 0}
+        onClose={() => { if (!batchBusy) setBatchOpen(false); }}
+        onConfirm={() => void submitBatchPutawayComplete()}
+      >
+        <div style={{ display: 'grid', gap: 10, fontSize: 13, color: 'var(--text-muted)' }}>
+          <div style={{ padding: '10px 12px', border: '1px solid var(--border-subtle)', borderRadius: 10, background: 'var(--surface-muted)' }}>
+            Akan diproses: <b style={{ color: 'var(--text-main)' }}>{batchCandidates.length}</b> baris antrean QC &amp; Putaway
+            {qcQuery.trim() ? <> sesuai pencarian <b style={{ color: 'var(--text-main)' }}>&quot;{qcQuery.trim()}&quot;</b></> : null}.
+          </div>
+          {filteredQcQueue.length > 200 && (
+            <div style={{ fontSize: 11.5, color: '#D97706', fontWeight: 600 }}>
+              Antrean aktif berisi {filteredQcQueue.length} baris; maksimal 200 baris pertama diproses per permintaan.
+            </div>
+          )}
+          <div style={{ padding: '10px 12px', border: '1px solid var(--border-subtle)', borderRadius: 10, background: 'var(--surface-muted)', fontSize: 12, lineHeight: 1.55 }}>
+            Hanya baris berstatus <b>RECEIVED</b> / <b>PENDING_PUTAWAY</b> dengan Qty Diterima &gt; 0 yang diubah menjadi <b>PUTAWAY_COMPLETED</b>.
+            Baris lain (PENDING_QC, PASSED, PARTIAL, REJECTED, PUTAWAY_COMPLETED) akan dilewati.
+            Qty Lolos QC dipertahankan bila sudah &gt; 0; jika 0 diisi dari sisa setelah reject. Realisasi PO disinkronkan.
+          </div>
+        </div>
+      </DialogModal>
+
       <ImportModal
         open={importOpen}
         title="Import Penerimaan Barang"
@@ -809,9 +891,11 @@ function QueueStat({ label, value, color }: { label: string; value: string; colo
   );
 }
 
-function NoticeBanner({ children, onClose }: { children: React.ReactNode; onClose?: () => void }) {
+function NoticeBanner({ children, onClose, tone = 'success' }: { children: React.ReactNode; onClose?: () => void; tone?: 'success' | 'error' }) {
+  const isError = tone === 'error';
+  const toneColor = isError ? 'var(--danger)' : 'var(--success)';
   return (
-    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '10px 12px', borderRadius: 10, background: 'var(--success-soft)', border: '1px solid color-mix(in srgb, var(--success) 35%, transparent)', color: 'var(--success)', fontSize: 12, fontWeight: 600, marginBottom: 12 }}>
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '10px 12px', borderRadius: 10, background: isError ? 'var(--danger-soft)' : 'var(--success-soft)', border: '1px solid color-mix(in srgb, ' + toneColor + ' 35%, transparent)', color: toneColor, fontSize: 12, fontWeight: 600, marginBottom: 12 }}>
       <span>{children}</span>
       {onClose ? (
         <button type="button" onClick={onClose} style={{ border: 'none', background: 'transparent', color: 'inherit', cursor: 'pointer', fontSize: 15, lineHeight: 1, padding: 2 }} aria-label="Tutup notifikasi">×</button>

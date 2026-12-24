@@ -21,6 +21,81 @@ function normalizeQcStatus(value: unknown): string | null {
   return (ALLOWED_QC_STATUS as readonly string[]).includes(s) ? s : null;
 }
 
+const BATCH_PUTAWAY_ROLES = ['SPV', 'SUPERVISOR', 'HOD'];
+const BATCH_PUTAWAY_MAX = 200;
+
+/**
+ * Sinkronisasi qty terealisasi item PO dan status PO berdasarkan seluruh baris
+ * inbound yang sudah diterima/QC untuk item tersebut. Dipakai oleh PATCH single
+ * dan aksi batch_putaway_complete agar hasilnya konsisten.
+ */
+async function syncPoRealization(
+  db: any,
+  pengajuanId: number | null | undefined,
+  pengajuanItemId: number | null | undefined
+) {
+  if (pengajuanItemId === null || pengajuanItemId === undefined) return;
+  // Akumulasi qty lolos QC dari SEMUA baris inbound milik item PO yang sama (bukan overwrite).
+  // Baris RECEIVED dengan qty_lolos_qc = 0 otomatis tidak menambah realisasi.
+  const realizedRows = await db
+    .select({ total: sql<string>`coalesce(sum(${inboundLog.qtyLolosQc}), 0)` })
+    .from(inboundLog)
+    .where(and(
+      eq(inboundLog.pengajuanItemId, pengajuanItemId),
+      sql`upper(trim(replace(${inboundLog.statusQc}, '_', ' '))) in ('PASSED', 'PARTIAL', 'RECEIVED', 'PUTAWAY COMPLETED')`
+    ));
+  const totalLolos = toNum(realizedRows[0]?.total);
+  await db
+    .update(pengajuanOrderItems)
+    .set({ qtyTerealisasi: String(totalLolos) })
+    .where(eq(pengajuanOrderItems.id, pengajuanItemId));
+
+  if (pengajuanId !== null && pengajuanId !== undefined) {
+    const poItems = await db
+      .select({ qtyTerealisasi: pengajuanOrderItems.qtyTerealisasi, qtyOrder: pengajuanOrderItems.qtyOrder })
+      .from(pengajuanOrderItems)
+      .where(eq(pengajuanOrderItems.pengajuanId, pengajuanId));
+    if (poItems.length > 0) {
+      const agg = poItems.reduce((acc: number, it: any) => acc + toNum(it.qtyTerealisasi), 0);
+      await db
+        .update(pengajuanOrder)
+        .set({ qtyTerealisasi: String(agg) })
+        .where(eq(pengajuanOrder.id, pengajuanId));
+
+      // Update status PO otomatis (hanya untuk status yang sedang berjalan).
+      const poRows = await db
+        .select({ status: pengajuanOrder.status, qtyOrder: pengajuanOrder.qtyOrder })
+        .from(pengajuanOrder)
+        .where(eq(pengajuanOrder.id, pengajuanId))
+        .limit(1);
+      const po = poRows[0];
+      const currentStatus = String(po?.status || '').trim().toUpperCase();
+      if (currentStatus === 'APPROVED' || currentStatus === 'ON_PROGRESS' || currentStatus === 'PARTIAL') {
+        const totalOrder = poItems.reduce((acc: number, it: any) => acc + toNum(it.qtyOrder), 0) || toNum(po?.qtyOrder);
+        const manageable = ['APPROVED', 'ON_PROGRESS', 'PARTIAL'];
+        if (totalOrder > 0 && agg >= totalOrder) {
+          await db
+            .update(pengajuanOrder)
+            .set({ status: 'COMPLETED' })
+            .where(and(eq(pengajuanOrder.id, pengajuanId), inArray(pengajuanOrder.status, manageable)));
+        } else if (agg > 0) {
+          await db
+            .update(pengajuanOrder)
+            .set({ status: 'PARTIAL' })
+            .where(and(eq(pengajuanOrder.id, pengajuanId), inArray(pengajuanOrder.status, manageable)));
+        } else if (currentStatus === 'PARTIAL') {
+          // Realisasi kembali 0 (mis. QC direset): turunkan PARTIAL ke ON_PROGRESS.
+          await db
+            .update(pengajuanOrder)
+            .set({ status: 'ON_PROGRESS' })
+            .where(and(eq(pengajuanOrder.id, pengajuanId), inArray(pengajuanOrder.status, manageable)));
+        }
+        // agg = 0 dan status belum PARTIAL: biarkan status berjalan (APPROVED / ON_PROGRESS).
+      }
+    }
+  }
+}
+
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ entity: string }> }
@@ -275,6 +350,122 @@ export async function PATCH(
     const body = await request.json().catch(() => null) as Record<string, unknown> | null;
     if (!body) return jsonError('Body JSON tidak valid.');
 
+    const action = String(body.action ?? '').trim();
+    if (action === 'batch_putaway_complete') {
+      const role = String(session.role ?? '').trim().toUpperCase();
+      if (!BATCH_PUTAWAY_ROLES.includes(role)) {
+        return jsonError('Akses ditolak. Hanya SPV/SUPERVISOR/HOD yang dapat memproses Putaway Complete Semua.', 403);
+      }
+
+      const rawIds = Array.isArray(body.ids) ? body.ids : null;
+      const allMatching = body.allMatching === true;
+      let ids: number[] = [];
+      if (rawIds) {
+        const parsed = rawIds.map((v) => Number(v));
+        if (parsed.some((n) => !Number.isInteger(n) || n <= 0)) {
+          return jsonError('ids tidak valid. Setiap id harus bilangan bulat > 0.');
+        }
+        ids = Array.from(new Set(parsed));
+        if (ids.length === 0) return jsonError('ids tidak boleh kosong.');
+        if (ids.length > BATCH_PUTAWAY_MAX) {
+          return jsonError(`Maksimal ${BATCH_PUTAWAY_MAX} baris per permintaan.`);
+        }
+      } else if (!allMatching) {
+        return jsonError('ids atau allMatching wajib diisi untuk aksi batch_putaway_complete.');
+      }
+
+      let rows: any[] = [];
+      if (ids.length > 0) {
+        rows = await db.select().from(inboundLog).where(inArray(inboundLog.id, ids));
+      } else {
+        const q = String(body.q ?? '').trim();
+        const conds: any[] = [
+          sql`upper(trim(${inboundLog.statusQc})) in ('RECEIVED', 'PENDING_PUTAWAY')`,
+          sql`${inboundLog.qtyDiterima} > 0`,
+        ];
+        if (q) {
+          const like = `%${q}%`;
+          conds.push(or(
+            ilike(inboundLog.kodeBarang, like),
+            ilike(inboundLog.namaBarang, like),
+            ilike(inboundLog.noDokumen, like),
+            ilike(inboundLog.supplier, like)
+          ));
+        }
+        rows = await db
+          .select()
+          .from(inboundLog)
+          .where(and(...conds))
+          .orderBy(desc(inboundLog.tanggal), desc(inboundLog.id))
+          .limit(BATCH_PUTAWAY_MAX);
+      }
+
+      const batchMarker = '[Putaway selesai massal via web]';
+      let updated = 0;
+      let skipped = 0;
+      let failed = 0;
+
+      if (ids.length > 0) {
+        const found = new Set(rows.map((r: any) => Number(r.id)));
+        skipped += ids.filter((id) => !found.has(id)).length;
+      }
+
+      const syncTargets = new Map<number, number | null>();
+      for (const row of rows) {
+        const status = String(row.statusQc ?? '').trim().toUpperCase();
+        const qtyDiterima = toNum(row.qtyDiterima);
+        if ((status !== 'RECEIVED' && status !== 'PENDING_PUTAWAY') || !(qtyDiterima > 0)) {
+          skipped += 1;
+          continue;
+        }
+
+        const existingLolos = toNum(row.qtyLolosQc);
+        const qtyReject = toNum(row.qtyReject);
+        const qtyLolosQc = existingLolos > 0
+          ? existingLolos
+          : Math.max(0, Math.min(qtyDiterima, qtyDiterima - qtyReject));
+        const catatan = [row.catatan || '', batchMarker].filter(Boolean).join(' ').trim();
+
+        try {
+          await db
+            .update(inboundLog)
+            .set({
+              statusQc: 'PUTAWAY_COMPLETED',
+              qtyLolosQc: String(qtyLolosQc),
+              qtyReject: String(qtyReject),
+              catatan,
+            })
+            .where(eq(inboundLog.id, row.id));
+          updated += 1;
+          if (row.pengajuanItemId !== null && row.pengajuanItemId !== undefined) {
+            const itemId = Number(row.pengajuanItemId);
+            if (!syncTargets.has(itemId)) syncTargets.set(itemId, row.pengajuanId ?? null);
+          }
+        } catch (e) {
+          failed += 1;
+          console.error('[inbound] batch putaway update failed:', { id: row.id, error: e });
+        }
+      }
+
+      for (const [itemId, pengajuanId] of syncTargets) {
+        try {
+          await syncPoRealization(db, pengajuanId, itemId);
+        } catch (e) {
+          console.error('[inbound] batch putaway PO sync failed:', { itemId, error: e });
+        }
+      }
+
+      return NextResponse.json({
+        ok: true,
+        entity,
+        action: 'batch_putaway_complete',
+        updated,
+        skipped,
+        failed,
+        total: updated + skipped + failed,
+      });
+    }
+
     const id = Number(body.id);
     if (!Number.isFinite(id)) return jsonError('id wajib diisi.');
 
@@ -444,67 +635,7 @@ export async function PATCH(
     }
 
     // Sinkronisasi realisasi PO secara berurutan (neon-http: tanpa transaksi).
-    if (existing.pengajuanItemId !== null && existing.pengajuanItemId !== undefined) {
-      // Akumulasi qty lolos QC dari SEMUA baris inbound milik item PO yang sama (bukan overwrite).
-      // Baris RECEIVED dengan qty_lolos_qc = 0 otomatis tidak menambah realisasi.
-      const realizedRows = await db
-        .select({ total: sql<string>`coalesce(sum(${inboundLog.qtyLolosQc}), 0)` })
-        .from(inboundLog)
-        .where(and(
-          eq(inboundLog.pengajuanItemId, existing.pengajuanItemId),
-          sql`upper(trim(replace(${inboundLog.statusQc}, '_', ' '))) in ('PASSED', 'PARTIAL', 'RECEIVED', 'PUTAWAY COMPLETED')`
-        ));
-      const totalLolos = toNum(realizedRows[0]?.total);
-      await db
-        .update(pengajuanOrderItems)
-        .set({ qtyTerealisasi: String(totalLolos) })
-        .where(eq(pengajuanOrderItems.id, existing.pengajuanItemId));
-
-      if (existing.pengajuanId !== null && existing.pengajuanId !== undefined) {
-        const poItems = await db
-          .select({ qtyTerealisasi: pengajuanOrderItems.qtyTerealisasi, qtyOrder: pengajuanOrderItems.qtyOrder })
-          .from(pengajuanOrderItems)
-          .where(eq(pengajuanOrderItems.pengajuanId, existing.pengajuanId));
-        if (poItems.length > 0) {
-          const agg = poItems.reduce((acc, it) => acc + toNum(it.qtyTerealisasi), 0);
-          await db
-            .update(pengajuanOrder)
-            .set({ qtyTerealisasi: String(agg) })
-            .where(eq(pengajuanOrder.id, existing.pengajuanId));
-
-          // Update status PO otomatis (hanya untuk status yang sedang berjalan).
-          const poRows = await db
-            .select({ status: pengajuanOrder.status, qtyOrder: pengajuanOrder.qtyOrder })
-            .from(pengajuanOrder)
-            .where(eq(pengajuanOrder.id, existing.pengajuanId))
-            .limit(1);
-          const po = poRows[0];
-          const currentStatus = String(po?.status || '').trim().toUpperCase();
-          if (currentStatus === 'APPROVED' || currentStatus === 'ON_PROGRESS' || currentStatus === 'PARTIAL') {
-            const totalOrder = poItems.reduce((acc, it) => acc + toNum(it.qtyOrder), 0) || toNum(po?.qtyOrder);
-            const manageable = ['APPROVED', 'ON_PROGRESS', 'PARTIAL'];
-            if (totalOrder > 0 && agg >= totalOrder) {
-              await db
-                .update(pengajuanOrder)
-                .set({ status: 'COMPLETED' })
-                .where(and(eq(pengajuanOrder.id, existing.pengajuanId), inArray(pengajuanOrder.status, manageable)));
-            } else if (agg > 0) {
-              await db
-                .update(pengajuanOrder)
-                .set({ status: 'PARTIAL' })
-                .where(and(eq(pengajuanOrder.id, existing.pengajuanId), inArray(pengajuanOrder.status, manageable)));
-            } else if (currentStatus === 'PARTIAL') {
-              // Realisasi kembali 0 (mis. QC direset): turunkan PARTIAL ke ON_PROGRESS.
-              await db
-                .update(pengajuanOrder)
-                .set({ status: 'ON_PROGRESS' })
-                .where(and(eq(pengajuanOrder.id, existing.pengajuanId), inArray(pengajuanOrder.status, manageable)));
-            }
-            // agg = 0 dan status belum PARTIAL: biarkan status berjalan (APPROVED / ON_PROGRESS).
-          }
-        }
-      }
-    }
+    await syncPoRealization(db, existing.pengajuanId, existing.pengajuanItemId);
 
     return NextResponse.json({
       ok: true,

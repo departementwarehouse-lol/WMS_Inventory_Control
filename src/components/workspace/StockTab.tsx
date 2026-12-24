@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import DialogModal from '@/components/ui/DialogModal';
 import TablePagination, { paginate } from '@/components/ui/TablePagination';
-import SearchableSelect from '@/components/ui/SearchableSelect';
+import SearchableSelect, { type SearchableOption } from '@/components/ui/SearchableSelect';
 import { downloadCsv } from '@/lib/import-export';
 import ImportModal from './ImportModal';
 import { ProjectionPlanningPanel, RopPlanningPanel } from './PlanningTab';
@@ -146,6 +146,14 @@ export default function StockTab({
   const [editHpp, setEditHpp] = useState('');
   const [editBusy, setEditBusy] = useState(false);
 
+  const [saldoOpen, setSaldoOpen] = useState(false);
+  const [saldoPick, setSaldoPick] = useState('');
+  const [saldoCurrent, setSaldoCurrent] = useState<number | null>(null);
+  const [saldoLoading, setSaldoLoading] = useState(false);
+  const [saldoValue, setSaldoValue] = useState('');
+  const [saldoReason, setSaldoReason] = useState('');
+  const [saldoBusy, setSaldoBusy] = useState(false);
+
   const [importOpen, setImportOpen] = useState(false);
 
   const [hppOpen, setHppOpen] = useState(false);
@@ -171,6 +179,39 @@ export default function StockTab({
     if (hubView === 'rop') void loadPlanning();
     if (hubView === 'projection') void loadProjection();
   }, [hubView, loadPlanning, loadProjection]);
+
+  useEffect(() => {
+    if (!saldoOpen || !saldoPick) {
+      setSaldoCurrent(null);
+      setSaldoLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setSaldoCurrent(null);
+    setSaldoLoading(true);
+    fetch(`/api/warehouse/${entity.toLowerCase()}/stock/${encodeURIComponent(saldoPick)}`, { cache: 'no-store' })
+      .then(async (res) => {
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(json?.error || 'Gagal memuat saldo awal SKU.');
+        const baseline = Number(json?.stokAwal);
+        if (!Number.isFinite(baseline)) throw new Error('Saldo awal SKU tidak valid.');
+        return baseline;
+      })
+      .then((baseline) => {
+        if (cancelled) return;
+        setSaldoCurrent(baseline);
+        setSaldoValue(String(baseline));
+      })
+      .catch((e: any) => {
+        if (cancelled) return;
+        setSaldoCurrent(null);
+        pushToast('error', e?.message || 'Gagal memuat saldo awal SKU.');
+      })
+      .finally(() => {
+        if (!cancelled) setSaldoLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [saldoOpen, saldoPick, entity, pushToast]);
 
   const filteredStock = useMemo(() => {
     const q = stockQ.trim().toLowerCase();
@@ -282,6 +323,42 @@ export default function StockTab({
     }
   }
 
+  function openSaldoAwal(sku?: StockItem) {
+    setAksiOpen(false);
+    setRowMenuKode(null);
+    setSaldoPick(sku?.kodeBarang ?? '');
+    setSaldoCurrent(null);
+    setSaldoLoading(false);
+    setSaldoValue('');
+    setSaldoReason('');
+    setSaldoBusy(false);
+    setSaldoOpen(true);
+  }
+
+  async function submitSetSaldoAwal() {
+    if (!saldoPick) { pushToast('error', 'Pilih SKU / barang terlebih dahulu.'); return; }
+    const val = saldoValue.trim() === '' ? NaN : Number(saldoValue);
+    if (!Number.isFinite(val) || val < 0) { pushToast('error', 'Saldo awal baru harus berupa angka >= 0.'); return; }
+    setSaldoBusy(true);
+    try {
+      const res = await fetch(`/api/warehouse/${entity.toLowerCase()}/stock/${encodeURIComponent(saldoPick)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ stokAwal: val, catatan: saldoReason.trim() || undefined }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.ok) throw new Error(json.error || 'Gagal memperbarui saldo awal.');
+      const saved = Number(json.row?.stokAwal ?? val);
+      pushToast('success', `Saldo awal ${saldoPick} diperbarui menjadi ${fmtNum(saved)}.`);
+      setSaldoOpen(false);
+      onReload();
+    } catch (e: any) {
+      pushToast('error', e?.message || 'Gagal memperbarui saldo awal.');
+    } finally {
+      setSaldoBusy(false);
+    }
+  }
+
   function openEditMin(sku: StockItem) {
     setEditSku(sku);
     setEditMin(String(sku.minStok ?? 0));
@@ -334,6 +411,17 @@ export default function StockTab({
 
   const selectedLedgerSku = useMemo(() => stock.find((s) => s.kodeBarang === ledgerPick) ?? null, [stock, ledgerPick]);
 
+  const saldoSkuOptions = useMemo<SearchableOption[]>(() => stock.map((s) => ({
+    value: s.kodeBarang,
+    label: `${s.kodeBarang} — ${s.namaBarang}`,
+    subLabel: `${s.satuan || 'PCS'}${s.aktif ? '' : ' · Nonaktif'}`,
+    keywords: `${s.namaBarang} ${s.kategori || ''}`,
+  })), [stock]);
+
+  const selectedSaldoSku = useMemo(() => stock.find((s) => s.kodeBarang === saldoPick) ?? null, [stock, saldoPick]);
+  const saldoValueNum = saldoValue.trim() === '' ? NaN : Number(saldoValue);
+  const saldoValueInvalid = saldoValue.trim() !== '' && (!Number.isFinite(saldoValueNum) || saldoValueNum < 0);
+
   const overviewView = (
     <section style={{ marginTop: 14 }}>
       <div style={{ ...kpiGrid, gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, marginBottom: 12 }}>
@@ -380,6 +468,7 @@ export default function StockTab({
                   <button type="button" style={menuItem} onClick={onExportCsv}>Export Data Stok (CSV)</button>
                   {manager && <button type="button" style={menuItem} onClick={() => { setAksiOpen(false); setImportOpen(true); }}>Import Data Stok (CSV/XLSX)</button>}
                   {manager && <button type="button" style={menuItem} onClick={() => { setAksiOpen(false); openHppModal(); }}>Set HPP Satuan</button>}
+                  {manager && <button type="button" style={menuItem} onClick={() => openSaldoAwal()}>Set Saldo Awal</button>}
                 </div>
               )}
             </div>
@@ -424,6 +513,7 @@ export default function StockTab({
                         {rowMenuKode === r.kodeBarang && (
                           <div style={{ ...menuBox, right: 0, left: 'auto', minWidth: 170 }}>
                             <button type="button" style={menuItem} onClick={() => { setRowMenuKode(null); void openLedger(r); }}>Kartu Stok</button>
+                            {manager && <button type="button" style={menuItem} onClick={() => openSaldoAwal(r)}>Set Saldo Awal</button>}
                             {manager && <button type="button" style={menuItem} onClick={() => { setRowMenuKode(null); openEditMin(r); }}>Edit Min Stok &amp; HPP</button>}
                           </div>
                         )}
@@ -656,6 +746,71 @@ export default function StockTab({
             </div>
           </div>
         )}
+      </DialogModal>
+
+      {/* Set Saldo Awal */}
+      <DialogModal
+        open={saldoOpen}
+        title="Set Saldo Awal"
+        description="Ubah saldo awal baseline (stok_awal) untuk satu SKU."
+        confirmLabel={saldoBusy ? 'Menyimpan...' : 'Simpan Saldo Awal'}
+        cancelLabel="Batal"
+        busy={saldoBusy}
+        confirmDisabled={saldoBusy || saldoLoading || !saldoPick || saldoValue.trim() === '' || saldoValueInvalid}
+        onClose={() => { if (!saldoBusy) setSaldoOpen(false); }}
+        onConfirm={() => void submitSetSaldoAwal()}
+        maxWidth={620}
+      >
+        <div style={{ display: 'grid', gap: 12 }}>
+          <label style={lbl}>
+            <span>Pilih SKU / Barang</span>
+            <SearchableSelect
+              value={saldoPick}
+              onChange={setSaldoPick}
+              options={saldoSkuOptions}
+              placeholder="Cari kode / nama barang..."
+              allowManual={false}
+              emptyText="SKU tidak ditemukan."
+            />
+          </label>
+          {saldoPick && (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
+              <Info label="SKU" value={saldoPick} />
+              <Info label="Nama Barang" value={selectedSaldoSku?.namaBarang || '-'} />
+              <Info
+                label="Saldo Awal Baseline Saat Ini"
+                value={saldoLoading ? 'Memuat…' : saldoCurrent === null ? '-' : `${fmtNum(saldoCurrent)} ${selectedSaldoSku?.satuan || 'PCS'}`}
+                accent={color}
+              />
+            </div>
+          )}
+          <label style={lbl}>
+            <span>Saldo Awal Baru (Baseline)</span>
+            <input
+              type="number"
+              min={0}
+              step="any"
+              value={saldoValue}
+              onChange={(e) => setSaldoValue(e.target.value)}
+              placeholder="0"
+              disabled={saldoLoading}
+              style={{ ...inputStyle, borderColor: saldoValueInvalid ? 'var(--danger)' : undefined }}
+            />
+          </label>
+          {saldoValueInvalid && <div style={{ fontSize: 11, color: 'var(--danger)', fontWeight: 600 }}>Saldo awal harus berupa angka &gt;= 0.</div>}
+          <label style={lbl}>
+            <span>Alasan / Catatan (opsional)</span>
+            <textarea
+              value={saldoReason}
+              onChange={(e) => setSaldoReason(e.target.value)}
+              style={{ ...inputStyle, minHeight: 70, height: 'auto', resize: 'vertical' }}
+              placeholder="Contoh: koreksi baseline stok awal"
+            />
+          </label>
+          <div style={{ padding: '9px 11px', borderRadius: 9, background: 'var(--warning-soft)', border: '1px solid color-mix(in srgb, var(--warning) 35%, transparent)', color: 'var(--warning)', fontSize: 11.5, fontWeight: 600, lineHeight: 1.55 }}>
+            Mengubah baseline stok_awal akan menggeser saldo di semua periode &amp; layer FIFO. Data stock opname tidak diubah.
+          </div>
+        </div>
       </DialogModal>
 
       {/* Edit Min Stok & HPP */}
