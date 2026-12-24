@@ -36,12 +36,50 @@ type DoGroup = {
 };
 
 const MAX_BUKTI_BYTES = 1.5 * 1024 * 1024;
-type OutboundView = 'menu' | 'picking';
+type OutboundCardView = 'picking' | 'dispatch' | 'shipment';
+type OutboundView = 'menu' | OutboundCardView;
 
 function PickingIcon({ size = 20 }: { size?: number }) {
   const common = { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.75, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true };
   return <svg {...common}><path d="M3 7h11v8H3z" /><path d="M14 10h4l3 3v2h-7v-5Z" /><circle cx="8" cy="18" r="2" /><circle cx="18" cy="18" r="2" /></svg>;
 }
+
+function DispatchIcon({ size = 20 }: { size?: number }) {
+  const common = { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.75, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true };
+  return <svg {...common}><path d="M3 12h13" /><path d="m12 7 5 5-5 5" /><path d="M20 5v14" /></svg>;
+}
+
+function ShipmentIcon({ size = 20 }: { size?: number }) {
+  const common = { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.75, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true };
+  return <svg {...common}><path d="M3 7.5 12 4l9 3.5v9L12 20l-9-3.5z" /><path d="M3 7.5 12 11l9-3.5" /><path d="M12 11v9" /><path d="m8 15 2.5 2.5L17 11" /></svg>;
+}
+
+const OUTBOUND_CARDS = [
+  {
+    view: 'picking',
+    title: 'Picking',
+    status: 'PICKED',
+    description: 'Data DO berstatus PICKED: siap dispatch, lengkapi resi, ekspedisi, dan bukti pengiriman.',
+    countKey: 'PICKED',
+    Icon: PickingIcon,
+  },
+  {
+    view: 'dispatch',
+    title: 'Dispatch',
+    status: 'DISPATCHED',
+    description: 'Data DO berstatus DISPATCHED: dalam perjalanan menuju outlet/customer.',
+    countKey: 'DISPATCHED',
+    Icon: DispatchIcon,
+  },
+  {
+    view: 'shipment',
+    title: 'Shipment',
+    status: 'DELIVERED',
+    description: 'Data DO berstatus DELIVERED: Diterima Customer.',
+    countKey: 'DELIVERED',
+    Icon: ShipmentIcon,
+  },
+] as const;
 
 function iconBoxStyle(color: string): React.CSSProperties {
   return {
@@ -167,9 +205,11 @@ export default function OutboundTab({
     });
   }, [outletOptions]);
 
-  const pickingRows = useMemo(
-    () => rows.filter((r) => String(r.status || '').trim().toUpperCase() === 'PICKED'),
-    [rows]
+  const activeCard = view === 'menu' ? null : OUTBOUND_CARDS.find((card) => card.view === view) ?? null;
+  const activeStatus = activeCard?.status ?? '';
+  const visibleRows = useMemo(
+    () => (activeStatus ? rows.filter((r) => String(r.status || '').trim().toUpperCase() === activeStatus) : []),
+    [rows, activeStatus]
   );
 
   useEffect(() => {
@@ -178,7 +218,7 @@ export default function OutboundTab({
 
   const groups = useMemo<DoGroup[]>(() => {
     const map = new Map<string, OutboundItem[]>();
-    for (const r of pickingRows) {
+    for (const r of visibleRows) {
       const list = map.get(r.noDo) ?? [];
       list.push(r);
       map.set(r.noDo, list);
@@ -202,7 +242,7 @@ export default function OutboundTab({
         buktiResiUrl: first.buktiResiUrl || null,
       };
     });
-  }, [pickingRows]);
+  }, [visibleRows]);
 
   const pagedGroups = groups;
   const outboundPaginationInfo = pagination ?? { page: 1, pageSize: 10, totalGroups: groups.length, totalPages: 1 };
@@ -285,12 +325,10 @@ export default function OutboundTab({
   const tepatWaktuCount = kpi?.tepatWaktu ?? otdOnTimeCount;
   const terlambatCount = kpi?.terlambat ?? otdDelayCount;
 
-  const pickedCount = counts?.PICKED ?? pickingRows.length;
-
-  function openPicking() {
-    setView('picking');
+  function openCard(card: (typeof OUTBOUND_CARDS)[number]) {
+    setView(card.view);
     setSelectedIds([]);
-    onStatusChange('PICKED');
+    onStatusChange(card.status);
     onPageChange(1);
   }
 
@@ -494,32 +532,39 @@ export default function OutboundTab({
           <button type="button" style={buttonGhost} onClick={backToMenu}>← Kembali</button>
         )}
         <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-main)' }}>
-          Outbound DO{view === 'picking' ? ' / Picking' : ''}
+          Outbound DO{activeCard ? ` / ${activeCard.title}` : ''}
         </div>
         <span style={{ fontSize: 10, fontWeight: 800, color, background: 'var(--surface-muted)', border: '1px solid var(--brand-border)', borderRadius: 999, padding: '2px 8px' }}>{entityLabel}</span>
         {busy ? <span style={{ fontSize: 11, color: 'var(--text-subtle)' }}>Memuat…</span> : null}
       </div>
 
       {view === 'menu' && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: 12 }}>
-          <button
-            type="button"
-            onClick={openPicking}
-            style={{ ...panel, textAlign: 'left', cursor: 'pointer', display: 'grid', gap: 8, border: '1px solid rgba(226,232,240,0.9)' }}
-          >
-            <span style={iconBoxStyle(color)}><PickingIcon size={20} /></span>
-            <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text-main)' }}>Picking</div>
-            <div style={{ fontSize: 11, color: 'var(--text-subtle)', lineHeight: 1.5 }}>
-              Data DO berstatus PICKED: siap dispatch, lengkapi resi, ekspedisi, dan bukti pengiriman.
-            </div>
-            <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-subtle)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-              {fmtNum(pickedCount)} DO PICKED
-            </div>
-          </button>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
+          {OUTBOUND_CARDS.map((card) => {
+            const cardCount = counts?.[card.countKey]
+              ?? rows.filter((r) => String(r.status || '').trim().toUpperCase() === card.status).length;
+            return (
+              <button
+                key={card.view}
+                type="button"
+                onClick={() => openCard(card)}
+                style={{ ...panel, textAlign: 'left', cursor: 'pointer', display: 'grid', gap: 8, alignContent: 'start', border: '1px solid rgba(226,232,240,0.9)' }}
+              >
+                <span style={iconBoxStyle(color)}><card.Icon size={20} /></span>
+                <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text-main)' }}>{card.title}</div>
+                <div style={{ fontSize: 11, color: 'var(--text-subtle)', lineHeight: 1.5 }}>
+                  {card.description}
+                </div>
+                <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-subtle)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                  {fmtNum(cardCount)} DO {card.status}
+                </div>
+              </button>
+            );
+          })}
         </div>
       )}
 
-      {view === 'picking' && (
+      {view !== 'menu' && (
         <>
       <div style={{ ...panel, padding: '12px 16px', marginBottom: 12 }}>
         <div style={{ fontSize: 12, fontWeight: 800, color: 'var(--text-main)', marginBottom: 8 }}>Penyelesaian DO / PO</div>
@@ -549,18 +594,18 @@ export default function OutboundTab({
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end', flex: 1 }}>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--text-muted)', fontWeight: 600, flex: 1, minWidth: 220, maxWidth: 360 }}>
               Pencarian
-              <input style={inputStyle} placeholder="Cari ID, No DO, customer, SKU..." value={query} onChange={(e) => onQueryChange(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); onSearch(); } }} />
+              <input style={inputStyle} placeholder="Cari ID, No DO, customer, SKU..." value={query} onChange={(e) => { setSelectedIds([]); onQueryChange(e.target.value); }} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setSelectedIds([]); onSearch(); } }} />
             </label>
             <label style={filterLabel}>
               Dari
-              <input style={{ ...inputStyle, width: 145 }} type="date" value={fromDate} onChange={(e) => onFromDateChange(e.target.value)} />
+              <input style={{ ...inputStyle, width: 145 }} type="date" value={fromDate} onChange={(e) => { setSelectedIds([]); onFromDateChange(e.target.value); }} />
             </label>
             <label style={filterLabel}>
               Sampai
-              <input style={{ ...inputStyle, width: 145 }} type="date" value={toDate} onChange={(e) => onToDateChange(e.target.value)} />
+              <input style={{ ...inputStyle, width: 145 }} type="date" value={toDate} onChange={(e) => { setSelectedIds([]); onToDateChange(e.target.value); }} />
             </label>
-            <button style={buttonGhost} onClick={onSearch} disabled={busy} type="button">Cari</button>
-            <button style={buttonGhost} onClick={onResetDate} disabled={busy} type="button">Semua</button>
+            <button style={buttonGhost} onClick={() => { setSelectedIds([]); onSearch(); }} disabled={busy} type="button">Cari</button>
+            <button style={buttonGhost} onClick={() => { setSelectedIds([]); onResetDate(); }} disabled={busy} type="button">Semua</button>
           </div>
           {!viewer && (
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -686,7 +731,7 @@ export default function OutboundTab({
             </tbody>
           </table>
         </div>
-        <TablePagination total={outboundPaginationInfo.totalGroups} page={outboundPaginationInfo.page} pageSize={outboundPaginationInfo.pageSize} onPageChange={onPageChange} />
+        <TablePagination total={outboundPaginationInfo.totalGroups} page={outboundPaginationInfo.page} pageSize={outboundPaginationInfo.pageSize} onPageChange={(page) => { setSelectedIds([]); onPageChange(page); }} />
       </div>
 
       <DialogModal open={openCreate} title="Buat DO Baru" description="Buat delivery order baru (status awal DRAFT)." onClose={() => { if (!busy) setOpenCreate(false); }} confirmLabel="Simpan DO" cancelLabel="Batal" onConfirm={() => { const formEl = document.getElementById('outbound-form') as HTMLFormElement | null; formEl?.requestSubmit(); }} busy={busy}>
