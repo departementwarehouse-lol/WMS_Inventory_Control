@@ -190,8 +190,8 @@ export default function OverviewClient({
       <section style={{ marginTop: 18 }}>
         <h2 style={sectionTitle}>Perbandingan 2 Gudang</h2>
         <div style={entityGrid}>
-          <EntityCard title="CV. EPIC" color={EPIC_COLOR} metrics={epic} />
-          <EntityCard title="PT. GEA" color={GEA_COLOR} metrics={gea} />
+          <EntityCard logoSrc="/images/logo-epic.png" logoAlt="CV. EPIC" color={EPIC_COLOR} metrics={epic} />
+          <EntityCard logoSrc="/images/logo-gea.png" logoAlt="PT. GEA" color={GEA_COLOR} metrics={gea} />
         </div>
       </section>
 
@@ -266,11 +266,25 @@ function KpiCard({ label, value, accent }: { label: string; value: number | stri
   );
 }
 
-function EntityCard({ title, color, metrics }: { title: string; color: string; metrics: EntityMetrics }) {
+function EntityCard({
+  logoSrc,
+  logoAlt,
+  color,
+  metrics,
+}: {
+  logoSrc: string;
+  logoAlt: string;
+  color: string;
+  metrics: EntityMetrics;
+}) {
   return (
     <div style={{ ...panelStyle, borderTop: `4px solid ${color}` }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'baseline', flexWrap: 'wrap' }}>
-        <h3 style={{ margin: 0, fontSize: 18, color }}>{title}</h3>
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <img
+          src={logoSrc}
+          alt={logoAlt}
+          style={{ height: 28, width: 'auto', objectFit: 'contain', display: 'block' }}
+        />
         <span style={{ fontSize: 12, color: 'var(--text-subtle)' }}>Bulan aktif</span>
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10, marginTop: 14 }}>
