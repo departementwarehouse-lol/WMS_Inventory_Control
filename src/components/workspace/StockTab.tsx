@@ -4,7 +4,8 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import DialogModal from '@/components/ui/DialogModal';
 import TablePagination, { paginate } from '@/components/ui/TablePagination';
 import SearchableSelect, { type SearchableOption } from '@/components/ui/SearchableSelect';
-import { downloadCsv } from '@/lib/import-export';
+import { downloadCsv, parseTabularFile } from '@/lib/import-export';
+import { normalizeNumber } from '@/lib/normalize';
 import ImportModal from './ImportModal';
 import { ProjectionPlanningPanel, RopPlanningPanel } from './PlanningTab';
 import type { LedgerPayload, PlanningPayload, ProjectionPayload, StockItem, WorkspaceSummary, WorkspaceUser, WarehouseEntity } from './types';
@@ -153,6 +154,11 @@ export default function StockTab({
   const [saldoValue, setSaldoValue] = useState('');
   const [saldoReason, setSaldoReason] = useState('');
   const [saldoBusy, setSaldoBusy] = useState(false);
+  const [saldoTab, setSaldoTab] = useState<'single' | 'bulk'>('single');
+  const [saldoBulkFileName, setSaldoBulkFileName] = useState('');
+  const [saldoBulkRows, setSaldoBulkRows] = useState<TabularRow[]>([]);
+  const [saldoBulkParseError, setSaldoBulkParseError] = useState<string | null>(null);
+  const [saldoBulkParsing, setSaldoBulkParsing] = useState(false);
 
   const [importOpen, setImportOpen] = useState(false);
 
@@ -332,7 +338,84 @@ export default function StockTab({
     setSaldoValue('');
     setSaldoReason('');
     setSaldoBusy(false);
+    setSaldoTab('single');
+    setSaldoBulkFileName('');
+    setSaldoBulkRows([]);
+    setSaldoBulkParseError(null);
+    setSaldoBulkParsing(false);
     setSaldoOpen(true);
+  }
+
+  async function handleSaldoBulkFile(file: File | null) {
+    setSaldoBulkParseError(null);
+    setSaldoBulkRows([]);
+    setSaldoBulkFileName(file?.name || '');
+    if (!file) return;
+    setSaldoBulkParsing(true);
+    try {
+      const parsed = await parseTabularFile(file);
+      if (parsed.length === 0) {
+        setSaldoBulkParseError('File kosong atau format header tidak dikenali.');
+        return;
+      }
+      setSaldoBulkRows(parsed);
+    } catch (e: any) {
+      setSaldoBulkParseError(e?.message || 'Gagal membaca file.');
+    } finally {
+      setSaldoBulkParsing(false);
+    }
+  }
+
+  function downloadSaldoAwalTemplate() {
+    const rows = stock.map((s) => {
+      const saldo = Number(s.stokAwal);
+      return [s.kodeBarang, s.namaBarang, Number.isFinite(saldo) ? saldo : 0];
+    });
+    downloadCsv(
+      `template_saldo_awal_${entity.toLowerCase()}_${fromDate}_sd_${toDate}.csv`,
+      ['kode_barang', 'nama_barang', 'stok_awal'],
+      rows
+    );
+  }
+
+  async function submitBulkSaldoAwal() {
+    if (saldoBulkRows.length === 0) {
+      pushToast('error', 'Pilih file CSV/XLSX terlebih dahulu.');
+      return;
+    }
+    if (saldoBulkRows.length > 500) {
+      pushToast('error', 'Maksimal 500 baris per import saldo awal.');
+      return;
+    }
+    setSaldoBusy(true);
+    try {
+      const items = saldoBulkRows.map((r) => {
+        const kode = String(r.kode_barang ?? r['kode barang'] ?? '').trim();
+        const rawSaldo = r.stok_awal ?? r['stok awal'] ?? '';
+        const stokNum = normalizeNumber(rawSaldo, NaN);
+        return { kodeBarang: kode, stokAwal: Number.isFinite(stokNum) ? stokNum : null };
+      });
+      const res = await fetch(`/api/warehouse/${entity.toLowerCase()}/stock/saldo-awal`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.ok) throw new Error(json.error || 'Gagal import saldo awal.');
+      const updated = Number(json.updated) || 0;
+      const skipped = Number(json.skipped) || 0;
+      const notFound = Number(json.notFound) || 0;
+      pushToast(
+        skipped > 0 || notFound > 0 ? 'warning' : 'success',
+        `Import saldo awal: ${updated} diperbarui, ${skipped} dilewati, ${notFound} tidak ditemukan.`
+      );
+      setSaldoOpen(false);
+      onReload();
+    } catch (e: any) {
+      pushToast('error', e?.message || 'Gagal import saldo awal.');
+    } finally {
+      setSaldoBusy(false);
+    }
   }
 
   async function submitSetSaldoAwal() {
@@ -419,6 +502,40 @@ export default function StockTab({
   })), [stock]);
 
   const selectedSaldoSku = useMemo(() => stock.find((s) => s.kodeBarang === saldoPick) ?? null, [stock, saldoPick]);
+
+  const saldoBulkPreview = useMemo(() => {
+    const byUpper = new Map<string, StockItem>();
+    for (const s of stock) byUpper.set(String(s.kodeBarang).trim().toUpperCase(), s);
+    return saldoBulkRows.map((r, idx) => {
+      const kodeBarang = String(r.kode_barang ?? r['kode barang'] ?? '').trim();
+      const namaSheet = String(r.nama_barang ?? r['nama barang'] ?? '').trim();
+      const rawSaldo = String(r.stok_awal ?? r['stok awal'] ?? '').trim();
+      const saldoBaru = normalizeNumber(rawSaldo, NaN);
+      const matched = kodeBarang ? byUpper.get(kodeBarang.toUpperCase()) : undefined;
+      let status = 'Valid';
+      let valid = true;
+      if (!kodeBarang) {
+        valid = false;
+        status = 'Kode barang kosong';
+      } else if (!Number.isFinite(saldoBaru) || saldoBaru < 0) {
+        valid = false;
+        status = 'Saldo awal tidak valid';
+      } else if (!matched) {
+        valid = false;
+        status = 'SKU tidak ditemukan';
+      }
+      return {
+        row: idx + 1,
+        kodeBarang,
+        namaBarang: namaSheet || matched?.namaBarang || '-',
+        saldoLama: matched ? matched.stokAwal : null,
+        saldoBaru,
+        valid,
+        status,
+      };
+    });
+  }, [saldoBulkRows, stock]);
+  const saldoBulkPreviewRows = saldoBulkPreview.slice(0, 20);
   const saldoValueNum = saldoValue.trim() === '' ? NaN : Number(saldoValue);
   const saldoValueInvalid = saldoValue.trim() !== '' && (!Number.isFinite(saldoValueNum) || saldoValueNum < 0);
 
@@ -752,64 +869,191 @@ export default function StockTab({
       <DialogModal
         open={saldoOpen}
         title="Set Saldo Awal"
-        description="Ubah saldo awal baseline (stok_awal) untuk satu SKU."
-        confirmLabel={saldoBusy ? 'Menyimpan...' : 'Simpan Saldo Awal'}
+        description={saldoTab === 'single'
+          ? 'Ubah saldo awal baseline (stok_awal) untuk satu SKU.'
+          : 'Import massal saldo awal (stok_awal) dari CSV/XLSX. Hanya SKU yang sudah terdaftar yang diperbarui.'}
+        confirmLabel={saldoBusy ? 'Menyimpan...' : saldoTab === 'single' ? 'Simpan Saldo Awal' : 'Simpan Import Saldo Awal'}
         cancelLabel="Batal"
         busy={saldoBusy}
-        confirmDisabled={saldoBusy || saldoLoading || !saldoPick || saldoValue.trim() === '' || saldoValueInvalid}
+        confirmDisabled={saldoBusy || (saldoTab === 'single'
+          ? (saldoLoading || !saldoPick || saldoValue.trim() === '' || saldoValueInvalid)
+          : (saldoBulkParsing || saldoBulkRows.length === 0 || saldoBulkRows.length > 500))}
         onClose={() => { if (!saldoBusy) setSaldoOpen(false); }}
-        onConfirm={() => void submitSetSaldoAwal()}
-        maxWidth={620}
+        onConfirm={() => {
+          if (saldoTab === 'single') void submitSetSaldoAwal();
+          else void submitBulkSaldoAwal();
+        }}
+        maxWidth={saldoTab === 'bulk' ? 900 : 620}
       >
         <div style={{ display: 'grid', gap: 12 }}>
-          <label style={lbl}>
-            <span>Pilih SKU / Barang</span>
-            <SearchableSelect
-              value={saldoPick}
-              onChange={setSaldoPick}
-              options={saldoSkuOptions}
-              placeholder="Cari kode / nama barang..."
-              allowManual={false}
-              emptyText="SKU tidak ditemukan."
-            />
-          </label>
-          {saldoPick && (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
-              <Info label="SKU" value={saldoPick} />
-              <Info label="Nama Barang" value={selectedSaldoSku?.namaBarang || '-'} />
-              <Info
-                label="Saldo Awal Baseline Saat Ini"
-                value={saldoLoading ? 'Memuat…' : saldoCurrent === null ? '-' : `${fmtNum(saldoCurrent)} ${selectedSaldoSku?.satuan || 'PCS'}`}
-                accent={color}
-              />
-            </div>
-          )}
-          <label style={lbl}>
-            <span>Saldo Awal Baru (Baseline)</span>
-            <input
-              type="number"
-              min={0}
-              step="any"
-              value={saldoValue}
-              onChange={(e) => setSaldoValue(e.target.value)}
-              placeholder="0"
-              disabled={saldoLoading}
-              style={{ ...inputStyle, borderColor: saldoValueInvalid ? 'var(--danger)' : undefined }}
-            />
-          </label>
-          {saldoValueInvalid && <div style={{ fontSize: 11, color: 'var(--danger)', fontWeight: 600 }}>Saldo awal harus berupa angka &gt;= 0.</div>}
-          <label style={lbl}>
-            <span>Alasan / Catatan (opsional)</span>
-            <textarea
-              value={saldoReason}
-              onChange={(e) => setSaldoReason(e.target.value)}
-              style={{ ...inputStyle, minHeight: 70, height: 'auto', resize: 'vertical' }}
-              placeholder="Contoh: koreksi baseline stok awal"
-            />
-          </label>
-          <div style={{ padding: '9px 11px', borderRadius: 9, background: 'var(--warning-soft)', border: '1px solid color-mix(in srgb, var(--warning) 35%, transparent)', color: 'var(--warning)', fontSize: 11.5, fontWeight: 600, lineHeight: 1.55 }}>
-            Mengubah baseline stok_awal akan menggeser saldo di semua periode &amp; layer FIFO. Data stock opname tidak diubah.
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="wms-btn"
+              style={{
+                minHeight: 32,
+                padding: '6px 12px',
+                fontWeight: 700,
+                background: saldoTab === 'single' ? 'var(--brand-soft)' : 'var(--surface)',
+                borderColor: saldoTab === 'single' ? 'var(--brand-border)' : 'var(--border-subtle)',
+                color: saldoTab === 'single' ? color : 'var(--text-muted)',
+              }}
+              onClick={() => setSaldoTab('single')}
+              disabled={saldoBusy}
+            >
+              Satuan
+            </button>
+            <button
+              type="button"
+              className="wms-btn"
+              style={{
+                minHeight: 32,
+                padding: '6px 12px',
+                fontWeight: 700,
+                background: saldoTab === 'bulk' ? 'var(--brand-soft)' : 'var(--surface)',
+                borderColor: saldoTab === 'bulk' ? 'var(--brand-border)' : 'var(--border-subtle)',
+                color: saldoTab === 'bulk' ? color : 'var(--text-muted)',
+              }}
+              onClick={() => setSaldoTab('bulk')}
+              disabled={saldoBusy}
+            >
+              Import Massal
+            </button>
           </div>
+
+          {saldoTab === 'single' ? (
+            <>
+              <label style={lbl}>
+                <span>Pilih SKU / Barang</span>
+                <SearchableSelect
+                  value={saldoPick}
+                  onChange={setSaldoPick}
+                  options={saldoSkuOptions}
+                  placeholder="Cari kode / nama barang..."
+                  allowManual={false}
+                  emptyText="SKU tidak ditemukan."
+                />
+              </label>
+              {saldoPick && (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
+                  <Info label="SKU" value={saldoPick} />
+                  <Info label="Nama Barang" value={selectedSaldoSku?.namaBarang || '-'} />
+                  <Info
+                    label="Saldo Awal Baseline Saat Ini"
+                    value={saldoLoading ? 'Memuat…' : saldoCurrent === null ? '-' : `${fmtNum(saldoCurrent)} ${selectedSaldoSku?.satuan || 'PCS'}`}
+                    accent={color}
+                  />
+                </div>
+              )}
+              <label style={lbl}>
+                <span>Saldo Awal Baru (Baseline)</span>
+                <input
+                  type="number"
+                  min={0}
+                  step="any"
+                  value={saldoValue}
+                  onChange={(e) => setSaldoValue(e.target.value)}
+                  placeholder="0"
+                  disabled={saldoLoading}
+                  style={{ ...inputStyle, borderColor: saldoValueInvalid ? 'var(--danger)' : undefined }}
+                />
+              </label>
+              {saldoValueInvalid && <div style={{ fontSize: 11, color: 'var(--danger)', fontWeight: 600 }}>Saldo awal harus berupa angka &gt;= 0.</div>}
+              <label style={lbl}>
+                <span>Alasan / Catatan (opsional)</span>
+                <textarea
+                  value={saldoReason}
+                  onChange={(e) => setSaldoReason(e.target.value)}
+                  style={{ ...inputStyle, minHeight: 70, height: 'auto', resize: 'vertical' }}
+                  placeholder="Contoh: koreksi baseline stok awal"
+                />
+              </label>
+              <div style={{ padding: '9px 11px', borderRadius: 9, background: 'var(--warning-soft)', border: '1px solid color-mix(in srgb, var(--warning) 35%, transparent)', color: 'var(--warning)', fontSize: 11.5, fontWeight: 600, lineHeight: 1.55 }}>
+                Mengubah baseline stok_awal akan menggeser saldo di semua periode &amp; layer FIFO. Data stock opname tidak diubah.
+              </div>
+            </>
+          ) : (
+            <>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button type="button" className="wms-btn" style={buttonGhost} onClick={downloadSaldoAwalTemplate} disabled={saldoBusy}>
+                  Download Template CSV
+                </button>
+              </div>
+              <label style={lbl}>
+                <span>Upload File (.csv / .xlsx, maks. 5 MB)</span>
+                <input
+                  type="file"
+                  accept=".csv,.xlsx,.xls"
+                  disabled={saldoBusy || saldoBulkParsing}
+                  onChange={(e) => void handleSaldoBulkFile(e.target.files?.[0] ?? null)}
+                  style={{ fontSize: 13 }}
+                />
+              </label>
+              {saldoBulkFileName ? (
+                <div style={{ fontSize: 12, color: '#475569' }}>
+                  File: <b>{saldoBulkFileName}</b> · <b>{saldoBulkRows.length}</b> baris terdeteksi
+                  {saldoBulkRows.length > 500 ? ' (melebihi batas 500 baris)' : ''}
+                </div>
+              ) : null}
+              {saldoBulkParseError ? (
+                <div style={{ padding: '8px 12px', borderRadius: 10, border: '1px solid #fecaca', background: 'var(--danger-soft)', color: 'var(--danger)', fontSize: 12, fontWeight: 600 }}>
+                  {saldoBulkParseError}
+                </div>
+              ) : null}
+              {saldoBulkRows.length > 500 ? (
+                <div style={{ fontSize: 11.5, color: 'var(--danger)', fontWeight: 600 }}>
+                  Maksimal 500 baris per import. Pecah file menjadi beberapa bagian.
+                </div>
+              ) : null}
+              {saldoBulkPreviewRows.length > 0 ? (
+                <div style={{ overflowX: 'auto', border: '1px solid var(--border-subtle)', borderRadius: 10 }}>
+                  <table style={tableStyle}>
+                    <thead>
+                      <tr>
+                        <th style={th}>Kode Barang</th>
+                        <th style={th}>Nama Barang</th>
+                        <th style={{ ...th, textAlign: 'right' }}>Saldo Lama</th>
+                        <th style={{ ...th, textAlign: 'right' }}>Saldo Baru</th>
+                        <th style={th}>Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {saldoBulkPreviewRows.map((r) => (
+                        <tr key={r.row}>
+                          <td style={td}>{r.kodeBarang || '-'}</td>
+                          <td style={td}>{r.namaBarang}</td>
+                          <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{r.saldoLama === null ? '-' : fmtNum(r.saldoLama)}</td>
+                          <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{Number.isFinite(r.saldoBaru) ? fmtNum(r.saldoBaru) : '-'}</td>
+                          <td style={td}>
+                            <span style={{
+                              display: 'inline-block',
+                              padding: '3px 8px',
+                              borderRadius: 999,
+                              fontSize: 10,
+                              fontWeight: 700,
+                              color: r.valid ? 'var(--success)' : 'var(--danger)',
+                              background: r.valid ? '#edf7f1' : '#FBECEC',
+                              border: `1px solid ${r.valid ? '#c9e8d5' : '#fecaca'}`,
+                            }}>
+                              {r.status}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : null}
+              {saldoBulkRows.length > 20 ? (
+                <div style={{ fontSize: 11, color: 'var(--text-subtle)' }}>
+                  Menampilkan 20 baris pertama dari {saldoBulkRows.length} baris.
+                </div>
+              ) : null}
+              <div style={{ padding: '9px 11px', borderRadius: 9, background: 'var(--warning-soft)', border: '1px solid color-mix(in srgb, var(--warning) 35%, transparent)', color: 'var(--warning)', fontSize: 11.5, fontWeight: 600, lineHeight: 1.55 }}>
+                Header template: <b>kode_barang,nama_barang,stok_awal</b>. Hanya kolom stok_awal yang diperbarui; SKU tidak dikenal tidak ditambahkan. Data stock opname tidak diubah.
+              </div>
+            </>
+          )}
         </div>
       </DialogModal>
 
