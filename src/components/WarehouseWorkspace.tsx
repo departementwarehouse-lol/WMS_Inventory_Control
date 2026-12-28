@@ -29,6 +29,7 @@ import type {
   OutboundItem,
   OutboundKpi,
   OutboundPagination,
+  OutboundSyncWarnings,
   ReportsDetailPayload,
   ReportsPayload,
   StockItem,
@@ -74,6 +75,7 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
   const [outboundPage, setOutboundPage] = useState(1);
   const [outboundAllDates, setOutboundAllDates] = useState(false);
   const [outboundPagination, setOutboundPagination] = useState<OutboundPagination | null>(null);
+  const [outboundSyncWarnings, setOutboundSyncWarnings] = useState<OutboundSyncWarnings | null>(null);
   const [opnameRows, setOpnameRows] = useState<OpnameItem[]>([]);
   const [opnamePeriode, setOpnamePeriode] = useState(thisMonthWita());
   const [opnameStatus, setOpnameStatus] = useState('');
@@ -211,6 +213,7 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
       setOutboundKpi(json.kpi ?? { totalOrder: 0, dalamProses: 0, sudahTerkirim: 0, otdOnTime: 0, otdDelay: 0, otdPercent: 0 });
       setOutboundCounts(json.counts ?? { DRAFT: 0, PICKED: 0, DISPATCHED: 0, DELIVERED: 0, CANCELLED: 0, ALL: 0 });
       setOutboundPagination(json.pagination ?? null);
+      setOutboundSyncWarnings(json.syncWarnings ?? null);
     } catch (e: any) { if (!opts?.silent) pushToast('error', e.message || 'Gagal memuat outbound.'); }
     finally { if (!opts?.silent) setBusy(false); }
   }, [api, entity, month, outboundQ, outboundStatus, outboundFrom, outboundTo, outboundOtd, outboundPage, outboundAllDates, router, pushToast]);
@@ -459,7 +462,7 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
       )}
       {tab === 'outbound' && (
         <OutboundTab entity={entity} color={color} busy={busy} rows={outboundRows} query={outboundQ} statusFilter={outboundStatus} onQueryChange={(v) => { setOutboundQ(v); setOutboundPage(1); }} onStatusChange={(v) => { setOutboundStatus(v); setOutboundPage(1); }} onSearch={() => void loadOutbound()} postJson={postJson} pushToast={pushToast} setBusy={setBusy} onReload={async () => { await loadOutbound({ silent: true }); await loadSummary({ silent: true }); }} stockOptions={stock} outletOptions={outletOptions} user={user}
-          kpi={outboundKpi} counts={outboundCounts} fromDate={outboundFrom} toDate={outboundTo} onFromDateChange={(v) => { setOutboundFrom(v); setOutboundAllDates(false); setOutboundPage(1); }} onToDateChange={(v) => { setOutboundTo(v); setOutboundAllDates(false); setOutboundPage(1); }} onResetDate={() => { setOutboundFrom(''); setOutboundTo(''); setOutboundAllDates(true); setOutboundPage(1); }} otdFilter={outboundOtd} onOtdChange={(v) => { setOutboundOtd(v); setOutboundPage(1); }} onRefreshOutlets={loadOutletOptions} pagination={outboundPagination} onPageChange={setOutboundPage} />
+          kpi={outboundKpi} counts={outboundCounts} fromDate={outboundFrom} toDate={outboundTo} onFromDateChange={(v) => { setOutboundFrom(v); setOutboundAllDates(false); setOutboundPage(1); }} onToDateChange={(v) => { setOutboundTo(v); setOutboundAllDates(false); setOutboundPage(1); }} onResetDate={() => { setOutboundFrom(''); setOutboundTo(''); setOutboundAllDates(true); setOutboundPage(1); }} otdFilter={outboundOtd} onOtdChange={(v) => { setOutboundOtd(v); setOutboundPage(1); }} onRefreshOutlets={loadOutletOptions} pagination={outboundPagination} onPageChange={setOutboundPage} syncWarnings={outboundSyncWarnings} />
       )}
       {tab === 'opname' && (
         <OpnameTab entity={entity} color={color} busy={busy} rows={opnameRows} periode={opnamePeriode} onPeriodeChange={(v) => { setOpnamePeriode(v); setOpnameAllDates(false); setOpnamePage(1); }} onSearch={() => void loadOpname()} postJson={postJson} pushToast={pushToast} setBusy={setBusy} onReload={async () => { await loadOpname({ silent: true }); await loadSummary({ silent: true }); }} user={user} stockOptions={stock}

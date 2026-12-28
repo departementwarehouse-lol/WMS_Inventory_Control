@@ -17,6 +17,7 @@ import {
   type OutboundStatus,
 } from '@/lib/warehouse';
 import { jsonError, requireWarehouseContext } from '@/lib/warehouse-api';
+import { dismissOutboundSyncWarnings, getOutboundSyncWarnings } from '@/lib/outbound-sync-warnings';
 
 function toNum(v: unknown): number {
   const n = typeof v === 'number' ? v : Number(v);
@@ -31,6 +32,10 @@ function normalizeStatus(value: unknown): OutboundStatus | null {
 
 function isViewer(role: unknown): boolean {
   return String(role ?? '').trim().toUpperCase() === 'VIEWER';
+}
+
+function isManagerRole(role: unknown): boolean {
+  return ['SPV', 'SUPERVISOR', 'HOD'].includes(String(role ?? '').trim().toUpperCase());
 }
 
 function validateBuktiResiUrl(value: unknown): { ok: true; value: string | null } | { ok: false; error: string } {
@@ -85,7 +90,7 @@ export async function GET(
     const { entity: entityParam } = await params;
     const ctx = await requireWarehouseContext(entityParam);
     if (!ctx.ok) return ctx.response;
-    const { db, entity } = ctx;
+    const { db, entity, session } = ctx;
 
     const url = new URL(request.url);
     const month = normalizeMonthFilter(url.searchParams.get('month'));
@@ -290,6 +295,8 @@ export async function GET(
       if (Number.isFinite(Number(lr.leadTimeHari))) masterLeadByOutlet.set(lr.kodeOutlet, Number(lr.leadTimeHari));
     }
 
+    const syncWarnings = isManagerRole(session.role) ? await getOutboundSyncWarnings(entity) : null;
+
     return NextResponse.json({
       ok: true,
       entity,
@@ -297,6 +304,7 @@ export async function GET(
       pagination: { page, pageSize, totalGroups, totalPages },
       kpi,
       counts,
+      syncWarnings,
       rows: rows.map((r) => {
         const masterLead = masterLeadByOutlet.get(String(r.kodeOutlet || '').trim());
         const effectiveLead = typeof masterLead === 'number' ? masterLead : (r.leadTimeHari ?? null);
@@ -418,6 +426,15 @@ export async function PATCH(
     if (!body) return jsonError('Body JSON tidak valid.');
 
     const action = String(body.action ?? '').trim().toLowerCase();
+
+    // --- dismiss_sync_warnings: tandai peringatan sinkronisasi sudah direview (SPV/HOD) ---
+    if (action === 'dismiss_sync_warnings') {
+      if (!isManagerRole(session.role)) {
+        return jsonError('Akses ditolak. Hanya SPV/SUPERVISOR/HOD yang dapat menandai peringatan sinkronisasi.', 403);
+      }
+      const dismissed = await dismissOutboundSyncWarnings(entity);
+      return NextResponse.json({ ok: true, entity, action: 'dismiss_sync_warnings', dismissed });
+    }
 
     // --- batch_status: update banyak baris sekaligus ---
     if (action === 'batch_status') {

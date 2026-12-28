@@ -6,8 +6,53 @@ import { getWarehouseDb } from '@/db';
 import { masterBarang, outboundLog } from '@/db/schema/warehouse';
 import { normalizeWarehouseEntity } from '@/lib/entity';
 import { normalizeDateToWitaIso, normalizeNumber } from '@/lib/normalize';
+import { saveOutboundSyncWarnings } from '@/lib/outbound-sync-warnings';
 
 type SyncError = { row: number; nomorPo?: string; sku?: string; error: string };
+
+type ChangedRowWarning = {
+  noDo: string;
+  sku: string;
+  tanggal: string;
+  status: string;
+  qtyDb: number | null;
+  qtySheet: number;
+  outletDb: string;
+  outletSheet: string;
+  action: 'manual_review';
+  message: string;
+};
+
+type MissingInSheetWarning = {
+  id: number;
+  noDo: string;
+  sku: string;
+  tanggal: string;
+  qty: number | null;
+  status: string;
+  outlet: string;
+};
+
+type SyncWarnings = {
+  changedCount: number;
+  missingCount: number;
+  changed: ChangedRowWarning[];
+  missingInSheet: MissingInSheetWarning[];
+};
+
+const MAX_WARNING_ITEMS = 100;
+
+function emptyWarnings(): SyncWarnings {
+  return { changedCount: 0, missingCount: 0, changed: [], missingInSheet: [] };
+}
+
+function toWarningList<T>(items: T[]): { count: number; list: T[] } {
+  return { count: items.length, list: items.slice(0, MAX_WARNING_ITEMS) };
+}
+
+function normalizeOutlet(value: unknown): string {
+  return String(value ?? '').trim();
+}
 
 type SyncCandidate = {
   row: number;
@@ -65,12 +110,14 @@ export async function POST(
     const rawRows = body.rows;
     const received = rawRows.length;
     if (received === 0) {
-      return NextResponse.json({ ok: true, received: 0, inserted: 0, skipped: 0, errors: [] });
+      return NextResponse.json({ ok: true, received: 0, inserted: 0, skipped: 0, errors: [], warnings: emptyWarnings() });
     }
 
     const db = getWarehouseDb(entity);
     const errors: SyncError[] = [];
     const candidates: SyncCandidate[] = [];
+    const payloadKeys = new Set<string>();
+    const syncedDates = new Set<string>();
 
     rawRows.forEach((raw, index) => {
       const rowNumber = index + 2;
@@ -86,6 +133,13 @@ export async function POST(
       const tanggal = normalizeDateToWitaIso(tanggalRaw);
       const qty = normalizeNumber(r.kuantitas, NaN);
       const tipeModul = String(r.tipeModul ?? '').trim() || null;
+
+      // Track every identifiable key/date sent from GSheet, even rows that later fail
+      // validation, so they are not falsely reported as missing from the sheet.
+      if (nomorPo && sku && tanggal) {
+        payloadKeys.add(duplicateKey(nomorPo, sku, tanggal));
+        syncedDates.add(tanggal);
+      }
 
       if (!nomorPo) {
         errors.push({ row: rowNumber, error: 'nomorPo wajib diisi.' });
@@ -124,26 +178,133 @@ export async function POST(
       });
     });
 
-    if (candidates.length === 0) {
-      return NextResponse.json({ ok: true, received, inserted: 0, skipped: 0, errors });
+    const existingKeys = new Set<string>();
+    const existingByKey = new Map<string, Array<{
+      noDo: string;
+      kodeBarang: string;
+      tanggalOrder: string;
+      qty: string;
+      kodeOutlet: string;
+      namaOutlet: string | null;
+      status: string;
+    }>>();
+    const changedWarnings: ChangedRowWarning[] = [];
+    const missingWarnings: MissingInSheetWarning[] = [];
+
+    if (candidates.length > 0) {
+      const matchConditions = candidates.map((c) => and(
+        sql`upper(trim(${outboundLog.noDo})) = ${c.poUpper}`,
+        sql`upper(trim(${outboundLog.kodeBarang})) = ${c.skuUpper}`,
+        sql`upper(trim(${outboundLog.tanggalOrder})) = ${c.tanggal}`
+      ));
+      const existingRows = await db
+        .select({
+          noDo: outboundLog.noDo,
+          kodeBarang: outboundLog.kodeBarang,
+          tanggalOrder: outboundLog.tanggalOrder,
+          qty: outboundLog.qty,
+          kodeOutlet: outboundLog.kodeOutlet,
+          namaOutlet: outboundLog.namaOutlet,
+          status: outboundLog.status,
+        })
+        .from(outboundLog)
+        .where(or(...matchConditions));
+      for (const row of existingRows) {
+        const key = duplicateKey(row.noDo, row.kodeBarang, row.tanggalOrder);
+        existingKeys.add(key);
+        const bucket = existingByKey.get(key);
+        if (bucket) bucket.push(row);
+        else existingByKey.set(key, [row]);
+      }
+
+      // Compare incoming GSheet values against existing DB rows (warning only, no overwrite).
+      for (const c of candidates) {
+        const matches = existingByKey.get(c.key);
+        if (!matches) continue;
+        const outletSheet = normalizeOutlet(c.outlet);
+        for (const row of matches) {
+          const qtyDbNumber = Number(row.qty);
+          const qtyDb = Number.isFinite(qtyDbNumber) ? qtyDbNumber : null;
+          const qtyDiff = qtyDb === null || Math.abs(qtyDb - c.qty) > 1e-9;
+          const kodeOutletDb = normalizeOutlet(row.kodeOutlet);
+          const namaOutletDb = normalizeOutlet(row.namaOutlet);
+          const outletDb = kodeOutletDb || namaOutletDb;
+          const outletDiff =
+            (kodeOutletDb !== '' && kodeOutletDb !== outletSheet) ||
+            (namaOutletDb !== '' && namaOutletDb !== outletSheet);
+          if (!qtyDiff && !outletDiff) continue;
+
+          const status = String(row.status ?? '');
+          const isLocked = status === 'DISPATCHED' || status === 'DELIVERED';
+          changedWarnings.push({
+            noDo: row.noDo,
+            sku: row.kodeBarang,
+            tanggal: row.tanggalOrder,
+            status,
+            qtyDb,
+            qtySheet: c.qty,
+            outletDb,
+            outletSheet,
+            action: 'manual_review',
+            message: isLocked
+              ? `Baris berstatus ${status} tidak diubah otomatis. Nilai qty/outlet di GSheet berbeda dari DB dan perlu review manual.`
+              : 'Data berbeda di GSheet (qty/outlet). Tidak di-overwrite otomatis agar tetap dalam kontrol SPV/HOD.',
+          });
+        }
+      }
     }
 
-    const existingKeys = new Set<string>();
-    const matchConditions = candidates.map((c) => and(
-      sql`upper(trim(${outboundLog.noDo})) = ${c.poUpper}`,
-      sql`upper(trim(${outboundLog.kodeBarang})) = ${c.skuUpper}`,
-      sql`upper(trim(${outboundLog.tanggalOrder})) = ${c.tanggal}`
-    ));
-    const existingRows = await db
-      .select({
-        noDo: outboundLog.noDo,
-        kodeBarang: outboundLog.kodeBarang,
-        tanggalOrder: outboundLog.tanggalOrder,
-      })
-      .from(outboundLog)
-      .where(or(...matchConditions));
-    for (const row of existingRows) {
-      existingKeys.add(duplicateKey(row.noDo, row.kodeBarang, row.tanggalOrder));
+    // Detect rows that exist in DB on dates present in this sync payload but are no longer
+    // sent from GSheet. Never delete them automatically; only report as warnings.
+    if (syncedDates.size > 0) {
+      const syncedDateList = Array.from(syncedDates);
+      const dateRows = await db
+        .select({
+          id: outboundLog.id,
+          noDo: outboundLog.noDo,
+          kodeBarang: outboundLog.kodeBarang,
+          tanggalOrder: outboundLog.tanggalOrder,
+          qty: outboundLog.qty,
+          status: outboundLog.status,
+          kodeOutlet: outboundLog.kodeOutlet,
+          namaOutlet: outboundLog.namaOutlet,
+        })
+        .from(outboundLog)
+        .where(inArray(outboundLog.tanggalOrder, syncedDateList));
+      for (const row of dateRows) {
+        const key = duplicateKey(row.noDo, row.kodeBarang, row.tanggalOrder);
+        if (payloadKeys.has(key)) continue;
+        const qtyNumber = Number(row.qty);
+        missingWarnings.push({
+          id: row.id,
+          noDo: row.noDo,
+          sku: row.kodeBarang,
+          tanggal: row.tanggalOrder,
+          qty: Number.isFinite(qtyNumber) ? qtyNumber : null,
+          status: row.status,
+          outlet: normalizeOutlet(row.namaOutlet) || normalizeOutlet(row.kodeOutlet),
+        });
+      }
+    }
+
+    const changedSummary = toWarningList(changedWarnings);
+    const missingSummary = toWarningList(missingWarnings);
+    const warnings: SyncWarnings = {
+      changedCount: changedSummary.count,
+      missingCount: missingSummary.count,
+      changed: changedSummary.list,
+      missingInSheet: missingSummary.list,
+    };
+
+    // Persist latest sync warnings for the web UI (best-effort; never break sync response).
+    try {
+      await saveOutboundSyncWarnings(entity, warnings);
+    } catch {
+      // Ignore persistence failure so the Apps Script sync trigger stays reliable.
+    }
+
+    if (candidates.length === 0) {
+      return NextResponse.json({ ok: true, received, inserted: 0, skipped: 0, errors, warnings });
     }
 
     const uniqueSkuUpper = Array.from(new Set(candidates.map((c) => c.skuUpper)));
@@ -197,7 +358,7 @@ export async function POST(
       }
     }
 
-    return NextResponse.json({ ok: true, received, inserted, skipped, errors });
+    return NextResponse.json({ ok: true, received, inserted, skipped, errors, warnings });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error';
     return NextResponse.json(

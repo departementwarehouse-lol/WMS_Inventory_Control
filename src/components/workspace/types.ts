@@ -134,6 +134,37 @@ export type OutboundPagination = {
   totalPages: number;
 };
 
+export type OutboundSyncChangedRow = {
+  noDo: string;
+  sku: string;
+  tanggal: string;
+  status: string;
+  qtyDb: number | null;
+  qtySheet: number;
+  outletDb: string;
+  outletSheet: string;
+  action: 'manual_review';
+  message: string;
+};
+
+export type OutboundSyncMissingRow = {
+  id: number;
+  noDo: string;
+  sku: string;
+  tanggal: string;
+  qty: number | null;
+  status: string;
+  outlet: string;
+};
+
+export type OutboundSyncWarnings = {
+  syncedAt?: string | null;
+  changedCount: number;
+  missingCount: number;
+  changed: OutboundSyncChangedRow[];
+  missingInSheet: OutboundSyncMissingRow[];
+};
+
 export type OpnameItem = {
   id: number;
   periode: string;

@@ -4,7 +4,7 @@ import { Fragment, useEffect, useMemo, useState } from 'react';
 import TablePagination from '@/components/ui/TablePagination';
 import DialogModal from '@/components/ui/DialogModal';
 import SearchableSelect, { type SearchableOption } from '@/components/ui/SearchableSelect';
-import type { OutboundCounts, OutboundItem, OutboundKpi, OutboundPagination, StockItem, WarehouseEntity, WorkspaceUser } from './types';
+import type { OutboundCounts, OutboundItem, OutboundKpi, OutboundPagination, OutboundSyncWarnings, StockItem, WarehouseEntity, WorkspaceUser } from './types';
 import { StatusPill, Field, buttonGhost, buttonPrimary, formGrid, inputStyle, panel, smallBtn, tableStyle, td, th, todayWitaIso } from './shared';
 import ImportModal from './ImportModal';
 
@@ -134,7 +134,7 @@ export default function OutboundTab({
   entity, color, busy, rows, query, statusFilter, onQueryChange, onStatusChange, onSearch,
   postJson, pushToast, setBusy, onReload, stockOptions, outletOptions, onRefreshOutlets, user,
   kpi, counts, fromDate, toDate, onFromDateChange, onToDateChange, onResetDate, otdFilter, onOtdChange,
-  pagination, onPageChange,
+  pagination, onPageChange, syncWarnings,
 }: {
   entity: WarehouseEntity;
   color: string;
@@ -164,6 +164,7 @@ export default function OutboundTab({
   onOtdChange: (v: string) => void;
   pagination: OutboundPagination | null;
   onPageChange: (page: number) => void;
+  syncWarnings?: OutboundSyncWarnings | null;
 }) {
   const viewer = String(user?.role || '').toUpperCase() === 'VIEWER';
   const manager = ['SPV', 'SUPERVISOR', 'HOD'].includes(String(user?.role || '').toUpperCase());
@@ -195,6 +196,8 @@ export default function OutboundTab({
     ekspedisi: string;
     catatan: string;
   } | null>(null);
+  const [warningsModalOpen, setWarningsModalOpen] = useState(false);
+  const [warningsTab, setWarningsTab] = useState<'changed' | 'missing'>('changed');
 
   const apiBase = `/api/warehouse/${entity.toLowerCase()}/outbound`;
 
@@ -390,6 +393,25 @@ export default function OutboundTab({
       tanggalDispatch: row.tanggalDispatch || '',
       tglAktualTiba: row.tglAktualTiba || '',
     });
+  }
+
+  async function dismissSyncWarnings() {
+    setBusy(true);
+    try {
+      await postJson(apiBase, 'PATCH', { action: 'dismiss_sync_warnings' });
+      pushToast('success', 'Peringatan sinkronisasi ditandai sudah direview.');
+      setWarningsModalOpen(false);
+      await onReload();
+    } catch (e: any) {
+      pushToast('error', e?.message || 'Gagal menandai peringatan sinkronisasi.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function openSyncWarningsModal() {
+    setWarningsTab((syncWarnings?.changedCount ?? 0) > 0 ? 'changed' : 'missing');
+    setWarningsModalOpen(true);
   }
 
   async function submitEditDates() {
@@ -638,6 +660,14 @@ export default function OutboundTab({
     }
   }
 
+  const showSyncWarnings = manager && !!syncWarnings
+    && ((syncWarnings.changedCount ?? 0) > 0 || (syncWarnings.missingCount ?? 0) > 0);
+  const changedWarnings = syncWarnings?.changed ?? [];
+  const missingWarnings = syncWarnings?.missingInSheet ?? [];
+  const syncedAtLabel = syncWarnings?.syncedAt && Number.isFinite(Date.parse(syncWarnings.syncedAt))
+    ? new Date(syncWarnings.syncedAt).toLocaleString('id-ID')
+    : null;
+
   return (
     <section style={{ marginTop: 14 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
@@ -650,6 +680,55 @@ export default function OutboundTab({
         <span style={{ fontSize: 10, fontWeight: 800, color, background: 'var(--surface-muted)', border: '1px solid var(--brand-border)', borderRadius: 999, padding: '2px 8px' }}>{entityLabel}</span>
         {busy ? <span style={{ fontSize: 11, color: 'var(--text-subtle)' }}>Memuat…</span> : null}
       </div>
+
+      {showSyncWarnings && syncWarnings && (
+        <div
+          role="alert"
+          style={{
+            display: 'flex',
+            gap: 12,
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            marginBottom: 12,
+            padding: '12px 14px',
+            borderRadius: 10,
+            border: '1px solid #F59E0B',
+            background: '#FEF3C7',
+            color: '#92400E',
+          }}
+        >
+          <div style={{ minWidth: 0, flex: '1 1 320px' }}>
+            <div style={{ fontSize: 13, fontWeight: 800 }}>Peringatan Sinkronisasi Outbound</div>
+            <div style={{ fontSize: 12, marginTop: 2 }}>
+              Sinkronisasi terakhir mendeteksi <b>{fmtNum(syncWarnings.changedCount ?? 0)}</b> baris berubah &amp; <b>{fmtNum(syncWarnings.missingCount ?? 0)}</b> baris hilang di GSheet.
+            </div>
+            {syncedAtLabel ? (
+              <div style={{ fontSize: 11, marginTop: 2, opacity: 0.85 }}>Terakhir sync: {syncedAtLabel}</div>
+            ) : null}
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="wms-btn"
+              style={{ minHeight: 32, padding: '6px 12px', borderColor: '#D97706', color: '#92400E', background: '#FFFBEB' }}
+              onClick={openSyncWarningsModal}
+              disabled={busy}
+            >
+              Lihat Detail
+            </button>
+            <button
+              type="button"
+              className="wms-btn"
+              style={{ minHeight: 32, padding: '6px 12px', borderColor: '#92400E', color: '#FFFFFF', background: '#B45309' }}
+              onClick={() => void dismissSyncWarnings()}
+              disabled={busy}
+            >
+              Tandai Sudah Direview
+            </button>
+          </div>
+        </div>
+      )}
 
       {view === 'menu' && (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
@@ -1151,6 +1230,120 @@ export default function OutboundTab({
         }}
       />
         </>
+      )}
+
+      {showSyncWarnings && syncWarnings && (
+        <DialogModal
+          open={warningsModalOpen}
+          title="Detail Peringatan Sinkronisasi Outbound"
+          description={syncedAtLabel ? `Terakhir sync: ${syncedAtLabel}` : 'Perbandingan data GSheet dengan database.'}
+          onClose={() => { if (!busy) setWarningsModalOpen(false); }}
+          confirmLabel="Tandai Sudah Direview"
+          cancelLabel="Tutup"
+          onConfirm={() => void dismissSyncWarnings()}
+          busy={busy}
+          maxWidth={1100}
+        >
+          <div style={{ display: 'grid', gap: 12 }}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="wms-btn"
+                style={{
+                  minHeight: 32,
+                  padding: '6px 12px',
+                  fontWeight: 700,
+                  background: warningsTab === 'changed' ? '#FEF3C7' : 'var(--surface)',
+                  borderColor: warningsTab === 'changed' ? '#D97706' : 'var(--border-subtle)',
+                  color: warningsTab === 'changed' ? '#92400E' : 'var(--text-muted)',
+                }}
+                onClick={() => setWarningsTab('changed')}
+              >
+                Berubah di GSheet ({fmtNum(syncWarnings.changedCount ?? 0)})
+              </button>
+              <button
+                type="button"
+                className="wms-btn"
+                style={{
+                  minHeight: 32,
+                  padding: '6px 12px',
+                  fontWeight: 700,
+                  background: warningsTab === 'missing' ? '#FEF3C7' : 'var(--surface)',
+                  borderColor: warningsTab === 'missing' ? '#D97706' : 'var(--border-subtle)',
+                  color: warningsTab === 'missing' ? '#92400E' : 'var(--text-muted)',
+                }}
+                onClick={() => setWarningsTab('missing')}
+              >
+                Hilang di GSheet ({fmtNum(syncWarnings.missingCount ?? 0)})
+              </button>
+            </div>
+
+            {warningsTab === 'changed' ? (
+              <div style={{ overflowX: 'auto' }}>
+                <table style={tableStyle}>
+                  <thead>
+                    <tr>
+                      <th style={th}>No. DO</th>
+                      <th style={th}>SKU</th>
+                      <th style={th}>Tanggal</th>
+                      <th style={th}>Status</th>
+                      <th style={th}>Qty DB vs Sheet</th>
+                      <th style={th}>Outlet DB vs Sheet</th>
+                      <th style={th}>Pesan</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {changedWarnings.length === 0 ? (
+                      <tr><td style={td} colSpan={7}><span style={{ color: 'var(--text-subtle)' }}>Tidak ada baris berubah.</span></td></tr>
+                    ) : changedWarnings.map((w, idx) => (
+                      <tr key={`${w.noDo}-${w.sku}-${w.tanggal}-${idx}`}>
+                        <td style={td}>{w.noDo}</td>
+                        <td style={td}>{w.sku}</td>
+                        <td style={td}>{w.tanggal}</td>
+                        <td style={td}><StatusPill status={w.status} /></td>
+                        <td style={{ ...td, whiteSpace: 'nowrap' }}>{w.qtyDb === null ? '-' : fmtNum(w.qtyDb)} vs {fmtNum(w.qtySheet)}</td>
+                        <td style={td}>{w.outletDb || '-'} vs {w.outletSheet || '-'}</td>
+                        <td style={{ ...td, whiteSpace: 'normal', minWidth: 220 }}>{w.message}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div style={{ overflowX: 'auto' }}>
+                <table style={tableStyle}>
+                  <thead>
+                    <tr>
+                      <th style={th}>No. DO</th>
+                      <th style={th}>SKU</th>
+                      <th style={th}>Tanggal</th>
+                      <th style={{ ...th, textAlign: 'right' }}>Qty</th>
+                      <th style={th}>Status</th>
+                      <th style={th}>Outlet</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {missingWarnings.length === 0 ? (
+                      <tr><td style={td} colSpan={6}><span style={{ color: 'var(--text-subtle)' }}>Tidak ada baris hilang.</span></td></tr>
+                    ) : missingWarnings.map((w) => (
+                      <tr key={w.id}>
+                        <td style={td}>{w.noDo}</td>
+                        <td style={td}>{w.sku}</td>
+                        <td style={td}>{w.tanggal}</td>
+                        <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{w.qty === null ? '-' : fmtNum(w.qty)}</td>
+                        <td style={td}><StatusPill status={w.status} /></td>
+                        <td style={td}>{w.outlet || '-'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <div style={{ fontSize: 11, color: 'var(--text-subtle)' }}>
+              Data yang hilang di GSheet tidak dihapus otomatis dari database. Hubungi SPV/HOD untuk review manual.
+            </div>
+          </div>
+        </DialogModal>
       )}
     </section>
   );
