@@ -359,6 +359,7 @@ export async function PATCH(
 
       const rawIds = Array.isArray(body.ids) ? body.ids : null;
       const allMatching = body.allMatching === true;
+      const includePendingQc = body.includePendingQc === true;
       let ids: number[] = [];
       if (rawIds) {
         const parsed = rawIds.map((v) => Number(v));
@@ -379,10 +380,24 @@ export async function PATCH(
         rows = await db.select().from(inboundLog).where(inArray(inboundLog.id, ids));
       } else {
         const q = String(body.q ?? '').trim();
-        const conds: any[] = [
-          sql`upper(trim(${inboundLog.statusQc})) in ('RECEIVED', 'PENDING_PUTAWAY')`,
-          sql`${inboundLog.qtyDiterima} > 0`,
-        ];
+        const fromRaw = String(body.from ?? '').trim();
+        const toRaw = String(body.to ?? '').trim();
+        if (fromRaw && !isIsoDateString(fromRaw)) return jsonError('Parameter from tidak valid. Gunakan YYYY-MM-DD.');
+        if (toRaw && !isIsoDateString(toRaw)) return jsonError('Parameter to tidak valid. Gunakan YYYY-MM-DD.');
+        if (fromRaw && toRaw && fromRaw > toRaw) return jsonError('Parameter tanggal tidak valid (from harus <= to).');
+        const conds: any[] = [];
+        if (fromRaw) conds.push(gte(inboundLog.tanggal, fromRaw));
+        if (toRaw) conds.push(lte(inboundLog.tanggal, toRaw));
+        if (includePendingQc) {
+          // RCV view: also include all PENDING_QC rows; rows without qtyDiterima/qtyTarget are skipped in the loop.
+          conds.push(sql`(
+            (upper(trim(${inboundLog.statusQc})) in ('RECEIVED', 'PENDING_PUTAWAY') and ${inboundLog.qtyDiterima} > 0)
+            or upper(trim(${inboundLog.statusQc})) = 'PENDING_QC'
+          )`);
+        } else {
+          conds.push(sql`upper(trim(${inboundLog.statusQc})) in ('RECEIVED', 'PENDING_PUTAWAY')`);
+          conds.push(sql`${inboundLog.qtyDiterima} > 0`);
+        }
         if (q) {
           const like = `%${q}%`;
           conds.push(or(
@@ -400,7 +415,9 @@ export async function PATCH(
           .limit(BATCH_PUTAWAY_MAX);
       }
 
-      const batchMarker = '[Putaway selesai massal via web]';
+      const batchMarker = includePendingQc
+        ? '[RCV & Putaway selesai massal via web]'
+        : '[Putaway selesai massal via web]';
       let updated = 0;
       let skipped = 0;
       let failed = 0;
@@ -413,28 +430,52 @@ export async function PATCH(
       const syncTargets = new Map<number, number | null>();
       for (const row of rows) {
         const status = String(row.statusQc ?? '').trim().toUpperCase();
-        const qtyDiterima = toNum(row.qtyDiterima);
-        if ((status !== 'RECEIVED' && status !== 'PENDING_PUTAWAY') || !(qtyDiterima > 0)) {
+        const rawQtyDiterima = toNum(row.qtyDiterima);
+        const qtyTarget = toNum(row.qtyTarget);
+        const isPendingQc = status === 'PENDING_QC';
+        const isLegacyEligible = (status === 'RECEIVED' || status === 'PENDING_PUTAWAY') && rawQtyDiterima > 0;
+
+        let qtyDiterima = rawQtyDiterima;
+        let qtyLolosQc: number;
+        if (isPendingQc && includePendingQc) {
+          const existingLolosPending = toNum(row.qtyLolosQc);
+          if (rawQtyDiterima > 0) {
+            qtyLolosQc = existingLolosPending > 0
+              ? existingLolosPending
+              : Math.max(0, Math.min(rawQtyDiterima, rawQtyDiterima - toNum(row.qtyReject)));
+          } else if (qtyTarget > 0) {
+            qtyDiterima = qtyTarget;
+            qtyLolosQc = qtyTarget;
+          } else {
+            skipped += 1;
+            continue;
+          }
+        } else if (isLegacyEligible) {
+          const existingLolos = toNum(row.qtyLolosQc);
+          qtyLolosQc = existingLolos > 0
+            ? existingLolos
+            : Math.max(0, Math.min(qtyDiterima, qtyDiterima - toNum(row.qtyReject)));
+        } else {
           skipped += 1;
           continue;
         }
 
-        const existingLolos = toNum(row.qtyLolosQc);
         const qtyReject = toNum(row.qtyReject);
-        const qtyLolosQc = existingLolos > 0
-          ? existingLolos
-          : Math.max(0, Math.min(qtyDiterima, qtyDiterima - qtyReject));
         const catatan = [row.catatan || '', batchMarker].filter(Boolean).join(' ').trim();
+        const updates: Record<string, unknown> = {
+          statusQc: 'PUTAWAY_COMPLETED',
+          qtyLolosQc: String(qtyLolosQc),
+          qtyReject: String(qtyReject),
+          catatan,
+        };
+        if (isPendingQc && includePendingQc) {
+          updates.qtyDiterima = String(qtyDiterima);
+        }
 
         try {
           await db
             .update(inboundLog)
-            .set({
-              statusQc: 'PUTAWAY_COMPLETED',
-              qtyLolosQc: String(qtyLolosQc),
-              qtyReject: String(qtyReject),
-              catatan,
-            })
+            .set(updates)
             .where(eq(inboundLog.id, row.id));
           updated += 1;
           if (row.pengajuanItemId !== null && row.pengajuanItemId !== undefined) {

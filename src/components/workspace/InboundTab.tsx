@@ -134,6 +134,9 @@ export default function InboundTab({
   const [qcNoticeTone, setQcNoticeTone] = useState<'success' | 'error'>('success');
   const [batchOpen, setBatchOpen] = useState(false);
   const [batchBusy, setBatchBusy] = useState(false);
+  const [rcvBatchOpen, setRcvBatchOpen] = useState(false);
+  const [rcvBatchBusy, setRcvBatchBusy] = useState(false);
+  const [rcvBatchNotice, setRcvBatchNotice] = useState<{ tone: 'success' | 'error'; message: string } | null>(null);
   useEffect(() => { setPage(1); }, [query, rows, hubView]);
 
   const skuOptions = useMemo<SearchableOption[]>(() => {
@@ -290,6 +293,44 @@ export default function InboundTab({
     return rcvRows.filter((r) => `${r.kodeBarang} ${r.namaBarang || ''} ${r.noDokumen} ${r.supplier || ''}`.toLowerCase().includes(q));
   }, [rcvRows, rcvQuery]);
 
+  async function submitRcvBatchPutawayComplete() {
+    if (filteredRcv.length === 0) { setRcvBatchOpen(false); return; }
+    setRcvBatchBusy(true);
+    try {
+      const res = await fetch(`/api/warehouse/${entity.toLowerCase()}/inbound`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'batch_putaway_complete',
+          allMatching: true,
+          includePendingQc: true,
+          q: rcvQuery.trim(),
+          ...(fromDate ? { from: fromDate } : {}),
+          ...(toDate ? { to: toDate } : {}),
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.ok) throw new Error(json.error || 'Gagal memproses Putaway Complete Semua (RCV).');
+      const updated = Number(json.updated ?? 0);
+      const skipped = Number(json.skipped ?? 0);
+      const failed = Number(json.failed ?? 0);
+      setRcvBatchNotice({
+        tone: failed > 0 ? 'error' : 'success',
+        message: `Putaway Complete Semua (RCV) selesai: ${updated} berhasil, ${skipped} dilewati, ${failed} gagal.`,
+      });
+      setRcvBatchOpen(false);
+      onReload?.();
+    } catch (e: any) {
+      setRcvBatchNotice({
+        tone: 'error',
+        message: e?.message || 'Gagal memproses Putaway Complete Semua (RCV).',
+      });
+      setRcvBatchOpen(false);
+    } finally {
+      setRcvBatchBusy(false);
+    }
+  }
+
   const receivedCount = Number((counts as any)?.RECEIVED ?? 0);
 
   const rcvQtyNum = Number(rcvForm?.qtyDiterima ?? 0);
@@ -416,12 +457,30 @@ export default function InboundTab({
               {fmtNum(rcvNotice.qty)} unit pindah ke antrean QC. Sisa {fmtNum(rcvNotice.sisa)} unit tetap di antrean RCV.
             </NoticeBanner>
           )}
+          {rcvBatchNotice && (
+            <NoticeBanner tone={rcvBatchNotice.tone} onClose={() => setRcvBatchNotice(null)}>
+              {rcvBatchNotice.message}
+            </NoticeBanner>
+          )}
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', marginBottom: 12 }}>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--text-muted)', fontWeight: 600, flex: 1, minWidth: 220, maxWidth: 380 }}>
               Cari SKU / Nama / No PO
               <input style={inputStyle} placeholder="Cari SKU, nama produk, No PO, supplier..." value={rcvQuery} onChange={(e) => setRcvQuery(e.target.value)} />
             </label>
-            <div style={{ fontSize: 12, color: 'var(--text-subtle)' }}>{filteredRcv.length} SKU menunggu penerimaan</div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+              <div style={{ fontSize: 12, color: 'var(--text-subtle)' }}>{filteredRcv.length} SKU menunggu penerimaan</div>
+              {manager && (
+                <button
+                  type="button"
+                  style={buttonPrimary(color)}
+                  onClick={() => setRcvBatchOpen(true)}
+                  disabled={busy || rcvBatchBusy || filteredRcv.length === 0}
+                  title="Selesaikan semua antrean RCV (PENDING_QC) menjadi PUTAWAY_COMPLETED"
+                >
+                  Putaway Complete Semua
+                </button>
+              )}
+            </div>
           </div>
           <div style={{ display: 'grid', gap: 8 }}>
             {filteredRcv.length === 0 ? (
@@ -814,6 +873,34 @@ export default function InboundTab({
             Hanya baris berstatus <b>RECEIVED</b> / <b>PENDING_PUTAWAY</b> dengan Qty Diterima &gt; 0 yang diubah menjadi <b>PUTAWAY_COMPLETED</b>.
             Baris lain (PENDING_QC, PASSED, PARTIAL, REJECTED, PUTAWAY_COMPLETED) akan dilewati.
             Qty Lolos QC dipertahankan bila sudah &gt; 0; jika 0 diisi dari sisa setelah reject. Realisasi PO disinkronkan.
+          </div>
+        </div>
+      </DialogModal>
+
+      <DialogModal
+        open={rcvBatchOpen}
+        title="Putaway Complete Semua (RCV)"
+        description="Selesaikan semua baris antrean RCV (PENDING_QC) menjadi PUTAWAY_COMPLETED."
+        confirmLabel={rcvBatchBusy ? 'Memproses...' : 'Konfirmasi Putaway Complete Semua'}
+        cancelLabel="Batal"
+        busy={rcvBatchBusy}
+        confirmDisabled={rcvBatchBusy || filteredRcv.length === 0}
+        onClose={() => { if (!rcvBatchBusy) setRcvBatchOpen(false); }}
+        onConfirm={() => void submitRcvBatchPutawayComplete()}
+      >
+        <div style={{ display: 'grid', gap: 10, fontSize: 13, color: 'var(--text-muted)' }}>
+          <div style={{ padding: '10px 12px', border: '1px solid var(--border-subtle)', borderRadius: 10, background: 'var(--surface-muted)' }}>
+            Akan diselesaikan ke <b style={{ color: 'var(--text-main)' }}>PUTAWAY_COMPLETED</b>: <b style={{ color: 'var(--text-main)' }}>{filteredRcv.length}</b> baris antrean RCV
+            {rcvQuery.trim() ? <> sesuai pencarian <b style={{ color: 'var(--text-main)' }}>&quot;{rcvQuery.trim()}&quot;</b></> : null}.
+          </div>
+          {filteredRcv.length > 200 && (
+            <div style={{ fontSize: 11.5, color: '#D97706', fontWeight: 600 }}>
+              Antrean RCV berisi {filteredRcv.length} baris; maksimal 200 baris pertama diproses per permintaan.
+            </div>
+          )}
+          <div style={{ padding: '10px 12px', border: '1px solid var(--border-subtle)', borderRadius: 10, background: 'var(--surface-muted)', fontSize: 12, lineHeight: 1.55 }}>
+            Baris <b>PENDING_QC</b> dengan Qty Diterima 0 akan memakai <b>Qty Target</b> bila &gt; 0. Qty Lolos QC diisi dari sisa setelah reject bila masih 0.
+            Realisasi PO disinkronkan dan data stock opname tidak diubah.
           </div>
         </div>
       </DialogModal>
