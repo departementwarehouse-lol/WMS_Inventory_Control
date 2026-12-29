@@ -5,6 +5,7 @@ import * as XLSX from 'xlsx';
 import DialogModal from '@/components/ui/DialogModal';
 import SearchableSelect, { type SearchableOption } from '@/components/ui/SearchableSelect';
 import { downloadCsv } from '@/lib/import-export';
+import ExportGsheetButton from '@/components/ui/ExportGsheetButton';
 import type { ReportsDetailPayload, ReportsPayload, StockItem, WarehouseEntity } from './types';
 import { buttonGhost, buttonPrimary, inputStyle, kpiGrid, panel, tableStyle, td, th } from './shared';
 
@@ -292,7 +293,7 @@ function findCategoryForReport(key: string, groups: ReportGroup[]): string | nul
 export default function ReportsTab({
   entity, color, busy, summaryData, detailData, activeReport, onReportChange,
   month, fromDate, toDate, allDates, onMonthChange, onFromDateChange, onToDateChange, onAllDates,
-  statusFilter, onStatusChange, query, onQueryChange, kodeBarang, onKodeBarangChange, ekspedisi, onEkspedisiChange, outlet, onOutletChange, accountId, canAccessFatModule, onApplyFilters, onShow, pushToast, stockOptions,
+  statusFilter, onStatusChange, query, onQueryChange, kodeBarang, onKodeBarangChange, ekspedisi, onEkspedisiChange, outlet, onOutletChange, accountId, canAccessFatModule, canViewOpnameResults = false, onApplyFilters, onShow, pushToast, stockOptions,
 }: {
   entity: WarehouseEntity;
   color: string;
@@ -321,6 +322,7 @@ export default function ReportsTab({
   onOutletChange: (v: string) => void;
   accountId: string;
   canAccessFatModule: boolean;
+  canViewOpnameResults?: boolean;
   onApplyFilters: (filters: { month: string; from: string; to: string; allDates: boolean; status: string; q: string; kodeBarang: string; ekspedisi: string; outlet: string; accountId: string }) => void;
   onShow: () => void;
   pushToast: (tone: 'success' | 'error' | 'info' | 'warning', message: string) => void;
@@ -410,7 +412,7 @@ export default function ReportsTab({
     '',
     '*STOCK OPNAME*',
     `- Total: ${fmtNum(opname.total)} · Open: ${fmtNum(opname.open)} · Approved: ${fmtNum(opname.approved)} · Cancelled: ${fmtNum(opname.cancelled)}`,
-    `- Total selisih approved: ${fmtNum(opname.totalSelisihApproved)}`,
+    `- Total selisih approved: ${opname.totalSelisihApproved === null || opname.totalSelisihApproved === undefined ? '(terbatas)' : fmtNum(Number(opname.totalSelisihApproved))}`,
     '',
     '*PROCUREMENT*',
     `- Total dokumen: ${fmtNum(procurement.total)} · Menunggu approval: ${fmtNum(procurement.pending)}`,
@@ -422,7 +424,10 @@ export default function ReportsTab({
   ].join('\n');
 
   const detailRows = detailData?.rows ?? [];
-  const columns: Col[] = REPORT_COLUMNS[activeReport] ?? (detailRows[0] ? Object.keys(detailRows[0]).map((k) => ({ key: k, label: humanizeKey(k) })) : []);
+  const baseColumns: Col[] = REPORT_COLUMNS[activeReport] ?? (detailRows[0] ? Object.keys(detailRows[0]).map((k) => ({ key: k, label: humanizeKey(k) })) : []);
+  const columns: Col[] = (activeReport === 'opname_list' && !canViewOpnameResults)
+    ? baseColumns.filter((c) => !['stokSistem', 'selisih', 'alasanSelisih'].includes(c.key))
+    : baseColumns;
   const statusOptions = STATUS_OPTIONS[activeReport] ?? [];
   const pendingKey = pendingReport?.key ?? '';
   const pendingStatusOptions = STATUS_OPTIONS[pendingKey] ?? [];
@@ -524,7 +529,7 @@ export default function ReportsTab({
         ['Opname', 'Open', opname.open],
         ['Opname', 'Approved', opname.approved],
         ['Opname', 'Cancelled', opname.cancelled],
-        ['Opname', 'Total selisih approved', opname.totalSelisihApproved],
+        ['Opname', 'Total selisih approved', opname.totalSelisihApproved ?? ''],
         ['Procurement', 'Total', procurement.total],
         ['Procurement', 'Pending approval', procurement.pending],
         ['Procurement', 'Approved', procurement.approved],
@@ -576,7 +581,7 @@ export default function ReportsTab({
         ['Opname', 'Open', opname.open],
         ['Opname', 'Approved', opname.approved],
         ['Opname', 'Cancelled', opname.cancelled],
-        ['Opname', 'Total selisih approved', opname.totalSelisihApproved],
+        ['Opname', 'Total selisih approved', opname.totalSelisihApproved ?? ''],
         ['Procurement', 'Total', procurement.total],
         ['Procurement', 'Pending approval', procurement.pending],
         ['Procurement', 'Approved', procurement.approved],
@@ -739,6 +744,14 @@ export default function ReportsTab({
             <div className="reports-actions" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
               <button type="button" style={buttonGhost} onClick={activeReport === 'summary' ? exportSummaryCsv : exportDetailCsv} disabled={busy || (activeReport === 'summary' ? !summaryData : !detailData)}>Export CSV</button>
               <button type="button" style={buttonGhost} onClick={exportExcel} disabled={busy || (activeReport === 'summary' ? !summaryData : !detailData)}>Export Excel (.xlsx)</button>
+              <ExportGsheetButton
+                entity={entity}
+                report={activeReport}
+                filters={{ month, from: fromDate, to: toDate, allDates, status: statusFilter, q: query, kodeBarang, ekspedisi, outlet, accountId }}
+                disabled={busy || (activeReport === 'summary' ? !summaryData : !detailData)}
+                style={buttonGhost}
+                onToast={pushToast}
+              />
               <button type="button" style={buttonGhost} onClick={() => window.print()} disabled={busy}>Cetak / PDF</button>
               <button type="button" style={buttonGhost} onClick={onShow} disabled={busy}>Muat Ulang</button>
               {activeReport === 'summary' && (
@@ -754,7 +767,7 @@ export default function ReportsTab({
                   <KpiCard label="VALUASI STOK (FIFO)" value={fmtRupiah(stok.totalNilaiFifo)} sub={`${fmtNum(stok.totalSku)} SKU · ${fmtNum(stok.totalQty)} unit`} accent="var(--success)" />
                   <KpiCard label="INBOUND & QC" value={fmtNum(inbound.total)} sub={`${fmtNum(inbound.pendingQc)} menunggu QC · ${fmtNum(inbound.passed)} passed · ${fmtNum(inbound.rejected)} rejected`} accent="#D97706" />
                   <KpiCard label="OUTBOUND DO" value={fmtNum(outbound.totalDo)} sub={`KPI OTD ${fmtNum(outbound.otdPercent)}% · ${fmtNum(outbound.otdOnTime)} on-time · ${fmtNum(outbound.otdDelay)} delay`} accent="#0B419C" />
-                  <KpiCard label="STOCK OPNAME" value={fmtNum(opname.approved)} sub={`approved · selisih ${fmtNum(opname.totalSelisihApproved)} · ${fmtNum(opname.open)} open`} accent="#7C3AED" />
+                  <KpiCard label="STOCK OPNAME" value={fmtNum(opname.approved)} sub={`approved · ${opname.totalSelisihApproved === null || opname.totalSelisihApproved === undefined ? 'selisih terbatas' : `selisih ${fmtNum(Number(opname.totalSelisihApproved))}`} · ${fmtNum(opname.open)} open`} accent="#7C3AED" />
                   <KpiCard label="PROCUREMENT" value={fmtNum(procurement.total)} sub={`${fmtNum(procurement.pending)} menunggu approval · ${fmtNum(procurement.approved)} approved`} accent="#D97706" />
                 </div>
               ) : <Empty text={busy ? 'Memuat ringkasan...' : 'Belum ada data ringkasan.'} />

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import AppShell from '@/components/AppShell';
 import TablePagination, { paginate } from '@/components/ui/TablePagination';
 import { ToastBanner } from '@/components/ui/ToastBanner';
+import ExportGsheetButton from '@/components/ui/ExportGsheetButton';
 
 type SessionUser = { id: number; username: string; namaLengkap: string; role: string };
 type SoRow = {
@@ -97,9 +98,19 @@ export default function DashboardSoClient({ user }: { user: SessionUser }) {
             </label>
             <button type="button" className="wms-btn" style={{ minHeight: 38, padding: '8px 12px' }} onClick={() => void load()} disabled={loading}>{loading ? 'Memuat...' : 'Refresh'}</button>
           </div>
-          <a href={entity === 'EPIC' ? '/epic?tab=opname' : entity === 'GEA' ? '/gea?tab=opname' : '/epic?tab=opname'} className="wms-btn" style={{ minHeight: 38, padding: '8px 12px', textDecoration: 'none' }}>
-            Buka Halaman Opname
-          </a>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <ExportGsheetButton
+              entity={entity}
+              report="monitoring_so"
+              filters={{ periode, month: periode }}
+              disabled={loading}
+              className="wms-btn"
+              style={{ minHeight: 38, padding: '8px 12px' }}
+            />
+            <a href={entity === 'EPIC' ? '/epic?tab=opname' : entity === 'GEA' ? '/gea?tab=opname' : '/epic?tab=opname'} className="wms-btn" style={{ minHeight: 38, padding: '8px 12px', textDecoration: 'none' }}>
+              Buka Halaman Opname
+            </a>
+          </div>
         </div>
       </section>
 

@@ -7,6 +7,7 @@ import SearchableSelect, { type SearchableOption } from '@/components/ui/Searcha
 import type { OpnameCounts, OpnameItem, OpnameKpi, OpnamePagination, StockItem, WarehouseEntity, WorkspaceUser } from './types';
 import type { TabularRow } from '@/lib/import-export';
 import { downloadCsv, downloadXlsx } from '@/lib/import-export';
+import ExportGsheetButton from '@/components/ui/ExportGsheetButton';
 import { canCountOpname, canViewOpnameResults } from '@/lib/opname-access';
 import ImportModal from './ImportModal';
 import { Field, StatusPill, buttonGhost, buttonPrimary, formGrid, inputStyle, panel, smallBtn, tableStyle, td, th, thisMonthWita, todayWitaIso } from './shared';
@@ -434,6 +435,14 @@ export default function OpnameTab({
                   <button type="button" style={buttonGhost} onClick={() => { setDraftPeriod(periode); setDraftStatus(statusFilter); setDraftQuery(query); setFilterOpen(true); }}>Filter</button>
                   <button type="button" style={buttonGhost} onClick={() => exportRows('csv')} disabled={rows.length === 0}>Export CSV</button>
                   <button type="button" style={buttonGhost} onClick={() => exportRows('xlsx')} disabled={rows.length === 0}>Export Excel (.xlsx)</button>
+                  <ExportGsheetButton
+                    entity={entity}
+                    report="opname_history"
+                    filters={{ periode, allDates, status: statusFilter, q: query }}
+                    disabled={rows.length === 0}
+                    style={buttonGhost}
+                    onToast={pushToast}
+                  />
                   <button type="button" style={buttonGhost} onClick={() => window.print()}>Cetak / PDF</button>
                 </>
               )}

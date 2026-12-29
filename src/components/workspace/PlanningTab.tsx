@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { downloadCsv, downloadXlsx, type TabularRow } from '@/lib/import-export';
+import ExportGsheetButton from '@/components/ui/ExportGsheetButton';
 import ImportModal, { type ImportResult } from './ImportModal';
 import {
   buttonGhost,
@@ -139,6 +140,14 @@ export function RopPlanningPanel({
           </div>
           <button type="button" style={buttonGhost} onClick={() => exportPlanning('csv')} disabled={planningRows.length === 0}>Export CSV</button>
           <button type="button" style={buttonGhost} onClick={() => exportPlanning('xlsx')} disabled={planningRows.length === 0}>Export Excel</button>
+          <ExportGsheetButton
+            entity={entity}
+            report="planning_rop"
+            filters={{ asOfDate: planning?.asOfDate || undefined, leadTimeDays: appliedLeadTime ? Number(appliedLeadTime) : undefined }}
+            disabled={planningRows.length === 0}
+            style={buttonGhost}
+            onToast={pushToast}
+          />
         </div>
       </div>
 
@@ -298,6 +307,14 @@ export function ProjectionPlanningPanel({
             )}
             <button type="button" style={buttonGhost} onClick={() => exportProjection('csv')} disabled={projectionRows.length === 0}>Export CSV</button>
             <button type="button" style={buttonGhost} onClick={() => exportProjection('xlsx')} disabled={projectionRows.length === 0}>Export Excel</button>
+            <ExportGsheetButton
+              entity={entity}
+              report="planning_projection"
+              filters={{ periode: projectionPeriode, month: projectionPeriode }}
+              disabled={projectionRows.length === 0}
+              style={buttonGhost}
+              onToast={pushToast}
+            />
           </div>
         </div>
 

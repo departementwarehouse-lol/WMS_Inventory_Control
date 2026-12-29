@@ -5,6 +5,7 @@ import DialogModal from '@/components/ui/DialogModal';
 import TablePagination, { paginate } from '@/components/ui/TablePagination';
 import SearchableSelect, { type SearchableOption } from '@/components/ui/SearchableSelect';
 import { downloadCsv, parseTabularFile } from '@/lib/import-export';
+import ExportGsheetButton from '@/components/ui/ExportGsheetButton';
 import { normalizeNumber } from '@/lib/normalize';
 import ImportModal from './ImportModal';
 import { ProjectionPlanningPanel, RopPlanningPanel } from './PlanningTab';
@@ -583,6 +584,14 @@ export default function StockTab({
               {aksiOpen && (
                 <div style={menuBox}>
                   <button type="button" style={menuItem} onClick={onExportCsv}>Export Data Stok (CSV)</button>
+                  <ExportGsheetButton
+                    entity={entity}
+                    report="stock_summary"
+                    filters={{ from: fromDate, to: toDate }}
+                    label="Export ke Google Sheets"
+                    style={menuItem}
+                    onToast={pushToast}
+                  />
                   {manager && <button type="button" style={menuItem} onClick={() => { setAksiOpen(false); setImportOpen(true); }}>Import Data Stok (CSV/XLSX)</button>}
                   {manager && <button type="button" style={menuItem} onClick={() => { setAksiOpen(false); openHppModal(); }}>Set HPP Satuan</button>}
                   {manager && <button type="button" style={menuItem} onClick={() => openSaldoAwal()}>Set Saldo Awal</button>}

@@ -14,6 +14,7 @@ import ReportsTab from '@/components/workspace/ReportsTab';
 import FatTab from '@/components/workspace/FatTab';
 import { entityColor, entityLabel, monthRange, thisMonthWita, todayWitaIso } from '@/components/workspace/shared';
 import { canAccessFat } from '@/lib/fat-access';
+import { canViewOpnameResults } from '@/lib/opname-access';
 import type {
   DashboardAnalyticsPayload,
   PlanningPayload,
@@ -535,6 +536,7 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
           stockOptions={stock}
           accountId={reportAccountId}
           canAccessFatModule={canAccessFat(user.role)}
+          canViewOpnameResults={canViewOpnameResults(user.role)}
         />
       )}
       {tab === 'fat' && (

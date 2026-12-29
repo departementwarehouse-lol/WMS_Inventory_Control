@@ -7,6 +7,7 @@ import SearchableSelect, { type SearchableOption } from '@/components/ui/Searcha
 import type { ProcurementItem, StockItem, WarehouseEntity, WorkspaceUser } from './types';
 import type { TabularRow } from '@/lib/import-export';
 import { downloadCsv, downloadXlsx } from '@/lib/import-export';
+import ExportGsheetButton from '@/components/ui/ExportGsheetButton';
 import ImportModal from './ImportModal';
 import SignaturePad from './SignaturePad';
 import { Field, StatusPill, buttonGhost, buttonPrimary, formGrid, inputStyle, panel, tableStyle, td, th, todayWitaIso } from './shared';
@@ -744,6 +745,13 @@ export default function ProcurementTab({
                 <>
                   <button style={buttonGhost} onClick={exportRowsCsv} type="button">Export CSV</button>
                   <button style={buttonGhost} onClick={exportRowsXlsx} type="button">Export Excel (.xlsx)</button>
+                  <ExportGsheetButton
+                    entity={entity}
+                    report="procurement_history"
+                    filters={{ status: historyFilter === 'ALL_HISTORY' ? '' : historyFilter, q: query }}
+                    style={buttonGhost}
+                    onToast={pushToast}
+                  />
                   <button style={buttonGhost} onClick={printRows} type="button">Cetak / PDF</button>
                 </>
               )}

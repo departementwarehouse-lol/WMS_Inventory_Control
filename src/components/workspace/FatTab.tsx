@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import DialogModal from '@/components/ui/DialogModal';
 import SearchableSelect, { type SearchableOption } from '@/components/ui/SearchableSelect';
 import { downloadCsv } from '@/lib/import-export';
+import ExportGsheetButton from '@/components/ui/ExportGsheetButton';
 import ImportModal from './ImportModal';
 import type { WarehouseEntity, WorkspaceUser } from './types';
 import { Field, StatusPill, buttonGhost, buttonPrimary, formGrid, inputStyle, panel, smallBtn, tableStyle, td, th, todayWitaIso } from './shared';
@@ -800,6 +801,14 @@ export default function FatTab({
               <button type="button" style={buttonGhost} onClick={() => { setTaxFilterDraft(taxFilters); setTaxFilterOpen(true); }}>Filter</button>
               <button type="button" style={buttonGhost} onClick={() => setTaxImportOpen(true)}>Import Pajak / NSFP</button>
               <button type="button" style={buttonGhost} onClick={exportTaxCsv} disabled={taxRecords.length === 0}>Export CSV (Format e-Faktur)</button>
+              <ExportGsheetButton
+                entity={entity}
+                report="fat_tax"
+                filters={{ month: taxFilters.month }}
+                disabled={taxRecords.length === 0}
+                style={buttonGhost}
+                onToast={pushToast}
+              />
             </div>
           </div>
 
