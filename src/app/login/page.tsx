@@ -17,8 +17,16 @@ function sanitizeNext(value: string | null): string | null {
   const v = value.trim();
   if (!v.startsWith('/')) return null;
   if (v.startsWith('//')) return null;
+  if (v.includes('\\')) return null;
+  const qIndex = v.indexOf('?');
+  const pathOnly = qIndex >= 0 ? v.slice(0, qIndex) : v;
+  if (pathOnly === '/m') {
+    const query = qIndex >= 0 ? v.slice(qIndex + 1) : '';
+    const entity = String(new URLSearchParams(query).get('entity') ?? '').trim().toUpperCase();
+    if (entity === 'EPIC' || entity === 'GEA') return `/m?entity=${entity}`;
+    return '/m';
+  }
   const allowed = new Set(['/', '/overview', '/epic', '/gea', '/hr-watchlist', '/users']);
-  const pathOnly = v.split('?')[0];
   return allowed.has(pathOnly) ? v : null;
 }
 
@@ -30,10 +38,15 @@ function normalizeTargetEntity(value: string | null): LoginTargetEntity | null {
 
 function targetEntityFromNext(next: string | null): LoginTargetEntity | null {
   if (!next) return null;
-  const pathOnly = next.split('?')[0];
+  const [pathOnly, query = ''] = next.split('?');
   if (pathOnly === '/epic') return 'EPIC';
   if (pathOnly === '/gea') return 'GEA';
   if (pathOnly === '/overview') return 'OVERVIEW';
+  if (pathOnly === '/m') {
+    const entity = String(new URLSearchParams(query).get('entity') ?? '').trim().toUpperCase();
+    if (entity === 'EPIC') return 'EPIC';
+    if (entity === 'GEA') return 'GEA';
+  }
   return null;
 }
 
@@ -59,10 +72,15 @@ function scopeDefaultPath(scopeRaw: string | undefined): string {
 function isAllowedNext(next: string, scopeRaw: string | undefined): boolean {
   const scope = String(scopeRaw || 'ALL').toUpperCase();
   const pathOnly = next.split('?')[0];
+  if (pathOnly === '/m') return scope === 'ALL' || scope === 'EPIC' || scope === 'GEA';
   if (pathOnly === '/epic') return scope === 'ALL' || scope === 'EPIC';
   if (pathOnly === '/gea') return scope === 'ALL' || scope === 'GEA';
   if (pathOnly === '/overview') return scope === 'ALL';
   return pathOnly === '/' || pathOnly === '/hr-watchlist' || pathOnly === '/users';
+}
+
+function isMobileNextPath(next: string | null): boolean {
+  return !!next && next.split('?')[0] === '/m';
 }
 
 function resolvePostLoginPath(next: string | null, scopeRaw: string | undefined, target: LoginTargetEntity | null): { path: string; notice: string | null } {
@@ -88,6 +106,7 @@ function LoginPageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const nextParam = sanitizeNext(searchParams.get('next'));
+  const isMobileNext = isMobileNextPath(nextParam);
   const denied = searchParams.get('denied');
 
   const initialTarget = normalizeTargetEntity(searchParams.get('entity')) || targetEntityFromNext(nextParam);
@@ -152,6 +171,13 @@ function LoginPageInner() {
     setError(null);
     setNotice(null);
     setSelectedTarget(target);
+    if (isMobileNext) {
+      const params = new URLSearchParams();
+      params.set('entity', target);
+      params.set('next', nextParam || '/m');
+      router.replace(`/login?${params.toString()}`);
+      return;
+    }
     const next = targetEntityToPath(target);
     router.replace(`/login?entity=${target}&next=${encodeURIComponent(next)}`);
   }
@@ -160,13 +186,13 @@ function LoginPageInner() {
     e.preventDefault();
     setError(null);
     setNotice(null);
-    if (!selectedTarget) { setError('Pilih portal tujuan terlebih dahulu.'); return; }
+    if (!selectedTarget && !isMobileNext) { setError('Pilih portal tujuan terlebih dahulu.'); return; }
     setLoading(true);
     try {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, password, targetEntity: selectedTarget }),
+        body: JSON.stringify(isMobileNext ? { username, password } : { username, password, targetEntity: selectedTarget }),
       });
       const data = (await res.json()) as LoginResponse;
       if (!res.ok || !data.ok) { setError((!data.ok && data.error) || 'Username atau password salah.'); return; }

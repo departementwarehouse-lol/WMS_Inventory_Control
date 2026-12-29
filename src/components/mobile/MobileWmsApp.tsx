@@ -162,6 +162,7 @@ export default function MobileWmsApp({
   const [soLookupError, setSoLookupError] = useState<string | null>(null);
 
   const [saving, setSaving] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
   const [sheetError, setSheetError] = useState<string | null>(null);
   const [soError, setSoError] = useState<string | null>(null);
 
@@ -180,7 +181,7 @@ export default function MobileWmsApp({
   const fetchJson = useCallback(async (url: string, init?: RequestInit) => {
     const res = await fetch(url, { cache: 'no-store', ...init });
     if (res.status === 401) {
-      router.push('/login');
+      router.replace('/login?next=/m');
       throw new Error('Sesi habis. Silakan login kembali.');
     }
     const json = await res.json().catch(() => ({}));
@@ -269,7 +270,7 @@ export default function MobileWmsApp({
           signal: controller.signal,
         });
         if (res.status === 401) {
-          router.push('/login');
+          router.replace('/login?next=/m');
           throw new Error('Sesi habis. Silakan login kembali.');
         }
         const json = await res.json().catch(() => ({}));
@@ -557,6 +558,20 @@ export default function MobileWmsApp({
     }
   }
 
+  async function handleLogout() {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      await fetch('/api/auth/logout', { method: 'POST' });
+    } catch {
+      /* tetap arahkan ke halaman login mobile */
+    } finally {
+      router.replace('/login?next=/m');
+      router.refresh();
+      setLoggingOut(false);
+    }
+  }
+
   return (
     <div data-entity-theme={entity === 'EPIC' ? 'epic' : 'gea'} style={{ minHeight: '100vh', background: 'var(--bg-app)', color: 'var(--text-main)', paddingBottom: 92 }}>
       <header style={{ position: 'sticky', top: 0, zIndex: 40, background: 'var(--surface)', borderTop: '3px solid var(--brand-primary)', borderBottom: '1px solid var(--border-subtle)', padding: '12px 14px' }}>
@@ -579,12 +594,20 @@ export default function MobileWmsApp({
               <div style={{ fontSize: 10.5, color: 'var(--text-subtle)', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{user.namaLengkap} · {user.role}</div>
             </div>
           </div>
-          <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
-            <button type="button" onClick={() => openScanner('header')} style={{ ...btnGhost, color: 'var(--brand-primary)', borderColor: 'var(--brand-border)', background: 'var(--brand-soft)', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              <ScanIcon size={15} />
+          <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
+            <button type="button" onClick={() => openScanner('header')} style={{ ...btnGhost, minHeight: 34, padding: '6px 8px', fontSize: 11, color: 'var(--brand-primary)', borderColor: 'var(--brand-border)', background: 'var(--brand-soft)', display: 'inline-flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' }}>
+              <ScanIcon size={14} />
               Scan
             </button>
-            <a href={`/${entity.toLowerCase()}`} style={{ ...btnGhost, textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}>Desktop</a>
+            <a href={`/${entity.toLowerCase()}`} style={{ ...btnGhost, minHeight: 34, padding: '6px 8px', fontSize: 11, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', whiteSpace: 'nowrap' }}>Desktop</a>
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              disabled={loggingOut}
+              style={{ ...btnGhost, minHeight: 34, padding: '6px 8px', fontSize: 11, color: 'var(--danger)', borderColor: 'color-mix(in srgb, var(--danger) 35%, transparent)', whiteSpace: 'nowrap', opacity: loggingOut ? 0.6 : 1 }}
+            >
+              {loggingOut ? '...' : 'Logout'}
+            </button>
           </div>
         </div>
         {allowedEntities.length > 1 && (
