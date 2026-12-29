@@ -135,9 +135,11 @@ export default function InboundTab({
   const [batchOpen, setBatchOpen] = useState(false);
   const [batchBusy, setBatchBusy] = useState(false);
   const [batchTanggal, setBatchTanggal] = useState(todayWitaIso());
+  const [batchNomorPo, setBatchNomorPo] = useState('');
   const [rcvBatchOpen, setRcvBatchOpen] = useState(false);
   const [rcvBatchBusy, setRcvBatchBusy] = useState(false);
   const [rcvBatchTanggal, setRcvBatchTanggal] = useState(todayWitaIso());
+  const [rcvBatchNomorPo, setRcvBatchNomorPo] = useState('');
   const [rcvBatchNotice, setRcvBatchNotice] = useState<{ tone: 'success' | 'error'; message: string } | null>(null);
   useEffect(() => { setPage(1); }, [query, rows, hubView]);
 
@@ -256,7 +258,22 @@ export default function InboundTab({
     return qcQueue.filter((r) => `${r.kodeBarang} ${r.namaBarang || ''} ${r.noDokumen} ${r.supplier || ''}`.toLowerCase().includes(q));
   }, [qcQueue, qcQuery]);
 
-  const batchCandidates = useMemo(() => filteredQcQueue.slice(0, 200), [filteredQcQueue]);
+  const batchPoOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const r of filteredQcQueue) {
+      const po = String(r.noDokumen || '').trim();
+      if (po) set.add(po);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'id'));
+  }, [filteredQcQueue]);
+
+  const batchScopedQueue = useMemo(() => {
+    const po = batchNomorPo.trim().toUpperCase();
+    if (!po) return filteredQcQueue;
+    return filteredQcQueue.filter((r) => String(r.noDokumen || '').trim().toUpperCase() === po);
+  }, [filteredQcQueue, batchNomorPo]);
+
+  const batchCandidates = useMemo(() => batchScopedQueue.slice(0, 200), [batchScopedQueue]);
 
   async function submitBatchPutawayComplete() {
     if (batchCandidates.length === 0) { setBatchOpen(false); return; }
@@ -269,6 +286,7 @@ export default function InboundTab({
           action: 'batch_putaway_complete',
           ids: batchCandidates.map((r) => r.id),
           tanggalPutaway: batchTanggal,
+          ...(batchNomorPo.trim() ? { nomorPo: batchNomorPo.trim() } : {}),
         }),
       });
       const json = await res.json().catch(() => ({}));
@@ -297,8 +315,23 @@ export default function InboundTab({
     return rcvRows.filter((r) => `${r.kodeBarang} ${r.namaBarang || ''} ${r.noDokumen} ${r.supplier || ''}`.toLowerCase().includes(q));
   }, [rcvRows, rcvQuery]);
 
+  const rcvPoOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const r of filteredRcv) {
+      const po = String(r.noDokumen || '').trim();
+      if (po) set.add(po);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'id'));
+  }, [filteredRcv]);
+
+  const rcvScopedQueue = useMemo(() => {
+    const po = rcvBatchNomorPo.trim().toUpperCase();
+    if (!po) return filteredRcv;
+    return filteredRcv.filter((r) => String(r.noDokumen || '').trim().toUpperCase() === po);
+  }, [filteredRcv, rcvBatchNomorPo]);
+
   async function submitRcvBatchPutawayComplete() {
-    if (filteredRcv.length === 0) { setRcvBatchOpen(false); return; }
+    if (rcvScopedQueue.length === 0) { setRcvBatchOpen(false); return; }
     setRcvBatchBusy(true);
     try {
       const res = await fetch(`/api/warehouse/${entity.toLowerCase()}/inbound`, {
@@ -310,6 +343,7 @@ export default function InboundTab({
           includePendingQc: true,
           q: rcvQuery.trim(),
           tanggalPutaway: rcvBatchTanggal,
+          ...(rcvBatchNomorPo.trim() ? { nomorPo: rcvBatchNomorPo.trim() } : {}),
           ...(fromDate ? { from: fromDate } : {}),
           ...(toDate ? { to: toDate } : {}),
         }),
@@ -479,7 +513,7 @@ export default function InboundTab({
                 <button
                   type="button"
                   style={buttonPrimary(color)}
-                  onClick={() => { setRcvBatchTanggal(todayWitaIso()); setRcvBatchOpen(true); }}
+                  onClick={() => { setRcvBatchTanggal(todayWitaIso()); setRcvBatchNomorPo(''); setRcvBatchOpen(true); }}
                   disabled={busy || rcvBatchBusy || filteredRcv.length === 0}
                   title="Selesaikan semua antrean RCV (PENDING_QC) menjadi PUTAWAY_COMPLETED"
                 >
@@ -525,7 +559,7 @@ export default function InboundTab({
                 <button
                   type="button"
                   style={buttonPrimary(color)}
-                  onClick={() => { setBatchTanggal(todayWitaIso()); setBatchOpen(true); }}
+                  onClick={() => { setBatchTanggal(todayWitaIso()); setBatchNomorPo(''); setBatchOpen(true); }}
                   disabled={busy || batchBusy || qcLoading || batchCandidates.length === 0}
                   title="Proses semua baris antrean QC & Putaway yang valid"
                 >
@@ -870,13 +904,23 @@ export default function InboundTab({
             Tanggal Putaway
             <input type="date" style={inputStyle} value={batchTanggal} onChange={(e) => setBatchTanggal(e.target.value)} />
           </label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--text-muted)', fontWeight: 600 }}>
+            No. PO (Opsional)
+            <select style={inputStyle} value={batchNomorPo} onChange={(e) => setBatchNomorPo(e.target.value)}>
+              <option value="">Semua No. PO</option>
+              {batchPoOptions.map((po) => (
+                <option key={po} value={po}>{po}</option>
+              ))}
+            </select>
+          </label>
           <div style={{ padding: '10px 12px', border: '1px solid var(--border-subtle)', borderRadius: 10, background: 'var(--surface-muted)' }}>
             Akan diproses: <b style={{ color: 'var(--text-main)' }}>{batchCandidates.length}</b> baris antrean QC &amp; Putaway
+            {batchNomorPo ? <> untuk No. PO <b style={{ color: 'var(--text-main)' }}>{batchNomorPo}</b></> : null}
             {qcQuery.trim() ? <> sesuai pencarian <b style={{ color: 'var(--text-main)' }}>&quot;{qcQuery.trim()}&quot;</b></> : null}.
           </div>
-          {filteredQcQueue.length > 200 && (
+          {batchScopedQueue.length > 200 && (
             <div style={{ fontSize: 11.5, color: '#D97706', fontWeight: 600 }}>
-              Antrean aktif berisi {filteredQcQueue.length} baris; maksimal 200 baris pertama diproses per permintaan.
+              Antrean aktif berisi {batchScopedQueue.length} baris; maksimal 200 baris pertama diproses per permintaan.
             </div>
           )}
           <div style={{ padding: '10px 12px', border: '1px solid var(--border-subtle)', borderRadius: 10, background: 'var(--surface-muted)', fontSize: 12, lineHeight: 1.55 }}>
@@ -894,7 +938,7 @@ export default function InboundTab({
         confirmLabel={rcvBatchBusy ? 'Memproses...' : 'Konfirmasi Putaway Complete Semua'}
         cancelLabel="Batal"
         busy={rcvBatchBusy}
-        confirmDisabled={rcvBatchBusy || filteredRcv.length === 0}
+        confirmDisabled={rcvBatchBusy || rcvScopedQueue.length === 0}
         onClose={() => { if (!rcvBatchBusy) setRcvBatchOpen(false); }}
         onConfirm={() => void submitRcvBatchPutawayComplete()}
       >
@@ -903,13 +947,23 @@ export default function InboundTab({
             Tanggal Putaway
             <input type="date" style={inputStyle} value={rcvBatchTanggal} onChange={(e) => setRcvBatchTanggal(e.target.value)} />
           </label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--text-muted)', fontWeight: 600 }}>
+            No. PO (Opsional)
+            <select style={inputStyle} value={rcvBatchNomorPo} onChange={(e) => setRcvBatchNomorPo(e.target.value)}>
+              <option value="">Semua No. PO</option>
+              {rcvPoOptions.map((po) => (
+                <option key={po} value={po}>{po}</option>
+              ))}
+            </select>
+          </label>
           <div style={{ padding: '10px 12px', border: '1px solid var(--border-subtle)', borderRadius: 10, background: 'var(--surface-muted)' }}>
-            Akan diselesaikan ke <b style={{ color: 'var(--text-main)' }}>PUTAWAY_COMPLETED</b>: <b style={{ color: 'var(--text-main)' }}>{filteredRcv.length}</b> baris antrean RCV
+            Akan diselesaikan ke <b style={{ color: 'var(--text-main)' }}>PUTAWAY_COMPLETED</b>: <b style={{ color: 'var(--text-main)' }}>{rcvScopedQueue.length}</b> baris antrean RCV
+            {rcvBatchNomorPo ? <> untuk No. PO <b style={{ color: 'var(--text-main)' }}>{rcvBatchNomorPo}</b></> : null}
             {rcvQuery.trim() ? <> sesuai pencarian <b style={{ color: 'var(--text-main)' }}>&quot;{rcvQuery.trim()}&quot;</b></> : null}.
           </div>
-          {filteredRcv.length > 200 && (
+          {rcvScopedQueue.length > 200 && (
             <div style={{ fontSize: 11.5, color: '#D97706', fontWeight: 600 }}>
-              Antrean RCV berisi {filteredRcv.length} baris; maksimal 200 baris pertama diproses per permintaan.
+              Antrean RCV berisi {rcvScopedQueue.length} baris; maksimal 200 baris pertama diproses per permintaan.
             </div>
           )}
           <div style={{ padding: '10px 12px', border: '1px solid var(--border-subtle)', borderRadius: 10, background: 'var(--surface-muted)', fontSize: 12, lineHeight: 1.55 }}>

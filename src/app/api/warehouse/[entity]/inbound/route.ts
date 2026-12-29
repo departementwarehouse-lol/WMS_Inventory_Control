@@ -360,6 +360,7 @@ export async function PATCH(
       const rawIds = Array.isArray(body.ids) ? body.ids : null;
       const allMatching = body.allMatching === true;
       const includePendingQc = body.includePendingQc === true;
+      const nomorPo = body.nomorPo === undefined || body.nomorPo === null ? '' : String(body.nomorPo).trim();
       const tanggalPutawayRaw = body.tanggalPutaway === undefined || body.tanggalPutaway === null
         ? ''
         : String(body.tanggalPutaway).trim();
@@ -395,6 +396,9 @@ export async function PATCH(
         const conds: any[] = [];
         if (fromRaw) conds.push(gte(inboundLog.tanggal, fromRaw));
         if (toRaw) conds.push(lte(inboundLog.tanggal, toRaw));
+        if (nomorPo) {
+          conds.push(sql`upper(trim(${inboundLog.noDokumen})) = ${nomorPo.toUpperCase()}`);
+        }
         if (includePendingQc) {
           // RCV view: also include all PENDING_QC rows; rows without qtyDiterima/qtyTarget are skipped in the loop.
           conds.push(sql`(
