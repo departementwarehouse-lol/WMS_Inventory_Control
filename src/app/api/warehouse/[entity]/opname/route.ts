@@ -34,14 +34,18 @@ type OpnameResponseRow = {
 };
 
 function serializeOpnameRow<T extends OpnameResponseRow>(row: T, canViewResults: boolean) {
+  const status = String(row.statusRekonsiliasi ?? '').trim().toUpperCase();
   const isCounted = isRowCounted(row.statusRekonsiliasi);
+  const selisihNum = row.selisih === null || row.selisih === undefined ? null : toNum(row.selisih);
+  const hasDiscrepancy = status === 'DISCREPANCY' || (isCounted && selisihNum !== null && selisihNum !== 0);
   return {
     ...row,
     isCounted,
+    hasDiscrepancy,
     stokSistem: canViewResults ? toNum(row.stokSistem) : null,
     // Blind count: hasil fisik perintah SO yang belum dihitung tidak boleh bocor ke non-supervisor.
     stokFisik: isCounted || canViewResults ? toNum(row.stokFisik) : null,
-    selisih: canViewResults ? toNum(row.selisih) : null,
+    selisih: canViewResults ? selisihNum : null,
     picDiscrep: row.picDiscrep ?? null,
     tanggalDiscrep: row.tanggalDiscrep ?? null,
   };
@@ -463,7 +467,11 @@ export async function PATCH(
 
     const action = String(body.action ?? '').trim().toUpperCase();
     const canViewResults = canViewOpnameResults(session.role);
-    if (action === 'EDIT') {
+    if (action === 'CANCEL_APPROVE') {
+      if (!canViewResults) {
+        return jsonError('Hanya SPV/HOD yang dapat membatalkan approve.', 403);
+      }
+    } else if (action === 'EDIT') {
       if (!canCountOpname(session.role)) {
         return jsonError('Akses ditolak. Role Anda tidak dapat menginput hasil hitung fisik stock opname.', 403);
       }
@@ -476,10 +484,11 @@ export async function PATCH(
     if (!row) return jsonError('Data opname tidak ditemukan.', 404);
     const currentStatus = String(row.statusRekonsiliasi).toUpperCase();
     const isEditAction = action === 'EDIT';
-    const editableStatuses = isEditAction ? ['OPEN', 'PENDING', 'DISCREPANCY'] : ['OPEN', 'PENDING'];
+    const isCancelApprove = action === 'CANCEL_APPROVE';
+    const editableStatuses = isEditAction ? ['OPEN', 'PENDING', 'DISCREPANCY'] : isCancelApprove ? ['APPROVED'] : ['OPEN', 'PENDING'];
     if (!editableStatuses.includes(currentStatus)) {
-      if (isEditAction) {
-        return jsonError(`Opname sudah berstatus ${row.statusRekonsiliasi}, tidak bisa diubah.`, 409);
+      if (isCancelApprove) {
+        return jsonError(`Hanya baris berstatus APPROVED yang dapat dibatalkan approve (status saat ini: ${currentStatus || '-'}).`, 400);
       }
       return jsonError(`Opname sudah berstatus ${row.statusRekonsiliasi}, tidak bisa diubah.`, 409);
     }
@@ -505,16 +514,29 @@ export async function PATCH(
     if (isEditAction) {
       const stokFisik = normalizeNumber(body.stokFisik, NaN);
       if (!Number.isFinite(stokFisik) || stokFisik < 0) return jsonError('stokFisik harus berupa angka >= 0.');
-      const isDiscrepRecount = currentStatus === 'DISCREPANCY';
+      const countedBefore = isRowCounted(currentStatus);
+      const hasDiscrepancy = currentStatus === 'DISCREPANCY' || (countedBefore && toNum(row.selisih) !== 0);
+      const isDiscrepRecount = hasDiscrepancy;
       const updated = await db.update(stockOpname).set({
         stokFisik: String(stokFisik),
         selisih: String(stokFisik - toNum(row.stokSistem)),
         statusRekonsiliasi: 'PENDING',
         alasanSelisih: body.alasanSelisih !== undefined ? (String(body.alasanSelisih ?? '').trim() || null) : row.alasanSelisih,
-        // DISCREPANCY recount: PIC awal dipertahankan, PIC discrep dicatat terpisah.
+        // DISCREPANCY/selisih recount: PIC awal dipertahankan, PIC discrep dicatat terpisah.
         pic: isDiscrepRecount ? row.pic : actor,
         picDiscrep: isDiscrepRecount ? actor : row.picDiscrep,
         tanggalDiscrep: isDiscrepRecount ? new Date() : row.tanggalDiscrep,
+      }).where(eq(stockOpname.id, id)).returning(returningShape);
+      const updatedRow = updated[0];
+      return NextResponse.json({ ok: true, entity, row: updatedRow ? serializeOpnameRow(updatedRow, canViewResults) : null });
+    }
+
+    if (isCancelApprove) {
+      const updated = await db.update(stockOpname).set({
+        statusRekonsiliasi: 'PENDING',
+        // Kosongkan metadata approval agar siap direview ulang oleh SPV/HOD.
+        alasanSelisih: null,
+        pic: actor,
       }).where(eq(stockOpname.id, id)).returning(returningShape);
       const updatedRow = updated[0];
       return NextResponse.json({ ok: true, entity, row: updatedRow ? serializeOpnameRow(updatedRow, canViewResults) : null });

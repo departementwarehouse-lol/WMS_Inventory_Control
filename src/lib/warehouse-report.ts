@@ -490,7 +490,15 @@ export async function buildWarehouseReport(
         }
 
         case 'opname_discrep': {
-          const conds = [...opnameFilterConds(), or(eq(stockOpname.statusRekonsiliasi, 'DISCREPANCY'), sql`${stockOpname.picDiscrep} is not null`)!];
+          const discrepWhere = and(
+            or(
+              sql`upper(trim(${stockOpname.statusRekonsiliasi})) = 'DISCREPANCY'`,
+              sql`${stockOpname.picDiscrep} is not null`,
+              and(sql`upper(trim(${stockOpname.statusRekonsiliasi})) <> 'OPEN'`, sql`${stockOpname.selisih} <> 0`)
+            )!,
+            sql`upper(trim(${stockOpname.statusRekonsiliasi})) not in ('CANCELLED', 'REJECTED')`
+          )!;
+          const conds = [...opnameFilterConds(), discrepWhere];
           if (q) conds.push(or(ilike(stockOpname.kodeBarang, like), ilike(stockOpname.namaBarang, like), ilike(stockOpname.pic, like), ilike(stockOpname.picDiscrep, like))!);
           const [rows, agg] = await Promise.all([
             db.select({ periode: stockOpname.periode, tanggalSo: stockOpname.tanggalSo, kodeBarang: stockOpname.kodeBarang, namaBarang: stockOpname.namaBarang, stokSistem: stockOpname.stokSistem, stokFisik: stockOpname.stokFisik, selisih: stockOpname.selisih, statusRekonsiliasi: stockOpname.statusRekonsiliasi, alasanSelisih: stockOpname.alasanSelisih, pic: stockOpname.pic, picDiscrep: stockOpname.picDiscrep }).from(stockOpname).where(conds.length ? and(...conds) : undefined).orderBy(desc(stockOpname.tanggalSo), desc(stockOpname.id)).limit(limit),
@@ -498,7 +506,7 @@ export async function buildWarehouseReport(
               total: sql<number>`count(*)::int`,
               discrep: sql<number>`(count(*) filter (where upper(trim(${stockOpname.statusRekonsiliasi})) = 'DISCREPANCY'))::int`,
               recountPending: sql<number>`(count(*) filter (where upper(trim(${stockOpname.statusRekonsiliasi})) = 'PENDING' and ${stockOpname.picDiscrep} is not null))::int`,
-            }).from(stockOpname).where(whereOf([...opnameFilterConds(), or(eq(stockOpname.statusRekonsiliasi, 'DISCREPANCY'), sql`${stockOpname.picDiscrep} is not null`)!])),
+            }).from(stockOpname).where(whereOf([...opnameFilterConds(), discrepWhere])),
           ]);
           const canViewOpname = canViewOpnameResults(session.role);
           return NextResponse.json({

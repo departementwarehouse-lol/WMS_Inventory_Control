@@ -342,6 +342,19 @@ export default function OpnameTab({
     finally { setActionBusy(false); }
   }
 
+  async function submitCancelApprove(row: OpnameItem) {
+    if (!canViewResults) return;
+    const ok = window.confirm(`Batalkan status APPROVED untuk SKU ${row.kodeBarang} dan kembalikan ke PENDING?`);
+    if (!ok) return;
+    setActionBusy(true);
+    try {
+      await postJson(apiBase, 'PATCH', { id: row.id, action: 'CANCEL_APPROVE' });
+      pushToast('success', `Approval opname #${row.id} dibatalkan (kembali ke PENDING).`);
+      await onReload();
+    } catch (err: any) { pushToast('error', err.message || 'Gagal membatalkan approve.'); }
+    finally { setActionBusy(false); }
+  }
+
   function openImport(mode: 'perintah' | 'hasil') {
     setImportMode(mode);
     setImportOpen(true);
@@ -373,7 +386,8 @@ export default function OpnameTab({
       : [{ value: 'OPEN', label: 'Open', count: counts?.OPEN ?? 0 }, { value: 'PENDING', label: 'Pending' }];
 
   const activeChips = [entityLabel, allDates ? 'Semua Periode' : periode || 'Semua Periode', statusFilter ? `Status: ${statusFilter}` : 'Status: Semua', query ? `Cari: ${query}` : null].filter((c): c is string => Boolean(c));
-  const tableColSpan = 6 + (canViewResults ? 2 : 0) + (view !== 'riwayat' ? 1 : 0);
+  const showActionCol = view !== 'riwayat' || (view === 'riwayat' && canViewResults);
+  const tableColSpan = 6 + (canViewResults ? 2 : 0) + (showActionCol ? 1 : 0);
 
   return (
     <section style={{ marginTop: 14 }}>
@@ -531,7 +545,7 @@ export default function OpnameTab({
                   <th style={{ ...th, textAlign: 'right' }}>Fisik</th>
                   {canViewResults && <th style={{ ...th, textAlign: 'right' }}>Selisih</th>}
                   <th style={th}>Status</th>
-                  {view !== 'riwayat' && <th style={th}>Aksi</th>}
+                  {showActionCol && <th style={th}>Aksi</th>}
                 </tr></thead>
                 <tbody>
                   {rows.length === 0 ? <tr><td style={td} colSpan={tableColSpan}><span style={{ color: 'var(--text-subtle)' }}>Belum ada data opname.</span></td></tr> : rows.map((r) => {
@@ -545,7 +559,7 @@ export default function OpnameTab({
                         <td style={numTd}>{counted ? fmtNum(r.stokFisik) : 'Belum dihitung'}</td>
                         {canViewResults && <td style={{ ...numTd, fontWeight: 700, color: selisihColor(r.selisih) }}>{fmtNum(r.selisih)}</td>}
                         <td style={td}><StatusPill status={r.statusRekonsiliasi} /></td>
-                        {view !== 'riwayat' && (
+                        {showActionCol && (
                           <td style={td}>
                             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                               {editable && canCount && (view === 'input' || (view === 'approval' && canViewResults)) && (
@@ -557,6 +571,9 @@ export default function OpnameTab({
                                   <button type="button" style={smallBtn(color)} onClick={() => { const parsed = parseCause(r.alasanSelisih); setApproveModal({ row: r, kategori: parsed.kategori, analisa: parsed.analisa }); }} disabled={busy}>Approve</button>
                                   <button type="button" style={{ ...smallBtn('var(--danger)'), color: 'var(--danger)' }} onClick={() => setCancelModal({ row: r, reason: '' })} disabled={busy}>Batal</button>
                                 </>
+                              )}
+                              {canViewResults && statusUpper === 'APPROVED' && (view === 'riwayat' || (view as View) === 'discrepancy') && (
+                                <button type="button" style={buttonGhost} onClick={() => void submitCancelApprove(r)} disabled={busy || actionBusy}>Batal Approve</button>
                               )}
                             </div>
                           </td>

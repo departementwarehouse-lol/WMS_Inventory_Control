@@ -47,6 +47,7 @@ type MobileOpnameRow = {
   selisih: number | null;
   statusRekonsiliasi: string;
   isCounted: boolean;
+  hasDiscrepancy?: boolean;
   pic: string | null;
   picDiscrep?: string | null;
   tanggalDiscrep?: string | null;
@@ -318,13 +319,16 @@ export default function MobileWmsApp({
   const qcNeedsNote = qcAdjusted && !qcNote.trim();
 
   const soUncountedCount = useMemo(() => soRows.filter((r) => !isCountedOpnameRow(r)).length, [soRows]);
-  const soDiscrepCount = useMemo(() => soRows.filter((r) => String(r.statusRekonsiliasi || '').trim().toUpperCase() === 'DISCREPANCY').length, [soRows]);
+  const soDiscrepCount = useMemo(() => soRows.filter((r) => {
+    const status = String(r.statusRekonsiliasi || '').trim().toUpperCase();
+    return status === 'DISCREPANCY' || r.hasDiscrepancy === true || Boolean(r.picDiscrep);
+  }).length, [soRows]);
   const soCountedCount = soRows.length - soUncountedCount;
   const filteredSoRows = useMemo(() => soRows.filter((r) => {
     const status = String(r.statusRekonsiliasi || '').trim().toUpperCase();
     const counted = isCountedOpnameRow(r);
-    if (soFilter === 'discrep') return status === 'DISCREPANCY';
-    if (soFilter === 'counted') return counted && status !== 'DISCREPANCY';
+    if (soFilter === 'discrep') return status === 'DISCREPANCY' || r.hasDiscrepancy === true || Boolean(r.picDiscrep);
+    if (soFilter === 'counted') return counted && !(status === 'DISCREPANCY' || r.hasDiscrepancy === true);
     if (soFilter === 'uncounted') return !counted;
     return true;
   }), [soRows, soFilter]);
