@@ -304,11 +304,90 @@ export async function POST(
     const sku = skuRows[0];
     if (!sku) return jsonError(`SKU ${kodeBarang} tidak ditemukan.`, 404);
 
+    const pic = session.namaLengkap || session.username;
+    const canViewResults = canViewOpnameResults(session.role);
+    const returningShape = {
+      id: stockOpname.id,
+      periode: stockOpname.periode,
+      tanggalSo: stockOpname.tanggalSo,
+      kodeBarang: stockOpname.kodeBarang,
+      namaBarang: stockOpname.namaBarang,
+      stokSistem: stockOpname.stokSistem,
+      stokFisik: stockOpname.stokFisik,
+      selisih: stockOpname.selisih,
+      statusRekonsiliasi: stockOpname.statusRekonsiliasi,
+      alasanSelisih: stockOpname.alasanSelisih,
+      pic: stockOpname.pic,
+    };
+
+    // Anti double-count untuk mode hitung fisik: cek kombinasi periode + tanggalSO + SKU.
+    if (!isOrderMode) {
+      const existingRows = await db
+        .select()
+        .from(stockOpname)
+        .where(and(
+          eq(stockOpname.periode, periode),
+          eq(stockOpname.tanggalSo, tanggalSo),
+          sql`upper(trim(${stockOpname.kodeBarang})) = ${kodeBarang.toUpperCase()}`,
+        ))
+        .orderBy(desc(stockOpname.id));
+
+      const openRow = existingRows.find((r) => String(r.statusRekonsiliasi || '').trim().toUpperCase() === 'OPEN');
+      if (openRow) {
+        const updated = await db.update(stockOpname).set({
+          stokFisik: String(stokFisik),
+          selisih: String(stokFisik - toNum(openRow.stokSistem)),
+          statusRekonsiliasi: 'PENDING',
+          alasanSelisih: body.alasanSelisih !== undefined ? alasanSelisih : openRow.alasanSelisih,
+          pic,
+        }).where(eq(stockOpname.id, openRow.id)).returning(returningShape);
+        const updatedRow = updated[0];
+        return NextResponse.json({
+          ok: true,
+          entity,
+          row: updatedRow ? serializeOpnameRow(updatedRow, canViewResults) : null,
+        });
+      }
+
+      const pendingRow = existingRows.find((r) => String(r.statusRekonsiliasi || '').trim().toUpperCase() === 'PENDING');
+      if (pendingRow) {
+        if (body.allowUpdate !== true) {
+          return NextResponse.json({
+            ok: false,
+            code: 'ALREADY_COUNTED',
+            error: 'SKU sudah dihitung, update penghitungan?',
+            existingId: pendingRow.id,
+            stokFisik: toNum(pendingRow.stokFisik),
+          }, { status: 409 });
+        }
+        const updated = await db.update(stockOpname).set({
+          stokFisik: String(stokFisik),
+          selisih: String(stokFisik - toNum(pendingRow.stokSistem)),
+          statusRekonsiliasi: 'PENDING',
+          alasanSelisih: body.alasanSelisih !== undefined ? alasanSelisih : pendingRow.alasanSelisih,
+          pic,
+        }).where(eq(stockOpname.id, pendingRow.id)).returning(returningShape);
+        const updatedRow = updated[0];
+        return NextResponse.json({
+          ok: true,
+          entity,
+          row: updatedRow ? serializeOpnameRow(updatedRow, canViewResults) : null,
+        });
+      }
+
+      if (existingRows.length > 0) {
+        return NextResponse.json({
+          ok: false,
+          code: 'ALREADY_REVIEWED',
+          error: 'SKU ini sudah direview SPV dan tidak dapat dihitung ulang dari mobile.',
+        }, { status: 409 });
+      }
+    }
+
     // Stok sistem dihitung server-side per tanggal SO (tidak mempercayai input client).
     const stokSistem = await computeStokSistemAt(db, kodeBarang, tanggalSo);
     const selisih = isOrderMode ? 0 : stokFisik - stokSistem;
     const namaBarang = String(body.namaBarang ?? '').trim() || sku.namaBarang;
-    const pic = session.namaLengkap || session.username;
 
     const inserted = await db.insert(stockOpname).values({
       periode,
@@ -321,25 +400,13 @@ export async function POST(
       statusRekonsiliasi: isOrderMode ? 'OPEN' : 'PENDING',
       alasanSelisih,
       pic,
-    }).returning({
-      id: stockOpname.id,
-      periode: stockOpname.periode,
-      tanggalSo: stockOpname.tanggalSo,
-      kodeBarang: stockOpname.kodeBarang,
-      namaBarang: stockOpname.namaBarang,
-      stokSistem: stockOpname.stokSistem,
-      stokFisik: stockOpname.stokFisik,
-      selisih: stockOpname.selisih,
-      statusRekonsiliasi: stockOpname.statusRekonsiliasi,
-      alasanSelisih: stockOpname.alasanSelisih,
-      pic: stockOpname.pic,
-    });
+    }).returning(returningShape);
 
     const row = inserted[0];
     return NextResponse.json({
       ok: true,
       entity,
-      row: row ? serializeOpnameRow(row, canViewOpnameResults(session.role)) : null,
+      row: row ? serializeOpnameRow(row, canViewResults) : null,
     }, { status: 201 });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error';

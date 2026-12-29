@@ -73,6 +73,12 @@ function isCountedOpnameRow(row: Pick<MobileOpnameRow, 'isCounted' | 'statusReko
   return String(row.statusRekonsiliasi || '').trim().toUpperCase() !== 'OPEN';
 }
 
+function normalizeSku(value: string | null | undefined): string {
+  return String(value || '').trim().toUpperCase();
+}
+
+const FINAL_SO_STATUSES = new Set(['APPROVED', 'DISCREPANCY', 'REJECTED', 'CANCELLED']);
+
 const SO_FILTERS: Array<{ key: SoFilter; label: string }> = [
   { key: 'uncounted', label: 'Belum Dihitung' },
   { key: 'counted', label: 'Sudah Dihitung' },
@@ -133,6 +139,7 @@ export default function MobileWmsApp({
   const [soLoading, setSoLoading] = useState(false);
   const [soFilter, setSoFilter] = useState<SoFilter>('uncounted');
   const [soEditingRow, setSoEditingRow] = useState<MobileOpnameRow | null>(null);
+  const [soUpdateConfirm, setSoUpdateConfirm] = useState<{ row: MobileOpnameRow; sku: string; qty: number } | null>(null);
   const [rcvLoading, setRcvLoading] = useState(false);
   const [qcLoading, setQcLoading] = useState(false);
   const [rcvQuery, setRcvQuery] = useState('');
@@ -177,7 +184,19 @@ export default function MobileWmsApp({
       throw new Error('Sesi habis. Silakan login kembali.');
     }
     const json = await res.json().catch(() => ({}));
-    if (!res.ok || !json?.ok) throw new Error(json?.error || 'Permintaan gagal.');
+    if (!res.ok || !json?.ok) {
+      const err = new Error(json?.error || 'Permintaan gagal.') as Error & {
+        status?: number;
+        code?: string;
+        existingId?: number;
+        stokFisik?: number | null;
+      };
+      err.status = res.status;
+      if (typeof json?.code === 'string') err.code = json.code;
+      if (json?.existingId !== undefined && json?.existingId !== null) err.existingId = Number(json.existingId);
+      if (json?.stokFisik !== undefined && json?.stokFisik !== null) err.stokFisik = Number(json.stokFisik);
+      throw err;
+    }
     return json;
   }, [router]);
 
@@ -306,6 +325,7 @@ export default function MobileWmsApp({
     setEntity(next);
     setNotice(null);
     setSoEditingRow(null);
+    setSoUpdateConfirm(null);
     setSoSku('');
     setSoQty('');
     setSoError(null);
@@ -330,6 +350,7 @@ export default function MobileWmsApp({
     if (!canCountSo || isCountedOpnameRow(r)) return;
     setNotice(null);
     setSoError(null);
+    setSoUpdateConfirm(null);
     setSoEditingRow(r);
     setSoSku(r.kodeBarang);
     setSoQty('');
@@ -337,6 +358,7 @@ export default function MobileWmsApp({
 
   function cancelSoEdit() {
     setSoEditingRow(null);
+    setSoUpdateConfirm(null);
     setSoSku('');
     setSoQty('');
     setSoError(null);
@@ -426,6 +448,25 @@ export default function MobileWmsApp({
     }
   }
 
+  async function finishSoSaved(message: string) {
+    setNotice(message);
+    setSoUpdateConfirm(null);
+    setSoEditingRow(null);
+    setSoSku('');
+    setSoQty('');
+    setSoError(null);
+    await loadSoHistory();
+  }
+
+  async function patchSoCount(rowId: number, skuLabel: string, qty: number, updated = false) {
+    await fetchJson(`${apiBase}/opname`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: rowId, action: 'EDIT', stokFisik: qty }),
+    });
+    await finishSoSaved(`Hasil hitung fisik ${skuLabel} ${updated ? 'diperbarui' : 'tersimpan'} (PENDING - menunggu review).`);
+  }
+
   async function saveSo() {
     const sku = soSku.trim();
     const qty = Number(soQty);
@@ -436,36 +477,81 @@ export default function MobileWmsApp({
     setSaving(true);
     try {
       if (soEditingRow) {
-        await fetchJson(`${apiBase}/opname`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: soEditingRow.id, action: 'EDIT', stokFisik: qty }),
-        });
-        setNotice(`Hasil hitung fisik ${sku} tersimpan pada Perintah SO #${soEditingRow.id} (PENDING - menunggu review).`);
-      } else {
-        const matchingOrder = soRows.find((r) => r.kodeBarang === sku && !isCountedOpnameRow(r));
-        if (matchingOrder) {
-          await fetchJson(`${apiBase}/opname`, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ id: matchingOrder.id, action: 'EDIT', stokFisik: qty }),
-          });
-          setNotice(`Hasil hitung fisik ${sku} tersimpan pada Perintah SO #${matchingOrder.id} (PENDING - menunggu review).`);
-        } else {
-          await fetchJson(`${apiBase}/opname`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ kodeBarang: sku, stokFisik: qty, mode: 'count' }),
-          });
-          setNotice(`Hasil hitung fisik ${sku} tersimpan (PENDING - menunggu review).`);
-        }
+        await patchSoCount(soEditingRow.id, sku, qty);
+        return;
       }
-      setSoEditingRow(null);
-      setSoSku('');
-      setSoQty('');
-      await loadSoHistory();
+
+      const skuKey = normalizeSku(sku);
+      const matching = soRows
+        .filter((r) => normalizeSku(r.kodeBarang) === skuKey)
+        .sort((a, b) => Number(b.id) - Number(a.id));
+      const openRow = matching.find((r) => String(r.statusRekonsiliasi || '').trim().toUpperCase() === 'OPEN');
+      const pendingRow = matching.find((r) => String(r.statusRekonsiliasi || '').trim().toUpperCase() === 'PENDING');
+      const finalRow = matching.find((r) => FINAL_SO_STATUSES.has(String(r.statusRekonsiliasi || '').trim().toUpperCase()));
+
+      if (openRow) {
+        await patchSoCount(openRow.id, sku, qty);
+        return;
+      }
+      if (pendingRow) {
+        setSoUpdateConfirm({ row: pendingRow, sku, qty });
+        return;
+      }
+      if (finalRow) {
+        setSoError(`SKU ${sku} sudah direview SPV dan tidak bisa diubah dari mobile.`);
+        return;
+      }
+
+      try {
+        await fetchJson(`${apiBase}/opname`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ kodeBarang: sku, stokFisik: qty, mode: 'count' }),
+        });
+        await finishSoSaved(`Hasil hitung fisik ${sku} tersimpan (PENDING - menunggu review).`);
+      } catch (postErr: any) {
+        if (postErr?.code === 'ALREADY_COUNTED' && Number.isFinite(Number(postErr?.existingId))) {
+          const existingId = Number(postErr.existingId);
+          const previousFisik = postErr?.stokFisik !== undefined && postErr?.stokFisik !== null && Number.isFinite(Number(postErr.stokFisik))
+            ? Number(postErr.stokFisik)
+            : null;
+          setSoUpdateConfirm({
+            row: {
+              id: existingId,
+              periode: todayWitaIso().slice(0, 7),
+              tanggalSo: todayWitaIso(),
+              kodeBarang: sku,
+              namaBarang: soProduct?.namaBarang ?? null,
+              stokSistem: null,
+              stokFisik: previousFisik,
+              selisih: null,
+              statusRekonsiliasi: 'PENDING',
+              isCounted: true,
+              pic: null,
+            },
+            sku,
+            qty,
+          });
+          return;
+        }
+        setSoError(postErr?.message || 'Gagal menyimpan hasil opname.');
+      }
     } catch (e: any) {
       setSoError(e?.message || 'Gagal menyimpan hasil opname.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function confirmSoUpdate() {
+    if (!soUpdateConfirm) return;
+    const { row, sku, qty } = soUpdateConfirm;
+    setSaving(true);
+    setSoError(null);
+    try {
+      await patchSoCount(row.id, sku, qty, true);
+    } catch (e: any) {
+      setSoError(e?.message || 'Gagal memperbarui hasil hitung opname.');
     } finally {
       setSaving(false);
     }
@@ -634,19 +720,10 @@ export default function MobileWmsApp({
               <div style={infoBox}>Role Anda tidak memiliki akses untuk menghitung fisik stock opname. Daftar di bawah hanya menampilkan status perhitungan.</div>
             )}
 
-            <div style={{ ...cardStyle, display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
-              <div style={{ padding: '8px 10px', borderRadius: 10, background: 'var(--surface-muted)', border: '1px solid var(--border-subtle)' }}>
-                <div style={{ fontSize: 9.5, fontWeight: 800, color: 'var(--text-subtle)' }}>TOTAL PERINTAH</div>
-                <div style={{ marginTop: 2, fontSize: 18, fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{soRows.length}</div>
-              </div>
-              <div style={{ padding: '8px 10px', borderRadius: 10, background: 'var(--surface-muted)', border: '1px solid var(--border-subtle)' }}>
-                <div style={{ fontSize: 9.5, fontWeight: 800, color: '#B45309' }}>BELUM DIHITUNG</div>
-                <div style={{ marginTop: 2, fontSize: 18, fontWeight: 800, color: '#B45309', fontVariantNumeric: 'tabular-nums' }}>{soUncountedCount}</div>
-              </div>
-              <div style={{ padding: '8px 10px', borderRadius: 10, background: 'var(--surface-muted)', border: '1px solid var(--border-subtle)' }}>
-                <div style={{ fontSize: 9.5, fontWeight: 800, color: '#047857' }}>SUDAH DIHITUNG</div>
-                <div style={{ marginTop: 2, fontSize: 18, fontWeight: 800, color: '#047857', fontVariantNumeric: 'tabular-nums' }}>{soCountedCount}</div>
-              </div>
+            <div style={{ ...cardStyle, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', padding: '10px 12px' }}>
+              <span style={{ fontSize: 12, fontWeight: 800, color: '#B45309', fontVariantNumeric: 'tabular-nums' }}>Belum Dihitung: {soUncountedCount}</span>
+              <span style={{ color: 'var(--text-subtle)', fontWeight: 700 }}>|</span>
+              <span style={{ fontSize: 12, fontWeight: 800, color: '#047857', fontVariantNumeric: 'tabular-nums' }}>Sudah Dihitung: {soCountedCount} / {soRows.length}</span>
             </div>
 
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -770,6 +847,45 @@ export default function MobileWmsApp({
             </label>
             {sheetError ? <div style={{ fontSize: 12, color: 'var(--danger)', fontWeight: 600 }}>{sheetError}</div> : null}
             <button type="button" onClick={() => void saveRcv()} disabled={saving} style={{ ...btnPrimary, opacity: saving ? 0.7 : 1 }}>{saving ? 'Menyimpan…' : 'Simpan RCV'}</button>
+          </div>
+        )}
+      </BottomSheet>
+
+      <BottomSheet
+        open={!!soUpdateConfirm}
+        title={soUpdateConfirm ? `SKU ${soUpdateConfirm.sku} sudah dihitung, update penghitungan?` : 'Konfirmasi Update'}
+        onClose={() => { if (!saving) { setSoUpdateConfirm(null); setSoError(null); } }}
+      >
+        {soUpdateConfirm && (
+          <div style={{ display: 'grid', gap: 10 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 8 }}>
+              <InfoMini label="SKU" value={soUpdateConfirm.sku} />
+              <InfoMini label="Nama Produk" value={soUpdateConfirm.row.namaBarang || '-'} />
+              <InfoMini label="Hitungan Fisik Sebelumnya" value={fmtNum(soUpdateConfirm.row.stokFisik)} />
+              <InfoMini label="Hitungan Baru" value={fmtNum(soUpdateConfirm.qty)} />
+            </div>
+            <div style={infoBox}>
+              SKU ini sudah dihitung (PENDING - menunggu review SPV). Data belum berubah sampai Anda menekan <b>Ya, Update</b>.
+            </div>
+            {soError ? <div style={{ fontSize: 12, color: 'var(--danger)', fontWeight: 600 }}>{soError}</div> : null}
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                onClick={() => { if (!saving) { setSoUpdateConfirm(null); setSoError(null); } }}
+                disabled={saving}
+                style={{ ...btnGhost, minHeight: 44, flex: 1 }}
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => void confirmSoUpdate()}
+                disabled={saving}
+                style={{ ...btnPrimary, flex: 1, opacity: saving ? 0.7 : 1 }}
+              >
+                {saving ? 'Menyimpan…' : 'Ya, Update'}
+              </button>
+            </div>
           </div>
         )}
       </BottomSheet>
