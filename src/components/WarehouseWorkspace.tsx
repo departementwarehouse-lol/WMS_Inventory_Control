@@ -467,10 +467,10 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
       {tab === 'opname' && (
         <OpnameTab entity={entity} color={color} busy={busy} rows={opnameRows} periode={opnamePeriode} onPeriodeChange={(v) => { setOpnamePeriode(v); setOpnameAllDates(false); setOpnamePage(1); }} onSearch={() => void loadOpname()} postJson={postJson} pushToast={pushToast} setBusy={setBusy} onReload={async () => { await loadOpname({ silent: true }); await loadSummary({ silent: true }); }} user={user} stockOptions={stock}
           kpi={opnameKpi} counts={opnameCounts} statusFilter={opnameStatus} onStatusChange={(v) => { setOpnameStatus(v); setOpnamePage(1); }} allDates={opnameAllDates} onAllDates={() => { setOpnameAllDates(true); setOpnamePage(1); }} query={opnameQ} onQueryChange={(v) => { setOpnameQ(v); setOpnamePage(1); }} pagination={opnamePagination} onPageChange={setOpnamePage}
-          onImport={async (rows) => {
+          onImport={async (rows, mode) => {
             setBusy(true);
             try {
-              const json = await postJson(`/api/warehouse/${entity.toLowerCase()}/opname/import`, 'POST', { rows });
+              const json = await postJson(`/api/warehouse/${entity.toLowerCase()}/opname/import`, 'POST', { rows, mode });
               const s = json.summary ?? {};
               pushToast(s.failed > 0 ? 'warning' : 'success', `Import opname: ${s.success || 0} berhasil, ${s.failed || 0} gagal.`);
               await loadOpname({ silent: true });

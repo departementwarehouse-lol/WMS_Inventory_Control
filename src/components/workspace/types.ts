@@ -171,10 +171,11 @@ export type OpnameItem = {
   tanggalSo: string;
   kodeBarang: string;
   namaBarang: string | null;
-  stokSistem: number;
-  stokFisik: number;
-  selisih: number;
+  stokSistem: number | null;
+  stokFisik: number | null;
+  selisih: number | null;
   statusRekonsiliasi: string;
+  isCounted: boolean;
   alasanSelisih: string | null;
   pic: string | null;
 };
@@ -190,7 +191,7 @@ export type OpnameKpi = {
   totalOpname: number;
   openCount: number;
   approvedCount: number;
-  totalSelisihApproved: number;
+  totalSelisihApproved: number | null;
 };
 
 export type OpnamePagination = {

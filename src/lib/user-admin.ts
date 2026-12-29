@@ -5,6 +5,13 @@ export type UserRole = (typeof USER_ROLES)[number];
 
 export const USER_MANAGEMENT_ROLES = ['SPV', 'SUPERVISOR', 'HOD', 'SUPER_ADMIN'] as const;
 
+export {
+  OPNAME_COUNTER_ROLES,
+  OPNAME_SUPERVISOR_ROLES,
+  canCountOpname,
+  canViewOpnameResults,
+} from './opname-access';
+
 export { FAT_ACCESS_ROLES, canAccessFat } from './fat-access';
 
 export function normalizeUserRole(value: unknown): UserRole | null {

@@ -3,10 +3,12 @@
 import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 
+import { canCountOpname } from '@/lib/opname-access';
 import MobileScannerModal from './MobileScannerModal';
 
 type MobileEntity = 'EPIC' | 'GEA';
 type MobileTab = 'rcv' | 'qc' | 'so';
+type SoFilter = 'uncounted' | 'counted' | 'all';
 
 type MobileUser = {
   id: number;
@@ -40,9 +42,11 @@ type MobileOpnameRow = {
   tanggalSo: string;
   kodeBarang: string;
   namaBarang: string | null;
-  stokFisik: number;
-  selisih: number;
+  stokSistem: number | null;
+  stokFisik: number | null;
+  selisih: number | null;
   statusRekonsiliasi: string;
+  isCounted: boolean;
   pic: string | null;
 };
 
@@ -57,10 +61,23 @@ function todayWitaIso(): string {
   return new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
 
-function fmtNum(n: number): string {
-  if (!Number.isFinite(n)) return '0';
-  return n.toLocaleString('id-ID', { maximumFractionDigits: 3 });
+function fmtNum(n: number | null | undefined): string {
+  if (n === null || n === undefined) return '-';
+  const value = Number(n);
+  if (!Number.isFinite(value)) return '-';
+  return value.toLocaleString('id-ID', { maximumFractionDigits: 3 });
 }
+
+function isCountedOpnameRow(row: Pick<MobileOpnameRow, 'isCounted' | 'statusRekonsiliasi'>): boolean {
+  if (typeof row.isCounted === 'boolean') return row.isCounted;
+  return String(row.statusRekonsiliasi || '').trim().toUpperCase() !== 'OPEN';
+}
+
+const SO_FILTERS: Array<{ key: SoFilter; label: string }> = [
+  { key: 'uncounted', label: 'Belum Dihitung' },
+  { key: 'counted', label: 'Sudah Dihitung' },
+  { key: 'all', label: 'Semua' },
+];
 
 function autoQcStatus(lolos: number, reject: number): { status: string; label: string } | null {
   if (lolos > 0 && reject === 0) return { status: 'PUTAWAY_COMPLETED', label: 'Selesai QC & Putaway Rak' };
@@ -77,17 +94,15 @@ function matchesQuery(row: MobileInboundRow, query: string): boolean {
 
 function StatusBadge({ status }: { status: string }) {
   const s = String(status || '').toUpperCase();
-  const tone = s === 'PENDING_QC'
+  const tone = s === 'PENDING_QC' || s === 'PENDING' || s === 'PARTIAL'
     ? { fg: '#B45309', bg: '#FEF3C7', bd: '#FDE68A' }
-    : s === 'RECEIVED' || s === 'PENDING_PUTAWAY'
+    : s === 'RECEIVED' || s === 'PENDING_PUTAWAY' || s === 'OPEN'
       ? { fg: '#1D4ED8', bg: '#EFF6FF', bd: '#BFDBFE' }
-      : s === 'PARTIAL'
-        ? { fg: '#B45309', bg: '#FEF3C7', bd: '#FDE68A' }
-        : s === 'REJECTED' || s === 'CANCELLED'
-          ? { fg: '#B91C1C', bg: '#FEF2F2', bd: '#FECACA' }
-          : s === 'PASSED' || s === 'PUTAWAY_COMPLETED'
-            ? { fg: '#047857', bg: '#ECFDF5', bd: '#A7F3D0' }
-            : { fg: 'var(--text-muted)', bg: 'var(--surface-muted)', bd: 'var(--border-subtle)' };
+      : s === 'REJECTED' || s === 'CANCELLED'
+        ? { fg: '#B91C1C', bg: '#FEF2F2', bd: '#FECACA' }
+        : s === 'PASSED' || s === 'PUTAWAY_COMPLETED' || s === 'APPROVED'
+          ? { fg: '#047857', bg: '#ECFDF5', bd: '#A7F3D0' }
+          : { fg: 'var(--text-muted)', bg: 'var(--surface-muted)', bd: 'var(--border-subtle)' };
   return (
     <span style={{ display: 'inline-block', padding: '3px 9px', borderRadius: 999, fontSize: 10, fontWeight: 800, letterSpacing: '0.03em', color: tone.fg, background: tone.bg, border: `1px solid ${tone.bd}`, whiteSpace: 'nowrap' }}>
       {s || '-'}
@@ -115,6 +130,9 @@ export default function MobileWmsApp({
   const [rcvRows, setRcvRows] = useState<MobileInboundRow[]>([]);
   const [qcRows, setQcRows] = useState<MobileInboundRow[]>([]);
   const [soRows, setSoRows] = useState<MobileOpnameRow[]>([]);
+  const [soLoading, setSoLoading] = useState(false);
+  const [soFilter, setSoFilter] = useState<SoFilter>('uncounted');
+  const [soEditingRow, setSoEditingRow] = useState<MobileOpnameRow | null>(null);
   const [rcvLoading, setRcvLoading] = useState(false);
   const [qcLoading, setQcLoading] = useState(false);
   const [rcvQuery, setRcvQuery] = useState('');
@@ -141,6 +159,7 @@ export default function MobileWmsApp({
   const [soError, setSoError] = useState<string | null>(null);
 
   const apiBase = `/api/warehouse/${entity.toLowerCase()}`;
+  const canCountSo = canCountOpname(user.role);
 
   useEffect(() => {
     try {
@@ -192,12 +211,15 @@ export default function MobileWmsApp({
   }, [apiBase, fetchJson]);
 
   const loadSoHistory = useCallback(async () => {
+    setSoLoading(true);
     try {
       const periode = todayWitaIso().slice(0, 7);
-      const json = await fetchJson(`${apiBase}/opname?periode=${periode}&pageSize=50`);
+      const json = await fetchJson(`${apiBase}/opname?periode=${periode}&pageSize=200`);
       setSoRows(Array.isArray(json.rows) ? (json.rows as MobileOpnameRow[]) : []);
     } catch (e: any) {
-      setNotice(e?.message || 'Gagal memuat riwayat opname.');
+      setNotice(e?.message || 'Gagal memuat perintah opname.');
+    } finally {
+      setSoLoading(false);
     }
   }, [apiBase, fetchJson]);
 
@@ -270,13 +292,23 @@ export default function MobileWmsApp({
   const qcAuto = autoQcStatus(Number(qcLolos || 0), Number(qcReject || 0));
   const qcNeedsNote = qcAdjusted && !qcNote.trim();
 
-  const today = todayWitaIso();
-  const soToday = soRows.filter((r) => String(r.tanggalSo || '') === today);
+  const soUncountedCount = useMemo(() => soRows.filter((r) => !isCountedOpnameRow(r)).length, [soRows]);
+  const soCountedCount = soRows.length - soUncountedCount;
+  const filteredSoRows = useMemo(() => soRows.filter((r) => {
+    const counted = isCountedOpnameRow(r);
+    if (soFilter === 'counted') return counted;
+    if (soFilter === 'uncounted') return !counted;
+    return true;
+  }), [soRows, soFilter]);
 
   function switchEntity(next: MobileEntity) {
     if (next === entity) return;
     setEntity(next);
     setNotice(null);
+    setSoEditingRow(null);
+    setSoSku('');
+    setSoQty('');
+    setSoError(null);
     router.replace(`/m?entity=${next}`, { scroll: false });
   }
 
@@ -291,7 +323,23 @@ export default function MobileWmsApp({
     const target = scanTarget === 'header' ? tab : scanTarget;
     if (target === 'rcv') setRcvQuery(value);
     else if (target === 'qc') setQcQuery(value);
-    else setSoSku(value);
+    else if (!soEditingRow) setSoSku(value);
+  }
+
+  function startSoCount(r: MobileOpnameRow) {
+    if (!canCountSo || isCountedOpnameRow(r)) return;
+    setNotice(null);
+    setSoError(null);
+    setSoEditingRow(r);
+    setSoSku(r.kodeBarang);
+    setSoQty('');
+  }
+
+  function cancelSoEdit() {
+    setSoEditingRow(null);
+    setSoSku('');
+    setSoQty('');
+    setSoError(null);
   }
 
   function openRcvSheet(r: MobileInboundRow) {
@@ -382,16 +430,38 @@ export default function MobileWmsApp({
     const sku = soSku.trim();
     const qty = Number(soQty);
     setSoError(null);
+    if (!canCountSo) { setSoError('Role Anda tidak dapat menghitung fisik stock opname.'); return; }
     if (!sku) { setSoError('SKU wajib diisi (scan atau ketik manual).'); return; }
-    if (!Number.isFinite(qty) || qty < 0) { setSoError('Stok fisik hitungan tidak valid.'); return; }
+    if (soQty.trim() === '' || !Number.isFinite(qty) || qty < 0) { setSoError('Stok fisik hitungan tidak valid.'); return; }
     setSaving(true);
     try {
-      await fetchJson(`${apiBase}/opname`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ kodeBarang: sku, stokFisik: qty }),
-      });
-      setNotice(`Hasil opname ${sku} tersimpan (status OPEN).`);
+      if (soEditingRow) {
+        await fetchJson(`${apiBase}/opname`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: soEditingRow.id, action: 'EDIT', stokFisik: qty }),
+        });
+        setNotice(`Hasil hitung fisik ${sku} tersimpan pada Perintah SO #${soEditingRow.id} (PENDING - menunggu review).`);
+      } else {
+        const matchingOrder = soRows.find((r) => r.kodeBarang === sku && !isCountedOpnameRow(r));
+        if (matchingOrder) {
+          await fetchJson(`${apiBase}/opname`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: matchingOrder.id, action: 'EDIT', stokFisik: qty }),
+          });
+          setNotice(`Hasil hitung fisik ${sku} tersimpan pada Perintah SO #${matchingOrder.id} (PENDING - menunggu review).`);
+        } else {
+          await fetchJson(`${apiBase}/opname`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ kodeBarang: sku, stokFisik: qty, mode: 'count' }),
+          });
+          setNotice(`Hasil hitung fisik ${sku} tersimpan (PENDING - menunggu review).`);
+        }
+      }
+      setSoEditingRow(null);
+      setSoSku('');
       setSoQty('');
       await loadSoHistory();
     } catch (e: any) {
@@ -504,71 +574,144 @@ export default function MobileWmsApp({
 
         {tab === 'so' && (
           <>
-            <button type="button" onClick={() => openScanner('so')} style={{ ...btnPrimary, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
-              <ScanIcon size={17} />
-              Scan Barcode SKU
-            </button>
+            {canCountSo ? (
+              <>
+                <button type="button" onClick={() => openScanner('so')} disabled={!!soEditingRow} style={{ ...btnPrimary, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8, opacity: soEditingRow ? 0.6 : 1 }}>
+                  <ScanIcon size={17} />
+                  Scan Barcode SKU
+                </button>
 
-            <div style={{ ...cardStyle, display: 'grid', gap: 10 }}>
-              <label style={mobileLabel}>
-                SKU
-                <input value={soSku} onChange={(e) => setSoSku(e.target.value)} placeholder="Scan atau ketik SKU manual" style={mobileInput} />
-              </label>
-              <div style={mobileLabel}>
-                <span>Nama Produk</span>
-                <div
-                  aria-live="polite"
-                  style={{
-                    ...mobileInput,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 8,
-                    background: 'var(--surface-muted)',
-                    color: soProduct ? 'var(--text-main)' : 'var(--text-subtle)',
-                    fontWeight: 600,
-                  }}
-                >
-                  {soLookupLoading
-                    ? 'Mencari produk…'
-                    : soProduct
-                      ? `${soProduct.namaBarang || '-'}${soProduct.satuan ? ` (${soProduct.satuan})` : ''}`
-                      : 'Nama produk muncul otomatis setelah SKU diisi'}
-                  {!soLookupLoading && soProduct && !soProduct.aktif ? (
-                    <span style={{ fontSize: 10, fontWeight: 800, color: 'var(--warning)', whiteSpace: 'nowrap' }}>NONAKTIF</span>
-                  ) : null}
+                {soEditingRow && (
+                  <div style={{ ...infoBox, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                    <span>Menghitung Perintah SO <b>#{soEditingRow.id}</b> · {soEditingRow.kodeBarang} — {soEditingRow.namaBarang || '-'}</span>
+                    <button type="button" onClick={cancelSoEdit} style={{ ...btnGhost, minHeight: 32, padding: '5px 10px' }}>Batal</button>
+                  </div>
+                )}
+
+                <div style={{ ...cardStyle, display: 'grid', gap: 10 }}>
+                  <label style={mobileLabel}>
+                    SKU
+                    <input value={soSku} readOnly={!!soEditingRow} onChange={(e) => setSoSku(e.target.value)} placeholder="Scan atau ketik SKU manual" style={{ ...mobileInput, background: soEditingRow ? 'var(--surface-muted)' : 'var(--surface)' }} />
+                  </label>
+                  <div style={mobileLabel}>
+                    <span>Nama Produk</span>
+                    <div
+                      aria-live="polite"
+                      style={{
+                        ...mobileInput,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        background: 'var(--surface-muted)',
+                        color: soProduct ? 'var(--text-main)' : 'var(--text-subtle)',
+                        fontWeight: 600,
+                      }}
+                    >
+                      {soLookupLoading
+                        ? 'Mencari produk…'
+                        : soProduct
+                          ? `${soProduct.namaBarang || '-'}${soProduct.satuan ? ` (${soProduct.satuan})` : ''}`
+                          : 'Nama produk muncul otomatis setelah SKU diisi'}
+                      {!soLookupLoading && soProduct && !soProduct.aktif ? (
+                        <span style={{ fontSize: 10, fontWeight: 800, color: 'var(--warning)', whiteSpace: 'nowrap' }}>NONAKTIF</span>
+                      ) : null}
+                    </div>
+                    {soLookupError ? <span style={{ fontSize: 11, color: 'var(--danger)', fontWeight: 600 }}>{soLookupError}</span> : null}
+                  </div>
+                  <label style={mobileLabel}>
+                    Stok Fisik Hitungan
+                    <input value={soQty} onChange={(e) => setSoQty(e.target.value)} inputMode="numeric" type="number" min={0} step="any" placeholder="0" style={mobileInput} />
+                  </label>
+                  {soError ? <div style={{ fontSize: 12, color: 'var(--danger)', fontWeight: 600 }}>{soError}</div> : null}
+                  <button type="button" onClick={() => void saveSo()} disabled={saving} style={{ ...btnPrimary, opacity: saving ? 0.7 : 1 }}>
+                    {saving ? 'Menyimpan…' : soEditingRow ? 'Simpan Hasil Hitung Fisik' : 'Simpan Hasil Opname'}
+                  </button>
+                  <div style={{ fontSize: 10.5, color: 'var(--text-subtle)' }}>Blind count: stok sistem dan selisih tidak pernah ditampilkan saat penginputan.</div>
                 </div>
-                {soLookupError ? <span style={{ fontSize: 11, color: 'var(--danger)', fontWeight: 600 }}>{soLookupError}</span> : null}
+              </>
+            ) : (
+              <div style={infoBox}>Role Anda tidak memiliki akses untuk menghitung fisik stock opname. Daftar di bawah hanya menampilkan status perhitungan.</div>
+            )}
+
+            <div style={{ ...cardStyle, display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
+              <div style={{ padding: '8px 10px', borderRadius: 10, background: 'var(--surface-muted)', border: '1px solid var(--border-subtle)' }}>
+                <div style={{ fontSize: 9.5, fontWeight: 800, color: 'var(--text-subtle)' }}>TOTAL PERINTAH</div>
+                <div style={{ marginTop: 2, fontSize: 18, fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{soRows.length}</div>
               </div>
-              <label style={mobileLabel}>
-                Stok Fisik Hitungan
-                <input value={soQty} onChange={(e) => setSoQty(e.target.value)} inputMode="numeric" type="number" min={0} step="any" placeholder="0" style={mobileInput} />
-              </label>
-              {soError ? <div style={{ fontSize: 12, color: 'var(--danger)', fontWeight: 600 }}>{soError}</div> : null}
-              <button type="button" onClick={() => void saveSo()} disabled={saving} style={{ ...btnPrimary, opacity: saving ? 0.7 : 1 }}>
-                {saving ? 'Menyimpan…' : 'Simpan Hasil Opname'}
-              </button>
-              <div style={{ fontSize: 10.5, color: 'var(--text-subtle)' }}>Blind count: stok sistem tidak ditampilkan saat penginputan.</div>
+              <div style={{ padding: '8px 10px', borderRadius: 10, background: 'var(--surface-muted)', border: '1px solid var(--border-subtle)' }}>
+                <div style={{ fontSize: 9.5, fontWeight: 800, color: '#B45309' }}>BELUM DIHITUNG</div>
+                <div style={{ marginTop: 2, fontSize: 18, fontWeight: 800, color: '#B45309', fontVariantNumeric: 'tabular-nums' }}>{soUncountedCount}</div>
+              </div>
+              <div style={{ padding: '8px 10px', borderRadius: 10, background: 'var(--surface-muted)', border: '1px solid var(--border-subtle)' }}>
+                <div style={{ fontSize: 9.5, fontWeight: 800, color: '#047857' }}>SUDAH DIHITUNG</div>
+                <div style={{ marginTop: 2, fontSize: 18, fontWeight: 800, color: '#047857', fontVariantNumeric: 'tabular-nums' }}>{soCountedCount}</div>
+              </div>
             </div>
 
-            <div style={{ fontSize: 12, fontWeight: 800, color: 'var(--text-main)', marginTop: 4 }}>Riwayat Opname Hari Ini</div>
-            {soToday.length === 0 ? (
-              <EmptyMobile>Belum ada opname hari ini.</EmptyMobile>
-            ) : soToday.map((r) => (
-              <div key={r.id} style={{ ...cardStyle, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 13, fontWeight: 800 }}>{r.kodeBarang} — {r.namaBarang || '-'}</div>
-                  <div style={{ marginTop: 3, fontSize: 11, color: 'var(--text-subtle)', fontWeight: 600 }}>{r.tanggalSo} · {r.pic || '-'}</div>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <div style={{ textAlign: 'right' }}>
-                    <div style={{ fontSize: 9.5, fontWeight: 700, color: 'var(--text-subtle)' }}>FISIK</div>
-                    <div style={{ fontSize: 16, fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{fmtNum(r.stokFisik)}</div>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {SO_FILTERS.map((f) => {
+                const active = soFilter === f.key;
+                return (
+                  <button
+                    key={f.key}
+                    type="button"
+                    onClick={() => setSoFilter(f.key)}
+                    style={{
+                      minHeight: 34,
+                      padding: '7px 11px',
+                      borderRadius: 999,
+                      border: `1px solid ${active ? 'var(--brand-primary)' : 'var(--border-strong)'}`,
+                      background: active ? 'var(--brand-soft)' : 'var(--surface)',
+                      color: active ? 'var(--brand-primary)' : 'var(--text-muted)',
+                      fontSize: 12,
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {f.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div style={{ fontSize: 12, fontWeight: 800, color: 'var(--text-main)', marginTop: 4 }}>
+              Daftar Perintah SO · {todayWitaIso().slice(0, 7)}{soLoading ? ' · Memuat…' : ''}
+            </div>
+            {filteredSoRows.length === 0 ? (
+              <EmptyMobile>{soLoading ? 'Memuat perintah SO…' : 'Tidak ada perintah SO pada filter ini.'}</EmptyMobile>
+            ) : filteredSoRows.map((r) => {
+              const counted = isCountedOpnameRow(r);
+              return (
+                <div key={r.id} style={{ ...cardStyle, display: 'grid', gap: 10 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: 13, fontWeight: 800 }}>{r.kodeBarang} — {r.namaBarang || '-'}</div>
+                      <div style={{ marginTop: 3, fontSize: 11, color: 'var(--text-subtle)', fontWeight: 600 }}>{r.tanggalSo} · PIC: {r.pic || '-'}</div>
+                    </div>
+                    <StatusBadge status={r.statusRekonsiliasi} />
                   </div>
-                  <StatusBadge status={r.statusRekonsiliasi} />
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                    <span style={{ display: 'inline-block', padding: '3px 9px', borderRadius: 999, fontSize: 10, fontWeight: 800, color: counted ? '#047857' : '#B45309', background: counted ? '#ECFDF5' : '#FEF3C7', border: `1px solid ${counted ? '#A7F3D0' : '#FDE68A'}` }}>
+                      {counted ? 'Sudah Dihitung' : 'Belum Dihitung'}
+                    </span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      {counted && (
+                        <div style={{ textAlign: 'right' }}>
+                          <div style={{ fontSize: 9.5, fontWeight: 700, color: 'var(--text-subtle)' }}>FISIK</div>
+                          <div style={{ fontSize: 16, fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{fmtNum(r.stokFisik)}</div>
+                        </div>
+                      )}
+                      {!counted && canCountSo && (
+                        <button type="button" onClick={() => startSoCount(r)} style={{ ...btnPrimary, minHeight: 38, padding: '8px 14px', fontSize: 12 }}>
+                          Hitung
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </>
         )}
       </main>

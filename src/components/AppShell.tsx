@@ -102,6 +102,7 @@ export default function AppShell({
   const canGea = !isLoggedIn || scope === 'ALL' || scope === 'GEA';
   const canOverview = !isLoggedIn || scope === 'ALL';
   const canManageUsers = isLoggedIn && ['SPV', 'SUPERVISOR', 'HOD', 'SUPER_ADMIN'].includes(role);
+  const canViewSoResults = isLoggedIn && ['SPV', 'SUPERVISOR', 'HOD'].includes(role);
 
   useEffect(() => {
     function onDocDown(e: MouseEvent) {
@@ -239,7 +240,7 @@ export default function AppShell({
             <div style={{ display: 'grid', gap: 4 }}>
               <SideLink href="/" label="Portal Utama" active={activeModule === 'portal'} icon="grid" />
               {canOverview && <SideLink href="/overview" label="Executive Overview" active={activeModule === 'overview'} icon="bar-chart" />}
-              {canManageUsers && <SideLink href="/dashboard-so" label="Monitoring SO" active={activeModule === 'dashboard-so'} icon="clipboard-check" />}
+              {canViewSoResults && <SideLink href="/dashboard-so" label="Monitoring SO" active={activeModule === 'dashboard-so'} icon="clipboard-check" />}
               {canManageUsers && <SideLink href="/hr-watchlist" label="HR Watchlist" active={activeModule === 'hr-watchlist'} icon="user-check" />}
               {canManageUsers && <SideLink href="/users" label="Kelola User" active={activeModule === 'users'} icon="users" />}
             </div>

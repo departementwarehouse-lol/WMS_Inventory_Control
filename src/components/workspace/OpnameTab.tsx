@@ -7,6 +7,7 @@ import SearchableSelect, { type SearchableOption } from '@/components/ui/Searcha
 import type { OpnameCounts, OpnameItem, OpnameKpi, OpnamePagination, StockItem, WarehouseEntity, WorkspaceUser } from './types';
 import type { TabularRow } from '@/lib/import-export';
 import { downloadCsv, downloadXlsx } from '@/lib/import-export';
+import { canCountOpname, canViewOpnameResults } from '@/lib/opname-access';
 import ImportModal from './ImportModal';
 import { Field, StatusPill, buttonGhost, buttonPrimary, formGrid, inputStyle, panel, smallBtn, tableStyle, td, th, thisMonthWita, todayWitaIso } from './shared';
 
@@ -65,9 +66,16 @@ function parseCause(raw: string | null | undefined): { kategori: string; analisa
   return { kategori: '', analisa: s };
 }
 
-function fmtNum(n: number) {
-  if (!Number.isFinite(n)) return '0';
-  return n.toLocaleString('id-ID', { maximumFractionDigits: 3 });
+function fmtNum(n: number | null | undefined) {
+  if (n === null || n === undefined) return '-';
+  const value = Number(n);
+  if (!Number.isFinite(value)) return '-';
+  return value.toLocaleString('id-ID', { maximumFractionDigits: 3 });
+}
+
+function selisihColor(n: number | null | undefined) {
+  if (n === null || n === undefined || !Number.isFinite(n)) return 'var(--text-main)';
+  return n < 0 ? 'var(--danger)' : n > 0 ? 'var(--success)' : 'var(--text-main)';
 }
 
 export default function OpnameTab({
@@ -97,10 +105,15 @@ export default function OpnameTab({
   onQueryChange: (v: string) => void;
   pagination: OpnamePagination | null;
   onPageChange: (page: number) => void;
-  onImport: (rows: TabularRow[]) => Promise<{ success: number; failed: number; errors?: string[] }>;
+  onImport: (rows: TabularRow[], mode: 'perintah' | 'hasil') => Promise<{ success: number; failed: number; errors?: string[] }>;
 }) {
-  const viewer = String(user?.role || '').toUpperCase() === 'VIEWER';
-  const manager = ['SPV', 'SUPERVISOR', 'HOD', 'SUPER_ADMIN'].includes(String(user?.role || '').toUpperCase());
+  const canCount = canCountOpname(user?.role);
+  const canViewResults = canViewOpnameResults(user?.role);
+  const visibleMenu = MENU.filter((m) => {
+    if (m.key === 'input') return canCount;
+    if (m.key === 'perintah' || m.key === 'approval' || m.key === 'discrepancy' || m.key === 'riwayat') return canViewResults;
+    return true;
+  });
   const entityLabel = entity === 'EPIC' ? 'CV EPIC' : 'PT GEA';
   const apiBase = `/api/warehouse/${entity.toLowerCase()}/opname`;
 
@@ -130,8 +143,8 @@ export default function OpnameTab({
   );
 
   const discrepancyRows = useMemo(
-    () => rows.filter((row) => Number(row.selisih) !== 0),
-    [rows]
+    () => (canViewResults ? rows.filter((row) => row.selisih !== null && Number(row.selisih) !== 0) : []),
+    [rows, canViewResults]
   );
 
   function openView(next: View) {
@@ -144,10 +157,28 @@ export default function OpnameTab({
 
   async function submitOpname(e: React.FormEvent) {
     e.preventDefault();
+    const isOrder = form.stokFisik.trim() === '';
+    if (isOrder && !canViewResults) {
+      pushToast('error', 'Hanya SPV/SUPERVISOR/HOD yang dapat membuat perintah SO.');
+      return;
+    }
+    let stokFisik: number | undefined;
+    if (!isOrder) {
+      stokFisik = Number(form.stokFisik);
+      if (!Number.isFinite(stokFisik) || stokFisik < 0) {
+        pushToast('error', 'Stok fisik harus berupa angka >= 0, atau kosongkan untuk membuat perintah SO.');
+        return;
+      }
+    }
     setBusy(true);
     try {
-      await postJson(apiBase, 'POST', { ...form, periode: form.periode || periode, stokFisik: Number(form.stokFisik) });
-      pushToast('success', 'Perintah SO berhasil dibuat (OPEN). Stok sistem dihitung server.');
+      const payload = isOrder
+        ? { periode: form.periode || periode, tanggalSo: form.tanggalSo, kodeBarang: form.kodeBarang, alasanSelisih: form.alasanSelisih, mode: 'order' }
+        : { ...form, periode: form.periode || periode, stokFisik, mode: 'count' };
+      await postJson(apiBase, 'POST', payload);
+      pushToast('success', isOrder
+        ? 'Perintah SO berhasil dibuat (OPEN - Belum Dihitung).'
+        : 'Hasil hitung fisik SO berhasil disimpan (PENDING - menunggu review).');
       setForm({ periode, tanggalSo: todayWitaIso(), kodeBarang: '', stokFisik: '', alasanSelisih: '' });
       setOpenCreate(false);
       await onReload();
@@ -157,10 +188,15 @@ export default function OpnameTab({
 
   async function submitEdit() {
     if (!editModal) return;
+    const qty = Number(editModal.stokFisik);
+    if (editModal.stokFisik.trim() === '' || !Number.isFinite(qty) || qty < 0) {
+      pushToast('error', 'Stok fisik harus berupa angka >= 0.');
+      return;
+    }
     setActionBusy(true);
     try {
-      await postJson(apiBase, 'PATCH', { id: editModal.row.id, action: 'EDIT', stokFisik: Number(editModal.stokFisik), alasanSelisih: editModal.alasanSelisih });
-      pushToast('success', `SO #${editModal.row.id} diperbarui.`);
+      await postJson(apiBase, 'PATCH', { id: editModal.row.id, action: 'EDIT', stokFisik: qty, alasanSelisih: editModal.alasanSelisih });
+      pushToast('success', `SO #${editModal.row.id} diperbarui (PENDING - menunggu review).`);
       setEditModal(null);
       await onReload();
     } catch (err: any) { pushToast('error', err.message || 'Terjadi kesalahan.'); }
@@ -174,12 +210,17 @@ export default function OpnameTab({
       pushToast('error', 'Alasan selisih wajib diisi.');
       return;
     }
+    const qty = Number(reasonModal.row.stokFisik);
+    if (reasonModal.row.stokFisik === null || !Number.isFinite(qty) || qty < 0) {
+      pushToast('error', 'Stok fisik belum dihitung.');
+      return;
+    }
     setActionBusy(true);
     try {
       await postJson(apiBase, 'PATCH', {
         id: reasonModal.row.id,
         action: 'EDIT',
-        stokFisik: Number(reasonModal.row.stokFisik),
+        stokFisik: qty,
         alasanSelisih,
       });
       pushToast('success', `Alasan selisih SO #${reasonModal.row.id} disimpan.`);
@@ -233,8 +274,12 @@ export default function OpnameTab({
   }
 
   function exportRows(kind: 'csv' | 'xlsx') {
+    if (!canViewResults) {
+      pushToast('error', 'Hanya SPV/SUPERVISOR/HOD yang dapat mengekspor hasil stock opname.');
+      return;
+    }
     const headers = ['Periode', 'Tanggal SO', 'Kode Barang', 'Nama Barang', 'Stok Sistem', 'Stok Fisik', 'Selisih', 'Status', 'Alasan', 'PIC'];
-    const data = rows.map((r) => [r.periode, r.tanggalSo, r.kodeBarang, r.namaBarang || '', r.stokSistem, r.stokFisik, r.selisih, r.statusRekonsiliasi, r.alasanSelisih || '', r.pic || '']);
+    const data = rows.map((r) => [r.periode, r.tanggalSo, r.kodeBarang, r.namaBarang || '', r.stokSistem ?? '', r.stokFisik ?? '', r.selisih ?? '', r.statusRekonsiliasi, r.alasanSelisih || '', r.pic || '']);
     const filename = `opname_${entity.toLowerCase()}_${allDates ? 'semua' : periode || 'periode'}`;
     if (kind === 'csv') downloadCsv(`${filename}.csv`, headers, data);
     else downloadXlsx(`${filename}.xlsx`, 'Stock Opname', headers, data);
@@ -254,6 +299,7 @@ export default function OpnameTab({
       : [{ value: 'OPEN', label: 'Open', count: counts?.OPEN ?? 0 }, { value: 'PENDING', label: 'Pending' }];
 
   const activeChips = [entityLabel, allDates ? 'Semua Periode' : periode || 'Semua Periode', statusFilter ? `Status: ${statusFilter}` : 'Status: Semua', query ? `Cari: ${query}` : null].filter((c): c is string => Boolean(c));
+  const tableColSpan = 6 + (canViewResults ? 2 : 0) + (view !== 'riwayat' ? 1 : 0);
 
   return (
     <section style={{ marginTop: 14 }}>
@@ -274,20 +320,26 @@ export default function OpnameTab({
       </div>
 
       {view === 'menu' && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: 12 }}>
-          {MENU.map((m) => (
-            <button key={m.key} type="button" onClick={() => openView(m.key)} style={{ ...panel, textAlign: 'left', cursor: 'pointer', display: 'grid', gap: 8, border: '1px solid rgba(226,232,240,0.9)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 38, height: 38, borderRadius: 10, background: 'var(--surface-muted)', border: '1px solid var(--border-subtle)', color }}><OpnameIcon name={m.icon} /></span>
-                {m.key === 'discrepancy' && (
-                  <span aria-label={`${discrepancyRows.length} baris selisih`} style={{ minWidth: 24, textAlign: 'center', padding: '2px 8px', borderRadius: 999, fontSize: 11, fontWeight: 800, background: discrepancyRows.length > 0 ? 'var(--danger)' : 'var(--border-subtle)', color: discrepancyRows.length > 0 ? 'var(--surface)' : 'var(--text-muted)' }}>{fmtNum(discrepancyRows.length)}</span>
-                )}
-              </div>
-              <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text-main)' }}>{m.label}</div>
-              <div style={{ fontSize: 11, color: 'var(--text-subtle)' }}>{m.desc}</div>
-            </button>
-          ))}
-        </div>
+        visibleMenu.length === 0 ? (
+          <div style={{ ...panel, textAlign: 'center', color: 'var(--text-subtle)', fontSize: 12, padding: '26px 14px' }}>
+            Role Anda tidak memiliki akses input hitung fisik maupun hasil stock opname.
+          </div>
+        ) : (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: 12 }}>
+            {visibleMenu.map((m) => (
+              <button key={m.key} type="button" onClick={() => openView(m.key)} style={{ ...panel, textAlign: 'left', cursor: 'pointer', display: 'grid', gap: 8, border: '1px solid rgba(226,232,240,0.9)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 38, height: 38, borderRadius: 10, background: 'var(--surface-muted)', border: '1px solid var(--border-subtle)', color }}><OpnameIcon name={m.icon} /></span>
+                  {m.key === 'discrepancy' && canViewResults && (
+                    <span aria-label={`${discrepancyRows.length} baris selisih`} style={{ minWidth: 24, textAlign: 'center', padding: '2px 8px', borderRadius: 999, fontSize: 11, fontWeight: 800, background: discrepancyRows.length > 0 ? 'var(--danger)' : 'var(--border-subtle)', color: discrepancyRows.length > 0 ? 'var(--surface)' : 'var(--text-muted)' }}>{fmtNum(discrepancyRows.length)}</span>
+                  )}
+                </div>
+                <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text-main)' }}>{m.label}</div>
+                <div style={{ fontSize: 11, color: 'var(--text-subtle)' }}>{m.desc}</div>
+              </button>
+            ))}
+          </div>
+        )
       )}
 
       {view !== 'menu' && (
@@ -295,16 +347,16 @@ export default function OpnameTab({
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
             <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text-main)' }}>{VIEW_TITLE[view]}</div>
             <div className="opname-actions" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              {!viewer && view === 'perintah' && (
+              {canViewResults && view === 'perintah' && (
                 <>
                   <button type="button" style={buttonGhost} onClick={() => openImport('perintah')} disabled={busy}>Import Perintah SO</button>
                   <button type="button" style={buttonPrimary(color)} onClick={() => { setForm((p) => ({ ...p, periode: periode || p.periode })); setOpenCreate(true); }} disabled={busy}>+ Perintah SO</button>
                 </>
               )}
-              {!viewer && view === 'input' && (
+              {canCount && view === 'input' && (
                 <button type="button" style={buttonGhost} onClick={() => openImport('hasil')} disabled={busy}>Import Hasil SO</button>
               )}
-              {view === 'riwayat' && (
+              {canViewResults && view === 'riwayat' && (
                 <>
                   <button type="button" style={buttonGhost} onClick={() => { setDraftPeriod(periode); setDraftStatus(statusFilter); setDraftQuery(query); setFilterOpen(true); }}>Filter</button>
                   <button type="button" style={buttonGhost} onClick={() => exportRows('csv')} disabled={rows.length === 0}>Export CSV</button>
@@ -336,7 +388,7 @@ export default function OpnameTab({
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10, fontSize: 11 }}>
             <span style={chipStyle}>Open: {fmtNum(kpi?.openCount ?? 0)}</span>
             <span style={chipStyle}>Approved: {fmtNum(kpi?.approvedCount ?? 0)}</span>
-            <span style={chipStyle}>Selisih Approved: {fmtNum(kpi?.totalSelisihApproved ?? 0)}</span>
+            {canViewResults && <span style={chipStyle}>Selisih Approved: {fmtNum(kpi?.totalSelisihApproved ?? 0)}</span>}
           </div>
 
           {view === 'discrepancy' ? (
@@ -367,7 +419,7 @@ export default function OpnameTab({
                         </div>
                         <div style={metricBox}>
                           <div style={metricLabel}>SELISIH</div>
-                          <div style={{ ...metricValue, color: r.selisih < 0 ? 'var(--danger)' : r.selisih > 0 ? 'var(--success)' : 'var(--text-main)' }}>{fmtNum(r.selisih)}</div>
+                          <div style={{ ...metricValue, color: selisihColor(r.selisih) }}>{fmtNum(r.selisih)}</div>
                         </div>
                       </div>
                       <div style={{ padding: '9px 11px', borderRadius: 10, background: 'var(--surface-muted)', border: '1px solid var(--border-subtle)' }}>
@@ -375,12 +427,12 @@ export default function OpnameTab({
                         <div style={{ marginTop: 3, fontSize: 12, color: r.alasanSelisih ? 'var(--text-main)' : 'var(--text-subtle)', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{r.alasanSelisih || 'Belum diisi'}</div>
                       </div>
                       <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                        {editable && !viewer ? (
+                        {editable && canViewResults && canCount ? (
                           <button type="button" style={smallBtn(color)} onClick={() => setReasonModal({ row: r, alasanSelisih: r.alasanSelisih || '' })} disabled={busy || actionBusy}>
                             {r.alasanSelisih ? 'Ubah Alasan Selisih' : 'Isi Alasan Selisih'}
                           </button>
                         ) : (
-                          <span style={{ fontSize: 11, color: 'var(--text-subtle)' }}>{viewer ? 'Hanya lihat' : `Status ${statusUpper} terkunci`}</span>
+                          <span style={{ fontSize: 11, color: 'var(--text-subtle)' }}>{!canCount ? 'Hanya lihat' : `Status ${statusUpper} terkunci`}</span>
                         )}
                       </div>
                     </div>
@@ -391,24 +443,33 @@ export default function OpnameTab({
           ) : (
             <div style={{ overflowX: 'auto' }}>
               <table style={tableStyle}>
-                <thead><tr><th style={th}>Periode</th><th style={th}>Tanggal</th><th style={th}>Kode</th><th style={th}>Nama</th><th style={{ ...th, textAlign: 'right' }}>Sistem</th><th style={{ ...th, textAlign: 'right' }}>Fisik</th><th style={{ ...th, textAlign: 'right' }}>Selisih</th><th style={th}>Status</th>{view !== 'riwayat' && <th style={th}>Aksi</th>}</tr></thead>
+                <thead><tr>
+                  <th style={th}>Periode</th><th style={th}>Tanggal</th><th style={th}>Kode</th><th style={th}>Nama</th>
+                  {canViewResults && <th style={{ ...th, textAlign: 'right' }}>Sistem</th>}
+                  <th style={{ ...th, textAlign: 'right' }}>Fisik</th>
+                  {canViewResults && <th style={{ ...th, textAlign: 'right' }}>Selisih</th>}
+                  <th style={th}>Status</th>
+                  {view !== 'riwayat' && <th style={th}>Aksi</th>}
+                </tr></thead>
                 <tbody>
-                  {rows.length === 0 ? <tr><td style={td} colSpan={view === 'riwayat' ? 8 : 9}><span style={{ color: 'var(--text-subtle)' }}>Belum ada data opname.</span></td></tr> : rows.map((r) => {
+                  {rows.length === 0 ? <tr><td style={td} colSpan={tableColSpan}><span style={{ color: 'var(--text-subtle)' }}>Belum ada data opname.</span></td></tr> : rows.map((r) => {
                     const statusUpper = String(r.statusRekonsiliasi || '').toUpperCase();
+                    const counted = r.isCounted ?? statusUpper !== 'OPEN';
                     const editable = statusUpper === 'OPEN' || statusUpper === 'PENDING';
                     return (
                       <tr key={r.id}>
                         <td style={td}>{r.periode}</td><td style={td}>{r.tanggalSo}</td><td style={td}>{r.kodeBarang}</td><td style={{ ...td, whiteSpace: 'normal' }}>{r.namaBarang || '-'}</td>
-                        <td style={numTd}>{fmtNum(r.stokSistem)}</td><td style={numTd}>{fmtNum(r.stokFisik)}</td>
-                        <td style={{ ...numTd, fontWeight: 700, color: r.selisih < 0 ? 'var(--danger)' : r.selisih > 0 ? 'var(--success)' : 'var(--text-main)' }}>{fmtNum(r.selisih)}</td>
+                        {canViewResults && <td style={numTd}>{fmtNum(r.stokSistem)}</td>}
+                        <td style={numTd}>{counted ? fmtNum(r.stokFisik) : 'Belum dihitung'}</td>
+                        {canViewResults && <td style={{ ...numTd, fontWeight: 700, color: selisihColor(r.selisih) }}>{fmtNum(r.selisih)}</td>}
                         <td style={td}><StatusPill status={r.statusRekonsiliasi} /></td>
                         {view !== 'riwayat' && (
                           <td style={td}>
                             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                              {editable && !viewer && (view === 'input' || view === 'approval') && (
-                                <button type="button" style={smallBtn(color)} onClick={() => setEditModal({ row: r, stokFisik: String(r.stokFisik), alasanSelisih: r.alasanSelisih || '' })} disabled={busy}>Input Fisik</button>
+                              {editable && canCount && (view === 'input' || (view === 'approval' && canViewResults)) && (
+                                <button type="button" style={smallBtn(color)} onClick={() => setEditModal({ row: r, stokFisik: counted ? (r.stokFisik === null ? '' : String(r.stokFisik)) : '', alasanSelisih: r.alasanSelisih || '' })} disabled={busy}>Input Fisik</button>
                               )}
-                              {editable && manager && view === 'approval' && (
+                              {editable && canViewResults && view === 'approval' && (
                                 <>
                                   <button type="button" style={buttonGhost} onClick={() => void submitResync(r)} disabled={busy || actionBusy}>Re-sync</button>
                                   <button type="button" style={smallBtn(color)} onClick={() => { const parsed = parseCause(r.alasanSelisih); setApproveModal({ row: r, kategori: parsed.kategori, analisa: parsed.analisa }); }} disabled={busy}>Approve</button>
@@ -436,15 +497,18 @@ export default function OpnameTab({
           <Field label="Kode Barang">
             <SearchableSelect value={form.kodeBarang} onChange={(v) => setForm({ ...form, kodeBarang: v })} options={skuOptions} placeholder="Cari kode / nama barang..." allowManual={false} emptyText="Produk tidak ditemukan" />
           </Field>
-          <Field label="Stok Fisik"><input style={inputStyle} type="number" step="any" value={form.stokFisik} onChange={(e) => setForm({ ...form, stokFisik: e.target.value })} required /></Field>
+          <Field label="Stok Fisik (Opsional)">
+            <input style={inputStyle} type="number" min={0} step="any" value={form.stokFisik} onChange={(e) => setForm({ ...form, stokFisik: e.target.value })} placeholder="Kosongkan untuk Perintah SO" />
+            <span style={{ fontSize: 11, color: 'var(--text-subtle)', fontWeight: 500 }}>Opsional — kosongkan untuk membuat Perintah SO (Belum Dihitung) yang akan dihitung via Mobile</span>
+          </Field>
           <Field label="Catatan (opsional)"><input style={inputStyle} value={form.alasanSelisih} onChange={(e) => setForm({ ...form, alasanSelisih: e.target.value })} /></Field>
         </form>
       </DialogModal>
 
-      <DialogModal open={!!editModal} title="Input Hasil SO" description={editModal ? `#${editModal.row.id} · ${editModal.row.kodeBarang} · sistem ${fmtNum(editModal.row.stokSistem)}` : undefined} onClose={() => !actionBusy && setEditModal(null)} onConfirm={() => void submitEdit()} confirmLabel={actionBusy ? 'Menyimpan...' : 'Simpan'} cancelLabel="Batal" busy={actionBusy} maxWidth={560}>
+      <DialogModal open={!!editModal} title="Input Hasil SO" description={editModal ? `#${editModal.row.id} · ${editModal.row.kodeBarang}${canViewResults ? ` · sistem ${fmtNum(editModal.row.stokSistem)}` : ''}` : undefined} onClose={() => !actionBusy && setEditModal(null)} onConfirm={() => void submitEdit()} confirmLabel={actionBusy ? 'Menyimpan...' : 'Simpan'} cancelLabel="Batal" busy={actionBusy} maxWidth={560}>
         {editModal && (
           <div style={formGrid}>
-            <Field label="Stok Fisik"><input style={inputStyle} type="number" step="any" value={editModal.stokFisik} onChange={(e) => setEditModal({ ...editModal, stokFisik: e.target.value })} /></Field>
+            <Field label="Stok Fisik"><input style={inputStyle} type="number" min={0} step="any" value={editModal.stokFisik} onChange={(e) => setEditModal({ ...editModal, stokFisik: e.target.value })} /></Field>
             <Field label="Catatan"><input style={inputStyle} value={editModal.alasanSelisih} onChange={(e) => setEditModal({ ...editModal, alasanSelisih: e.target.value })} /></Field>
           </div>
         )}
@@ -467,7 +531,7 @@ export default function OpnameTab({
             <div style={{ ...metricBox, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', gap: 8 }}>
               <div><div style={metricLabel}>STOK SISTEM</div><div style={metricValue}>{fmtNum(reasonModal.row.stokSistem)}</div></div>
               <div><div style={metricLabel}>STOK FISIK</div><div style={metricValue}>{fmtNum(reasonModal.row.stokFisik)}</div></div>
-              <div><div style={metricLabel}>SELISIH</div><div style={{ ...metricValue, color: reasonModal.row.selisih < 0 ? 'var(--danger)' : reasonModal.row.selisih > 0 ? 'var(--success)' : 'var(--text-main)' }}>{fmtNum(reasonModal.row.selisih)}</div></div>
+              <div><div style={metricLabel}>SELISIH</div><div style={{ ...metricValue, color: selisihColor(reasonModal.row.selisih) }}>{fmtNum(reasonModal.row.selisih)}</div></div>
             </div>
             <Field label="Alasan Selisih">
               <textarea
@@ -531,12 +595,16 @@ export default function OpnameTab({
       <ImportModal
         open={importOpen}
         title={importMode === 'perintah' ? 'Import Perintah SO' : 'Import Hasil SO'}
-        description="Upload CSV/XLSX. Stok sistem dihitung per tanggal SO; hasil disimpan sebagai PENDING."
+        description={importMode === 'perintah'
+          ? 'Upload CSV/XLSX perintah SO. Kosongkan stok_fisik untuk membuat Perintah SO (OPEN / Belum Dihitung); jika diisi, hasil disimpan sebagai PENDING.'
+          : 'Upload CSV/XLSX. Stok sistem dihitung per tanggal SO; hasil hitung fisik disimpan sebagai PENDING.'}
         templateName="template_import_opname"
         templateHeaders={['periode', 'tanggal_so', 'kode_barang', 'stok_fisik', 'catatan']}
-        templateRows={[[thisMonthWita(), todayWitaIso(), 'SKU-001', 10, 'Contoh']]}
+        templateRows={importMode === 'perintah'
+          ? [[thisMonthWita(), todayWitaIso(), 'SKU-001', '', 'Contoh perintah']]
+          : [[thisMonthWita(), todayWitaIso(), 'SKU-001', 10, 'Contoh hasil']]}
         onClose={() => setImportOpen(false)}
-        onImport={onImport}
+        onImport={(rows) => onImport(rows, importMode)}
       />
     </section>
   );

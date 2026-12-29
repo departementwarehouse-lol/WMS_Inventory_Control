@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  canCountOpname,
   canManageUsers,
+  canViewOpnameResults,
   isValidUsername,
   normalizeUserRole,
   normalizeUsername,
@@ -43,6 +45,24 @@ test('canManageUsers allows only SPV/SUPERVISOR/HOD', () => {
   assert.equal(canManageUsers('FINANCE'), false);
   assert.equal(canManageUsers('VIEWER'), false);
   assert.equal(canManageUsers(undefined), false);
+});
+
+test('canCountOpname allows counter roles including FINANCE and ACCOUNTING', () => {
+  for (const role of ['SPV', 'SUPERVISOR', 'HOD', 'STAFF', 'FINANCE', 'ACCOUNTING', ' finance ']) {
+    assert.equal(canCountOpname(role), true, role);
+  }
+  for (const role of ['SUPER_ADMIN', 'VIEWER', 'TAX', '', null, undefined]) {
+    assert.equal(canCountOpname(role), false, String(role));
+  }
+});
+
+test('canViewOpnameResults allows only SPV/SUPERVISOR/HOD', () => {
+  for (const role of ['SPV', 'SUPERVISOR', 'HOD', ' supervisor ']) {
+    assert.equal(canViewOpnameResults(role), true, role);
+  }
+  for (const role of ['SUPER_ADMIN', 'FINANCE', 'ACCOUNTING', 'STAFF', 'VIEWER', '', null, undefined]) {
+    assert.equal(canViewOpnameResults(role), false, String(role));
+  }
 });
 
 test('validateCreateUserInput accepts valid payload and normalizes values', () => {

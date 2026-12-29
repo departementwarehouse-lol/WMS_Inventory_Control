@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 
 import { getWarehouseDb } from '@/db';
 import { stockOpname } from '@/db/schema/warehouse';
+import { canViewOpnameResults } from '@/lib/opname-access';
 import { getSessionFromCookies } from '@/lib/server-auth';
 import { normalizeMonthFilter } from '@/lib/warehouse';
 
@@ -17,8 +18,6 @@ function jsonError(message: string, status = 400) {
   return NextResponse.json({ ok: false, error: message }, { status });
 }
 
-const MANAGERIAL_ROLES = new Set(['SPV', 'SUPERVISOR', 'HOD', 'SUPER_ADMIN']);
-
 function toNum(v: unknown): number {
   const n = typeof v === 'number' ? v : Number(v);
   return Number.isFinite(n) ? n : 0;
@@ -28,9 +27,8 @@ export async function GET(request: Request) {
   try {
     const session = await getSessionFromCookies();
     if (!session) return jsonError('Belum login.', 401);
-    const role = String(session.role || '').trim().toUpperCase();
-    if (!MANAGERIAL_ROLES.has(role)) {
-      return jsonError('Akses ditolak. Hanya SPV/SUPERVISOR/HOD/SUPER_ADMIN yang dapat mengakses Monitoring SO.', 403);
+    if (!canViewOpnameResults(session.role)) {
+      return jsonError('Akses ditolak. Hanya SPV/SUPERVISOR/HOD yang dapat mengakses Monitoring SO.', 403);
     }
 
     const url = new URL(request.url);

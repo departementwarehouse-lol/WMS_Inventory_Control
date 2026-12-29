@@ -5,7 +5,7 @@ import { masterBarang, stockOpname } from '@/db/schema/warehouse';
 import { computeStokSistemAt } from '@/lib/stock-balance';
 import { normalizeDateToWitaIso, normalizeNumber } from '@/lib/normalize';
 import { getTodayWitaIso } from '@/lib/warehouse';
-import { canManageUsers } from '@/lib/user-admin';
+import { canCountOpname, canViewOpnameResults } from '@/lib/user-admin';
 import { jsonError, requireWarehouseContext } from '@/lib/warehouse-api';
 
 function toNum(v: unknown): number {
@@ -13,8 +13,34 @@ function toNum(v: unknown): number {
   return Number.isFinite(n) ? n : 0;
 }
 
-function isViewer(role: unknown): boolean {
-  return String(role ?? '').trim().toUpperCase() === 'VIEWER';
+function isRowCounted(status: unknown): boolean {
+  return String(status ?? '').trim().toUpperCase() !== 'OPEN';
+}
+
+type OpnameResponseRow = {
+  id: number;
+  periode: string;
+  tanggalSo: string;
+  kodeBarang: string;
+  namaBarang: string | null;
+  stokSistem: unknown;
+  stokFisik: unknown;
+  selisih: unknown;
+  statusRekonsiliasi: string;
+  alasanSelisih?: string | null;
+  pic?: string | null;
+};
+
+function serializeOpnameRow<T extends OpnameResponseRow>(row: T, canViewResults: boolean) {
+  const isCounted = isRowCounted(row.statusRekonsiliasi);
+  return {
+    ...row,
+    isCounted,
+    stokSistem: canViewResults ? toNum(row.stokSistem) : null,
+    // Blind count: hasil fisik perintah SO yang belum dihitung tidak boleh bocor ke non-supervisor.
+    stokFisik: isCounted || canViewResults ? toNum(row.stokFisik) : null,
+    selisih: canViewResults ? toNum(row.selisih) : null,
+  };
 }
 
 export async function GET(
@@ -25,7 +51,7 @@ export async function GET(
     const { entity: entityParam } = await params;
     const ctx = await requireWarehouseContext(entityParam);
     if (!ctx.ok) return ctx.response;
-    const { db, entity } = ctx;
+    const { db, entity, session } = ctx;
 
     const url = new URL(request.url);
     const periode = (url.searchParams.get('periode') || '').trim(); // YYYY-MM
@@ -34,15 +60,23 @@ export async function GET(
     const rawStatus = (url.searchParams.get('status') || '').trim().toUpperCase();
     let statusFilter: string | null = null;
     if (rawStatus && rawStatus !== 'ALL') {
-      if (!['OPEN', 'PENDING', 'APPROVED', 'CANCELLED'].includes(rawStatus)) {
-        return jsonError('Parameter status tidak valid. Gunakan ALL, OPEN, PENDING, APPROVED, atau CANCELLED.');
+      if (!['OPEN', 'PENDING', 'APPROVED', 'CANCELLED', 'DISCREPANCY', 'REJECTED'].includes(rawStatus)) {
+        return jsonError('Parameter status tidak valid. Gunakan ALL, OPEN, PENDING, APPROVED, CANCELLED, DISCREPANCY, atau REJECTED.');
       }
       statusFilter = rawStatus;
+    }
+    const countedRaw = (url.searchParams.get('counted') || '').trim().toLowerCase();
+    let countedFilter: 'yes' | 'no' | null = null;
+    if (countedRaw && countedRaw !== 'all') {
+      if (countedRaw !== 'yes' && countedRaw !== 'no') {
+        return jsonError('Parameter counted tidak valid. Gunakan all, yes, atau no.');
+      }
+      countedFilter = countedRaw;
     }
     const pageRaw = Math.trunc(Number(url.searchParams.get('page') || 1));
     const page = Number.isFinite(pageRaw) && pageRaw > 0 ? pageRaw : 1;
     const sizeRaw = Math.trunc(Number(url.searchParams.get('pageSize') || 10));
-    const pageSize = Number.isFinite(sizeRaw) && sizeRaw > 0 ? Math.min(50, sizeRaw) : 10;
+    const pageSize = Number.isFinite(sizeRaw) && sizeRaw > 0 ? Math.min(200, sizeRaw) : 10;
 
     // Filter periode dipakai untuk rows DAN agregat (kecuali allDates=true).
     const dateConditions = [] as any[];
@@ -51,6 +85,8 @@ export async function GET(
 
     const conditions = [...dateConditions];
     if (statusFilter) conditions.push(eq(stockOpname.statusRekonsiliasi, statusFilter));
+    if (countedFilter === 'yes') conditions.push(sql`upper(trim(${stockOpname.statusRekonsiliasi})) <> 'OPEN'`);
+    if (countedFilter === 'no') conditions.push(sql`upper(trim(${stockOpname.statusRekonsiliasi})) = 'OPEN'`);
     if (q) {
       const like = `%${q}%`;
       conditions.push(or(ilike(stockOpname.kodeBarang, like), ilike(stockOpname.namaBarang, like), ilike(stockOpname.pic, like)));
@@ -100,11 +136,12 @@ export async function GET(
       if (key === 'OPEN' || key === 'PENDING') counts.OPEN += total;
       else if (key === 'APPROVED' || key === 'CANCELLED') counts[key] += total;
     }
+    const canViewResults = canViewOpnameResults(session.role);
     const kpi = {
       totalOpname: counts.ALL,
       openCount: counts.OPEN,
       approvedCount: counts.APPROVED,
-      totalSelisihApproved: toNum(kpiRows[0]?.totalSelisihApproved),
+      totalSelisihApproved: canViewResults ? toNum(kpiRows[0]?.totalSelisihApproved) : null,
     };
     const totalRowsCount = toNum(totalRows[0]?.total);
     const totalPages = Math.max(1, Math.ceil(totalRowsCount / pageSize));
@@ -112,16 +149,11 @@ export async function GET(
     return NextResponse.json({
       ok: true,
       entity,
-      filters: { periode: periode || null, allDates, status: statusFilter, q },
+      filters: { periode: periode || null, allDates, status: statusFilter, counted: countedFilter ?? 'all', q },
       kpi,
       counts,
       pagination: { page, pageSize, totalRows: totalRowsCount, totalPages },
-      rows: rows.map((r) => ({
-        ...r,
-        stokSistem: toNum(r.stokSistem),
-        stokFisik: toNum(r.stokFisik),
-        selisih: toNum(r.selisih),
-      })),
+      rows: rows.map((r) => serializeOpnameRow(r, canViewResults)),
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error';
@@ -141,20 +173,41 @@ export async function POST(
     const ctx = await requireWarehouseContext(entityParam);
     if (!ctx.ok) return ctx.response;
     const { db, entity, session } = ctx;
-    if (isViewer(session.role)) return jsonError('Akses ditolak. VIEWER tidak dapat membuat stock opname.', 403);
 
     const body = await request.json().catch(() => null) as Record<string, unknown> | null;
     if (!body) return jsonError('Body JSON tidak valid.');
 
+    const modeRaw = String(body.mode ?? '').trim().toLowerCase();
+    if (modeRaw && modeRaw !== 'order' && modeRaw !== 'count') {
+      return jsonError('mode tidak valid. Gunakan order atau count.');
+    }
+    const rawStokFisik = body.stokFisik;
+    const stokFisikBlank = rawStokFisik === undefined
+      || rawStokFisik === null
+      || (typeof rawStokFisik === 'string' && rawStokFisik.trim() === '');
+    const isOrderMode = modeRaw === 'order' || (modeRaw !== 'count' && stokFisikBlank);
+
+    if (isOrderMode) {
+      if (!canViewOpnameResults(session.role)) {
+        return jsonError('Akses ditolak. Hanya SPV/SUPERVISOR/HOD yang dapat membuat perintah SO.', 403);
+      }
+    } else if (!canCountOpname(session.role)) {
+      return jsonError('Akses ditolak. Role Anda tidak dapat menghitung fisik stock opname.', 403);
+    }
+
     const kodeBarang = String(body.kodeBarang ?? '').trim();
     const periode = String(body.periode ?? '').trim() || getTodayWitaIso().slice(0, 7);
     const tanggalSo = normalizeDateToWitaIso(body.tanggalSo) || getTodayWitaIso();
-    const stokFisik = normalizeNumber(body.stokFisik, NaN);
     const alasanSelisih = String(body.alasanSelisih ?? '').trim() || null;
 
     if (!kodeBarang) return jsonError('kodeBarang wajib diisi.');
     if (!/^\d{4}-\d{2}$/.test(periode)) return jsonError('periode harus format YYYY-MM.');
-    if (!Number.isFinite(stokFisik)) return jsonError('stokFisik tidak valid.');
+
+    let stokFisik = 0;
+    if (!isOrderMode) {
+      stokFisik = normalizeNumber(rawStokFisik, NaN);
+      if (!Number.isFinite(stokFisik) || stokFisik < 0) return jsonError('stokFisik harus berupa angka >= 0.');
+    }
 
     const skuRows = await db
       .select({ kodeBarang: masterBarang.kodeBarang, namaBarang: masterBarang.namaBarang })
@@ -166,7 +219,7 @@ export async function POST(
 
     // Stok sistem dihitung server-side per tanggal SO (tidak mempercayai input client).
     const stokSistem = await computeStokSistemAt(db, kodeBarang, tanggalSo);
-    const selisih = stokFisik - stokSistem;
+    const selisih = isOrderMode ? 0 : stokFisik - stokSistem;
     const namaBarang = String(body.namaBarang ?? '').trim() || sku.namaBarang;
     const pic = session.namaLengkap || session.username;
 
@@ -178,7 +231,7 @@ export async function POST(
       stokSistem: String(stokSistem),
       stokFisik: String(stokFisik),
       selisih: String(selisih),
-      statusRekonsiliasi: 'OPEN',
+      statusRekonsiliasi: isOrderMode ? 'OPEN' : 'PENDING',
       alasanSelisih,
       pic,
     }).returning({
@@ -191,6 +244,7 @@ export async function POST(
       stokFisik: stockOpname.stokFisik,
       selisih: stockOpname.selisih,
       statusRekonsiliasi: stockOpname.statusRekonsiliasi,
+      alasanSelisih: stockOpname.alasanSelisih,
       pic: stockOpname.pic,
     });
 
@@ -198,7 +252,7 @@ export async function POST(
     return NextResponse.json({
       ok: true,
       entity,
-      row: row ? { ...row, stokSistem: toNum(row.stokSistem), stokFisik: toNum(row.stokFisik), selisih: toNum(row.selisih) } : null,
+      row: row ? serializeOpnameRow(row, canViewOpnameResults(session.role)) : null,
     }, { status: 201 });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error';
@@ -225,6 +279,16 @@ export async function PATCH(
     const id = Number(body.id);
     if (!Number.isFinite(id)) return jsonError('id opname wajib diisi.');
 
+    const action = String(body.action ?? '').trim().toUpperCase();
+    const canViewResults = canViewOpnameResults(session.role);
+    if (action === 'EDIT') {
+      if (!canCountOpname(session.role)) {
+        return jsonError('Akses ditolak. Role Anda tidak dapat menginput hasil hitung fisik stock opname.', 403);
+      }
+    } else if (!canViewResults) {
+      return jsonError('Akses ditolak. Hanya SPV/SUPERVISOR/HOD yang dapat memproses hasil stock opname.', 403);
+    }
+
     const existing = await db.select().from(stockOpname).where(eq(stockOpname.id, id)).limit(1);
     const row = existing[0];
     if (!row) return jsonError('Data opname tidak ditemukan.', 404);
@@ -238,6 +302,7 @@ export async function PATCH(
       periode: stockOpname.periode,
       tanggalSo: stockOpname.tanggalSo,
       kodeBarang: stockOpname.kodeBarang,
+      namaBarang: stockOpname.namaBarang,
       stokSistem: stockOpname.stokSistem,
       stokFisik: stockOpname.stokFisik,
       selisih: stockOpname.selisih,
@@ -245,41 +310,46 @@ export async function PATCH(
       alasanSelisih: stockOpname.alasanSelisih,
       pic: stockOpname.pic,
     };
-    const action = String(body.action ?? '').trim().toUpperCase();
 
-    // Aksi EDIT hasil hitung fisik (staff selain VIEWER, selama OPEN/PENDING).
+    // Aksi EDIT hasil hitung fisik (counter role, selama OPEN/PENDING).
     if (action === 'EDIT') {
-      if (isViewer(session.role)) return jsonError('Akses ditolak. VIEWER tidak dapat mengubah stock opname.', 403);
       const stokFisik = normalizeNumber(body.stokFisik, NaN);
-      if (!Number.isFinite(stokFisik)) return jsonError('stokFisik tidak valid.');
+      if (!Number.isFinite(stokFisik) || stokFisik < 0) return jsonError('stokFisik harus berupa angka >= 0.');
       const updated = await db.update(stockOpname).set({
         stokFisik: String(stokFisik),
         selisih: String(stokFisik - toNum(row.stokSistem)),
+        statusRekonsiliasi: 'PENDING',
         alasanSelisih: body.alasanSelisih !== undefined ? (String(body.alasanSelisih ?? '').trim() || null) : row.alasanSelisih,
         pic: actor,
       }).where(eq(stockOpname.id, id)).returning(returningShape);
-      return NextResponse.json({ ok: true, entity, row: updated[0] ?? null });
+      const updatedRow = updated[0];
+      return NextResponse.json({ ok: true, entity, row: updatedRow ? serializeOpnameRow(updatedRow, canViewResults) : null });
     }
 
     // Aksi RESYNC stok sistem dari mutasi pada tanggal SO (tanpa ubah status).
     if (action === 'RESYNC') {
-      if (!canManageUsers(session.role)) return jsonError('Akses ditolak. Hanya SPV/SUPERVISOR/HOD/SUPER_ADMIN yang dapat re-sync opname.', 403);
       const stokSistem = await computeStokSistemAt(db, row.kodeBarang, row.tanggalSo);
       const updated = await db.update(stockOpname).set({
         stokSistem: String(stokSistem),
         selisih: String(toNum(row.stokFisik) - stokSistem),
         pic: actor,
       }).where(eq(stockOpname.id, id)).returning(returningShape);
-      return NextResponse.json({ ok: true, entity, row: updated[0] ?? null });
+      const updatedRow = updated[0];
+      return NextResponse.json({ ok: true, entity, row: updatedRow ? serializeOpnameRow(updatedRow, canViewResults) : null });
     }
 
-    if (!canManageUsers(session.role)) {
-      return jsonError('Akses ditolak. Hanya SPV/SUPERVISOR/HOD/SUPER_ADMIN yang dapat menyetujui/membatalkan opname.', 403);
+    const rawNextStatus = body.statusRekonsiliasi ?? body.status;
+    let nextStatus = String(rawNextStatus ?? '').trim().toUpperCase();
+    if (!nextStatus) {
+      if (action === 'CANCEL') nextStatus = 'CANCELLED';
+      else if (action === 'DISCREPANCY') nextStatus = 'DISCREPANCY';
+      else if (action === 'REJECT' || action === 'REJECTED') nextStatus = 'REJECTED';
+      else nextStatus = 'APPROVED';
     }
-
-    const nextStatus = String(body.statusRekonsiliasi ?? body.status ?? 'APPROVED').trim().toUpperCase();
+    if (!['APPROVED', 'CANCELLED', 'DISCREPANCY', 'REJECTED'].includes(nextStatus)) {
+      return jsonError('Status rekonsiliasi tujuan harus APPROVED, CANCELLED, DISCREPANCY, atau REJECTED.');
+    }
     const alasanSelisih = String(body.alasanSelisih ?? '').trim();
-    if (nextStatus !== 'APPROVED' && nextStatus !== 'CANCELLED') return jsonError('Status rekonsiliasi tujuan harus APPROVED atau CANCELLED.');
     if (nextStatus === 'APPROVED' && !alasanSelisih) return jsonError('alasanSelisih wajib diisi saat approval.');
 
     let stokSistem = toNum(row.stokSistem);
@@ -301,7 +371,8 @@ export async function PATCH(
       .where(eq(stockOpname.id, id))
       .returning(returningShape);
 
-    return NextResponse.json({ ok: true, entity, row: updated[0] ?? null });
+    const updatedRow = updated[0];
+    return NextResponse.json({ ok: true, entity, row: updatedRow ? serializeOpnameRow(updatedRow, canViewResults) : null });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error';
     return NextResponse.json(
