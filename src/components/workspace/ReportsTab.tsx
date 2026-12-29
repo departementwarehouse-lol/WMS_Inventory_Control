@@ -41,7 +41,10 @@ const REPORT_MENU: ReportGroup[] = [
   },
   {
     category: 'Stock Opname',
-    items: [{ key: 'opname_list', label: 'Laporan Selisih & Rekonsiliasi', desc: 'Selisih stok sistem vs fisik dan status rekonsiliasi.' }],
+    items: [
+      { key: 'opname_list', label: 'Laporan Selisih & Rekonsiliasi', desc: 'Selisih stok sistem vs fisik dan status rekonsiliasi.' },
+      { key: 'opname_discrep', label: 'Stock Opname — Discrepancy', desc: 'Daftar item discrepancy, PIC awal vs PIC discrep, dan hasil hitung ulang.' },
+    ],
   },
   {
     category: 'Pembelian (Procurement)',
@@ -73,7 +76,7 @@ const CATEGORY_META: Record<string, { icon: ReportIconName; description: string 
 
 const REPORT_ICONS: Record<string, ReportIconName> = {
   summary: 'chart', valuasi_fifo: 'layers', mutasi_stok: 'arrows', kartu_stok: 'file', rincian_stok: 'clipboard',
-  inbound_list: 'tray', outbound_do: 'truck', outbound_otd: 'clock', opname_list: 'clipboard', procurement_list: 'cart',
+  inbound_list: 'tray', outbound_do: 'truck', outbound_otd: 'clock', opname_list: 'clipboard', opname_discrep: 'clipboard', procurement_list: 'cart',
   fat_buku_besar: 'book', fat_neraca_saldo: 'scale',
   fat_laba_rugi: 'chart', fat_neraca: 'scale', fat_aging_ar: 'clock', fat_aging_ap: 'clock',
 };
@@ -153,6 +156,19 @@ const REPORT_COLUMNS: Record<string, Col[]> = {
     { key: 'alasanSelisih', label: 'Alasan' },
     { key: 'pic', label: 'PIC' },
   ],
+  opname_discrep: [
+    { key: 'tanggalSo', label: 'Tanggal SO' },
+    { key: 'periode', label: 'Periode' },
+    { key: 'kodeBarang', label: 'Kode Barang' },
+    { key: 'namaBarang', label: 'Nama Barang' },
+    { key: 'statusRekonsiliasi', label: 'Status' },
+    { key: 'picAwal', label: 'PIC Awal' },
+    { key: 'picDiscrep', label: 'PIC Discrep' },
+    { key: 'stokFisik', label: 'Stok Fisik', align: 'right', format: 'num' },
+    { key: 'stokSistem', label: 'Stok Sistem', align: 'right', format: 'num' },
+    { key: 'selisih', label: 'Selisih', align: 'right', format: 'num' },
+    { key: 'alasanSelisih', label: 'Alasan Selisih' },
+  ],
   procurement_list: [
     { key: 'noPoSupplier', label: 'No. PO / Dokumen' },
     { key: 'tanggalPengajuan', label: 'Tanggal' },
@@ -226,6 +242,7 @@ const STATUS_OPTIONS: Record<string, string[]> = {
   inbound_list: ['PENDING_QC', 'PASSED', 'PARTIAL', 'REJECTED'],
   outbound_do: ['DRAFT', 'PICKED', 'DISPATCHED', 'DELIVERED', 'CANCELLED'],
   opname_list: ['OPEN', 'PENDING', 'APPROVED', 'CANCELLED'],
+  opname_discrep: ['DISCREPANCY', 'PENDING', 'APPROVED'],
   procurement_list: ['PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'ON_PROGRESS', 'PARTIAL', 'COMPLETED', 'CANCELLED'],
 };
 
@@ -425,7 +442,7 @@ export default function ReportsTab({
 
   const detailRows = detailData?.rows ?? [];
   const baseColumns: Col[] = REPORT_COLUMNS[activeReport] ?? (detailRows[0] ? Object.keys(detailRows[0]).map((k) => ({ key: k, label: humanizeKey(k) })) : []);
-  const columns: Col[] = (activeReport === 'opname_list' && !canViewOpnameResults)
+  const columns: Col[] = ((activeReport === 'opname_list' || activeReport === 'opname_discrep') && !canViewOpnameResults)
     ? baseColumns.filter((c) => !['stokSistem', 'selisih', 'alasanSelisih'].includes(c.key))
     : baseColumns;
   const statusOptions = STATUS_OPTIONS[activeReport] ?? [];

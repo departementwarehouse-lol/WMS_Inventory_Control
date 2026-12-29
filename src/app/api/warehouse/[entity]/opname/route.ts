@@ -29,6 +29,8 @@ type OpnameResponseRow = {
   statusRekonsiliasi: string;
   alasanSelisih?: string | null;
   pic?: string | null;
+  picDiscrep?: string | null;
+  tanggalDiscrep?: Date | string | null;
 };
 
 function serializeOpnameRow<T extends OpnameResponseRow>(row: T, canViewResults: boolean) {
@@ -40,6 +42,8 @@ function serializeOpnameRow<T extends OpnameResponseRow>(row: T, canViewResults:
     // Blind count: hasil fisik perintah SO yang belum dihitung tidak boleh bocor ke non-supervisor.
     stokFisik: isCounted || canViewResults ? toNum(row.stokFisik) : null,
     selisih: canViewResults ? toNum(row.selisih) : null,
+    picDiscrep: row.picDiscrep ?? null,
+    tanggalDiscrep: row.tanggalDiscrep ?? null,
   };
 }
 
@@ -107,6 +111,8 @@ export async function GET(
           statusRekonsiliasi: stockOpname.statusRekonsiliasi,
           alasanSelisih: stockOpname.alasanSelisih,
           pic: stockOpname.pic,
+          picDiscrep: stockOpname.picDiscrep,
+          tanggalDiscrep: stockOpname.tanggalDiscrep,
         })
         .from(stockOpname)
         .where(whereClause)
@@ -318,6 +324,8 @@ export async function POST(
       statusRekonsiliasi: stockOpname.statusRekonsiliasi,
       alasanSelisih: stockOpname.alasanSelisih,
       pic: stockOpname.pic,
+      picDiscrep: stockOpname.picDiscrep,
+      tanggalDiscrep: stockOpname.tanggalDiscrep,
     };
 
     // Anti double-count untuk mode hitung fisik: cek kombinasi periode + tanggalSO + SKU.
@@ -367,6 +375,26 @@ export async function POST(
           alasanSelisih: body.alasanSelisih !== undefined ? alasanSelisih : pendingRow.alasanSelisih,
           pic,
         }).where(eq(stockOpname.id, pendingRow.id)).returning(returningShape);
+        const updatedRow = updated[0];
+        return NextResponse.json({
+          ok: true,
+          entity,
+          row: updatedRow ? serializeOpnameRow(updatedRow, canViewResults) : null,
+        });
+      }
+
+      const discrepRow = existingRows.find((r) => String(r.statusRekonsiliasi || '').trim().toUpperCase() === 'DISCREPANCY');
+      if (discrepRow) {
+        const updated = await db.update(stockOpname).set({
+          stokFisik: String(stokFisik),
+          selisih: String(stokFisik - toNum(discrepRow.stokSistem)),
+          statusRekonsiliasi: 'PENDING',
+          alasanSelisih: body.alasanSelisih !== undefined ? alasanSelisih : discrepRow.alasanSelisih,
+          // PIC awal dipertahankan; user eksekusi discrep dicatat terpisah.
+          pic: discrepRow.pic,
+          picDiscrep: pic,
+          tanggalDiscrep: new Date(),
+        }).where(eq(stockOpname.id, discrepRow.id)).returning(returningShape);
         const updatedRow = updated[0];
         return NextResponse.json({
           ok: true,
@@ -446,7 +474,13 @@ export async function PATCH(
     const existing = await db.select().from(stockOpname).where(eq(stockOpname.id, id)).limit(1);
     const row = existing[0];
     if (!row) return jsonError('Data opname tidak ditemukan.', 404);
-    if (!['OPEN', 'PENDING'].includes(String(row.statusRekonsiliasi).toUpperCase())) {
+    const currentStatus = String(row.statusRekonsiliasi).toUpperCase();
+    const isEditAction = action === 'EDIT';
+    const editableStatuses = isEditAction ? ['OPEN', 'PENDING', 'DISCREPANCY'] : ['OPEN', 'PENDING'];
+    if (!editableStatuses.includes(currentStatus)) {
+      if (isEditAction) {
+        return jsonError(`Opname sudah berstatus ${row.statusRekonsiliasi}, tidak bisa diubah.`, 409);
+      }
       return jsonError(`Opname sudah berstatus ${row.statusRekonsiliasi}, tidak bisa diubah.`, 409);
     }
 
@@ -463,18 +497,24 @@ export async function PATCH(
       statusRekonsiliasi: stockOpname.statusRekonsiliasi,
       alasanSelisih: stockOpname.alasanSelisih,
       pic: stockOpname.pic,
+      picDiscrep: stockOpname.picDiscrep,
+      tanggalDiscrep: stockOpname.tanggalDiscrep,
     };
 
-    // Aksi EDIT hasil hitung fisik (counter role, selama OPEN/PENDING).
-    if (action === 'EDIT') {
+    // Aksi EDIT hasil hitung fisik (counter role, selama OPEN/PENDING/DISCREPANCY).
+    if (isEditAction) {
       const stokFisik = normalizeNumber(body.stokFisik, NaN);
       if (!Number.isFinite(stokFisik) || stokFisik < 0) return jsonError('stokFisik harus berupa angka >= 0.');
+      const isDiscrepRecount = currentStatus === 'DISCREPANCY';
       const updated = await db.update(stockOpname).set({
         stokFisik: String(stokFisik),
         selisih: String(stokFisik - toNum(row.stokSistem)),
         statusRekonsiliasi: 'PENDING',
         alasanSelisih: body.alasanSelisih !== undefined ? (String(body.alasanSelisih ?? '').trim() || null) : row.alasanSelisih,
-        pic: actor,
+        // DISCREPANCY recount: PIC awal dipertahankan, PIC discrep dicatat terpisah.
+        pic: isDiscrepRecount ? row.pic : actor,
+        picDiscrep: isDiscrepRecount ? actor : row.picDiscrep,
+        tanggalDiscrep: isDiscrepRecount ? new Date() : row.tanggalDiscrep,
       }).where(eq(stockOpname.id, id)).returning(returningShape);
       const updatedRow = updated[0];
       return NextResponse.json({ ok: true, entity, row: updatedRow ? serializeOpnameRow(updatedRow, canViewResults) : null });

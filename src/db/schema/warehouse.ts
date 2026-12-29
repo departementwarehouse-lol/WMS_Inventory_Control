@@ -89,6 +89,8 @@ export const stockOpname = pgTable('stock_opname', {
   statusRekonsiliasi: varchar('status_rekonsiliasi', { length: 50 }).notNull().default('OPEN'),
   alasanSelisih: text('alasan_selisih'),
   pic: varchar('pic', { length: 255 }),
+  picDiscrep: varchar('pic_discrep', { length: 255 }),
+  tanggalDiscrep: timestamp('tanggal_discrep', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 

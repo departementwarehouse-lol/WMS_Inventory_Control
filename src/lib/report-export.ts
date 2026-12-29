@@ -57,7 +57,7 @@ function n(v: unknown): number | '' {
 
 const REPORT_TAB_KEYS = new Set([
   'summary', 'valuasi_fifo', 'mutasi_stok', 'kartu_stok', 'rincian_stok',
-  'inbound_list', 'outbound_do', 'outbound_otd', 'opname_list', 'procurement_list',
+  'inbound_list', 'outbound_do', 'outbound_otd', 'opname_list', 'opname_discrep', 'procurement_list',
   'fat_buku_besar', 'fat_neraca_saldo', 'fat_laba_rugi', 'fat_neraca', 'fat_aging_ar', 'fat_aging_ap',
 ]);
 
@@ -132,6 +132,7 @@ const DETAIL_COLUMNS: Record<string, { headers: string[]; keys: string[] }> = {
   outbound_do: { headers: ['No DO', 'Tanggal Order', 'Outlet', 'Ekspedisi', 'Jml SKU', 'Total Qty', 'Status', 'Selisih Hari'], keys: ['noDo', 'tanggalOrder', 'outlet', 'ekspedisi', 'jumlahSku', 'totalQty', 'status', 'selisihHari'] },
   outbound_otd: { headers: ['Outlet / Tujuan', 'Total DO', 'On-Time', 'Delay', 'OTD %'], keys: ['outlet', 'totalDo', 'onTime', 'delay', 'otdPercent'] },
   opname_list: { headers: ['Periode', 'Tanggal SO', 'Kode Barang', 'Nama Barang', 'Stok Sistem', 'Stok Fisik', 'Selisih', 'Status', 'Alasan Selisih', 'PIC'], keys: ['periode', 'tanggalSo', 'kodeBarang', 'namaBarang', 'stokSistem', 'stokFisik', 'selisih', 'statusRekonsiliasi', 'alasanSelisih', 'pic'] },
+  opname_discrep: { headers: ['Tanggal SO', 'Periode', 'Kode Barang', 'Nama Barang', 'Status', 'PIC Awal', 'PIC Discrep', 'Stok Fisik', 'Stok Sistem', 'Selisih', 'Alasan Selisih'], keys: ['tanggalSo', 'periode', 'kodeBarang', 'namaBarang', 'statusRekonsiliasi', 'picAwal', 'picDiscrep', 'stokFisik', 'stokSistem', 'selisih', 'alasanSelisih'] },
   procurement_list: { headers: ['No. PO / Dokumen', 'Tanggal', 'Supplier', 'Perihal', 'Status', 'Jenis Dokumen', 'Qty Order', 'Harga Satuan', 'Total Nilai', 'Approved By', 'Approved At', 'Catatan'], keys: ['noPoSupplier', 'tanggalPengajuan', 'supplier', 'perihal', 'status', 'jenisDokumen', 'qtyOrder', 'hargaSatuan', 'totalNilai', 'approvedBy', 'approvedAt', 'catatan'] },
   fat_buku_besar: { headers: ['Tanggal', 'No Jurnal', 'Keterangan', 'Memo', 'Debit', 'Kredit', 'Saldo'], keys: ['tanggal', 'journalNo', 'keterangan', 'memo', 'debit', 'credit', 'saldo'] },
   fat_neraca_saldo: { headers: ['Kode Akun', 'Nama Akun', 'Kategori', 'Normal', 'Debit', 'Kredit', 'Saldo'], keys: ['code', 'name', 'category', 'normalBalance', 'debit', 'credit', 'balance'] },
@@ -152,7 +153,17 @@ async function exportFromWarehouseReport(ctx: Ctx, report: string, filters: Expo
   if (report === 'summary') {
     return summaryRowsFromPayload(ctx.entity, filters, json);
   }
-  const spec = DETAIL_COLUMNS[report];
+  let spec = DETAIL_COLUMNS[report];
+  if (report === 'opname_discrep' && !canViewOpnameResults(ctx.session.role)) {
+    const allowed = new Set(['tanggalSo', 'periode', 'kodeBarang', 'namaBarang', 'statusRekonsiliasi', 'picAwal', 'picDiscrep', 'stokFisik']);
+    const idxs = (spec?.keys || []).map((k, i) => ({ k, i })).filter((x) => allowed.has(x.k));
+    spec = { headers: idxs.map((x) => spec!.headers[x.i]), keys: idxs.map((x) => x.k) };
+  }
+  if (report === 'opname_list' && !canViewOpnameResults(ctx.session.role)) {
+    const allowed = new Set(['periode', 'tanggalSo', 'kodeBarang', 'namaBarang', 'stokFisik', 'statusRekonsiliasi', 'pic']);
+    const idxs = (spec?.keys || []).map((k, i) => ({ k, i })).filter((x) => allowed.has(x.k));
+    spec = { headers: idxs.map((x) => spec!.headers[x.i]), keys: idxs.map((x) => x.k) };
+  }
   if (!spec) {
     const rows = Array.isArray(json.rows) ? json.rows : [];
     const keys = rows[0] ? Object.keys(rows[0]) : [];

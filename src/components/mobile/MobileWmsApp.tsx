@@ -8,7 +8,7 @@ import MobileScannerModal from './MobileScannerModal';
 
 type MobileEntity = 'EPIC' | 'GEA';
 type MobileTab = 'rcv' | 'qc' | 'so';
-type SoFilter = 'uncounted' | 'counted' | 'all';
+type SoFilter = 'uncounted' | 'discrep' | 'counted' | 'all';
 
 type MobileUser = {
   id: number;
@@ -48,6 +48,8 @@ type MobileOpnameRow = {
   statusRekonsiliasi: string;
   isCounted: boolean;
   pic: string | null;
+  picDiscrep?: string | null;
+  tanggalDiscrep?: string | null;
 };
 
 type MobileProductLookup = {
@@ -77,10 +79,11 @@ function normalizeSku(value: string | null | undefined): string {
   return String(value || '').trim().toUpperCase();
 }
 
-const FINAL_SO_STATUSES = new Set(['APPROVED', 'DISCREPANCY', 'REJECTED', 'CANCELLED']);
+const FINAL_SO_STATUSES = new Set(['APPROVED', 'REJECTED', 'CANCELLED']);
 
 const SO_FILTERS: Array<{ key: SoFilter; label: string }> = [
   { key: 'uncounted', label: 'Belum Dihitung' },
+  { key: 'discrep', label: 'Discrep' },
   { key: 'counted', label: 'Sudah Dihitung' },
   { key: 'all', label: 'Semua' },
 ];
@@ -106,6 +109,8 @@ function StatusBadge({ status }: { status: string }) {
       ? { fg: '#1D4ED8', bg: '#EFF6FF', bd: '#BFDBFE' }
       : s === 'REJECTED' || s === 'CANCELLED'
         ? { fg: '#B91C1C', bg: '#FEF2F2', bd: '#FECACA' }
+        : s === 'DISCREPANCY'
+          ? { fg: '#B91C1C', bg: '#FEF2F2', bd: '#FECACA' }
         : s === 'PASSED' || s === 'PUTAWAY_COMPLETED' || s === 'APPROVED'
           ? { fg: '#047857', bg: '#ECFDF5', bd: '#A7F3D0' }
           : { fg: 'var(--text-muted)', bg: 'var(--surface-muted)', bd: 'var(--border-subtle)' };
@@ -313,10 +318,13 @@ export default function MobileWmsApp({
   const qcNeedsNote = qcAdjusted && !qcNote.trim();
 
   const soUncountedCount = useMemo(() => soRows.filter((r) => !isCountedOpnameRow(r)).length, [soRows]);
+  const soDiscrepCount = useMemo(() => soRows.filter((r) => String(r.statusRekonsiliasi || '').trim().toUpperCase() === 'DISCREPANCY').length, [soRows]);
   const soCountedCount = soRows.length - soUncountedCount;
   const filteredSoRows = useMemo(() => soRows.filter((r) => {
+    const status = String(r.statusRekonsiliasi || '').trim().toUpperCase();
     const counted = isCountedOpnameRow(r);
-    if (soFilter === 'counted') return counted;
+    if (soFilter === 'discrep') return status === 'DISCREPANCY';
+    if (soFilter === 'counted') return counted && status !== 'DISCREPANCY';
     if (soFilter === 'uncounted') return !counted;
     return true;
   }), [soRows, soFilter]);
@@ -487,11 +495,16 @@ export default function MobileWmsApp({
         .filter((r) => normalizeSku(r.kodeBarang) === skuKey)
         .sort((a, b) => Number(b.id) - Number(a.id));
       const openRow = matching.find((r) => String(r.statusRekonsiliasi || '').trim().toUpperCase() === 'OPEN');
+      const discrepRow = matching.find((r) => String(r.statusRekonsiliasi || '').trim().toUpperCase() === 'DISCREPANCY');
       const pendingRow = matching.find((r) => String(r.statusRekonsiliasi || '').trim().toUpperCase() === 'PENDING');
       const finalRow = matching.find((r) => FINAL_SO_STATUSES.has(String(r.statusRekonsiliasi || '').trim().toUpperCase()));
 
       if (openRow) {
         await patchSoCount(openRow.id, sku, qty);
+        return;
+      }
+      if (discrepRow) {
+        await patchSoCount(discrepRow.id, sku, qty, true);
         return;
       }
       if (pendingRow) {
@@ -746,6 +759,8 @@ export default function MobileWmsApp({
             <div style={{ ...cardStyle, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', padding: '10px 12px' }}>
               <span style={{ fontSize: 12, fontWeight: 800, color: '#B45309', fontVariantNumeric: 'tabular-nums' }}>Belum Dihitung: {soUncountedCount}</span>
               <span style={{ color: 'var(--text-subtle)', fontWeight: 700 }}>|</span>
+              <span style={{ fontSize: 12, fontWeight: 800, color: '#DC2626', fontVariantNumeric: 'tabular-nums' }}>Discrep: {soDiscrepCount}</span>
+              <span style={{ color: 'var(--text-subtle)', fontWeight: 700 }}>|</span>
               <span style={{ fontSize: 12, fontWeight: 800, color: '#047857', fontVariantNumeric: 'tabular-nums' }}>Sudah Dihitung: {soCountedCount} / {soRows.length}</span>
             </div>
 
@@ -781,30 +796,45 @@ export default function MobileWmsApp({
             {filteredSoRows.length === 0 ? (
               <EmptyMobile>{soLoading ? 'Memuat perintah SO…' : 'Tidak ada perintah SO pada filter ini.'}</EmptyMobile>
             ) : filteredSoRows.map((r) => {
+              const status = String(r.statusRekonsiliasi || '').trim().toUpperCase();
               const counted = isCountedOpnameRow(r);
+              const isDiscrep = status === 'DISCREPANCY';
               return (
                 <div key={r.id} style={{ ...cardStyle, display: 'grid', gap: 10 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
                     <div style={{ minWidth: 0 }}>
                       <div style={{ fontSize: 13, fontWeight: 800 }}>{r.kodeBarang} — {r.namaBarang || '-'}</div>
-                      <div style={{ marginTop: 3, fontSize: 11, color: 'var(--text-subtle)', fontWeight: 600 }}>{r.tanggalSo} · PIC: {r.pic || '-'}</div>
+                      <div style={{ marginTop: 3, fontSize: 11, color: 'var(--text-subtle)', fontWeight: 600 }}>
+                        {r.tanggalSo} · {isDiscrep ? `PIC Awal: ${r.pic || '-'}` : `PIC: ${r.pic || '-'}`}
+                      </div>
+                      {isDiscrep && (
+                        <div style={{ marginTop: 2, fontSize: 11, color: '#B91C1C', fontWeight: 700 }}>
+                          PIC Discrep: {r.picDiscrep || '-'}
+                        </div>
+                      )}
                     </div>
                     <StatusBadge status={r.statusRekonsiliasi} />
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                    <span style={{ display: 'inline-block', padding: '3px 9px', borderRadius: 999, fontSize: 10, fontWeight: 800, color: counted ? '#047857' : '#B45309', background: counted ? '#ECFDF5' : '#FEF3C7', border: `1px solid ${counted ? '#A7F3D0' : '#FDE68A'}` }}>
-                      {counted ? 'Sudah Dihitung' : 'Belum Dihitung'}
+                    <span style={{ display: 'inline-block', padding: '3px 9px', borderRadius: 999, fontSize: 10, fontWeight: 800, color: isDiscrep ? '#B91C1C' : counted ? '#047857' : '#B45309', background: isDiscrep ? '#FEF2F2' : counted ? '#ECFDF5' : '#FEF3C7', border: `1px solid ${isDiscrep ? '#FECACA' : counted ? '#A7F3D0' : '#FDE68A'}` }}>
+                      {isDiscrep ? 'Perlu Hitung Ulang' : counted ? 'Sudah Dihitung' : 'Belum Dihitung'}
                     </span>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                      {counted && (
+                      {counted && !isDiscrep && (
                         <div style={{ textAlign: 'right' }}>
                           <div style={{ fontSize: 9.5, fontWeight: 700, color: 'var(--text-subtle)' }}>FISIK</div>
                           <div style={{ fontSize: 16, fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{fmtNum(r.stokFisik)}</div>
                         </div>
                       )}
-                      {!counted && canCountSo && (
-                        <button type="button" onClick={() => startSoCount(r)} style={{ ...btnPrimary, minHeight: 38, padding: '8px 14px', fontSize: 12 }}>
-                          Hitung
+                      {isDiscrep && r.stokFisik !== null && r.stokFisik !== undefined && (
+                        <div style={{ textAlign: 'right' }}>
+                          <div style={{ fontSize: 9.5, fontWeight: 700, color: 'var(--text-subtle)' }}>FISIK TERAKHIR</div>
+                          <div style={{ fontSize: 16, fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{fmtNum(r.stokFisik)}</div>
+                        </div>
+                      )}
+                      {((!counted && canCountSo) || (isDiscrep && canCountSo)) && (
+                        <button type="button" onClick={() => startSoCount(r)} style={{ ...btnPrimary, minHeight: 38, padding: '8px 14px', fontSize: 12, background: isDiscrep ? '#DC2626' : undefined, borderColor: isDiscrep ? '#DC2626' : undefined }}>
+                          {isDiscrep ? 'Hitung Ulang' : 'Hitung'}
                         </button>
                       )}
                     </div>

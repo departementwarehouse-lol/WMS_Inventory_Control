@@ -489,6 +489,44 @@ export async function buildWarehouseReport(
           });
         }
 
+        case 'opname_discrep': {
+          const conds = [...opnameFilterConds(), or(eq(stockOpname.statusRekonsiliasi, 'DISCREPANCY'), sql`${stockOpname.picDiscrep} is not null`)!];
+          if (q) conds.push(or(ilike(stockOpname.kodeBarang, like), ilike(stockOpname.namaBarang, like), ilike(stockOpname.pic, like), ilike(stockOpname.picDiscrep, like))!);
+          const [rows, agg] = await Promise.all([
+            db.select({ periode: stockOpname.periode, tanggalSo: stockOpname.tanggalSo, kodeBarang: stockOpname.kodeBarang, namaBarang: stockOpname.namaBarang, stokSistem: stockOpname.stokSistem, stokFisik: stockOpname.stokFisik, selisih: stockOpname.selisih, statusRekonsiliasi: stockOpname.statusRekonsiliasi, alasanSelisih: stockOpname.alasanSelisih, pic: stockOpname.pic, picDiscrep: stockOpname.picDiscrep }).from(stockOpname).where(conds.length ? and(...conds) : undefined).orderBy(desc(stockOpname.tanggalSo), desc(stockOpname.id)).limit(limit),
+            db.select({
+              total: sql<number>`count(*)::int`,
+              discrep: sql<number>`(count(*) filter (where upper(trim(${stockOpname.statusRekonsiliasi})) = 'DISCREPANCY'))::int`,
+              recountPending: sql<number>`(count(*) filter (where upper(trim(${stockOpname.statusRekonsiliasi})) = 'PENDING' and ${stockOpname.picDiscrep} is not null))::int`,
+            }).from(stockOpname).where(whereOf([...opnameFilterConds(), or(eq(stockOpname.statusRekonsiliasi, 'DISCREPANCY'), sql`${stockOpname.picDiscrep} is not null`)!])),
+          ]);
+          const canViewOpname = canViewOpnameResults(session.role);
+          return NextResponse.json({
+            ok: true,
+            entity,
+            report,
+            filters: baseFilters,
+            rows: rows.map((r) => ({
+              tanggalSo: r.tanggalSo,
+              periode: r.periode,
+              kodeBarang: r.kodeBarang,
+              namaBarang: r.namaBarang,
+              statusRekonsiliasi: r.statusRekonsiliasi,
+              picAwal: r.pic || '',
+              picDiscrep: r.picDiscrep || '',
+              stokFisik: toNum(r.stokFisik),
+              stokSistem: canViewOpname ? toNum(r.stokSistem) : null,
+              selisih: canViewOpname ? toNum(r.selisih) : null,
+              alasanSelisih: canViewOpname ? (r.alasanSelisih || '') : null,
+            })),
+            summary: {
+              total: toNum(agg[0]?.total),
+              discrep: toNum(agg[0]?.discrep),
+              recountPending: toNum(agg[0]?.recountPending),
+            },
+          });
+        }
+
         case 'procurement_list': {
           const conds = [...dateConds(pengajuanOrder.tanggalPengajuan)];
           if (statusFilter) conds.push(eq(pengajuanOrder.status, statusFilter));
@@ -784,7 +822,7 @@ export async function buildWarehouseReport(
         }
 
         default:
-          return NextResponse.json({ ok: false, error: 'report tidak dikenal. Gunakan summary, valuasi_fifo, mutasi_stok, kartu_stok, rincian_stok, inbound_list, outbound_do, outbound_otd, opname_list, atau procurement_list.' }, { status: 400 });
+          return NextResponse.json({ ok: false, error: 'report tidak dikenal. Gunakan summary, valuasi_fifo, mutasi_stok, kartu_stok, rincian_stok, inbound_list, outbound_do, outbound_otd, opname_list, opname_discrep, atau procurement_list.' }, { status: 400 });
       }
     }
 
