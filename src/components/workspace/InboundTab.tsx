@@ -134,8 +134,10 @@ export default function InboundTab({
   const [qcNoticeTone, setQcNoticeTone] = useState<'success' | 'error'>('success');
   const [batchOpen, setBatchOpen] = useState(false);
   const [batchBusy, setBatchBusy] = useState(false);
+  const [batchTanggal, setBatchTanggal] = useState(todayWitaIso());
   const [rcvBatchOpen, setRcvBatchOpen] = useState(false);
   const [rcvBatchBusy, setRcvBatchBusy] = useState(false);
+  const [rcvBatchTanggal, setRcvBatchTanggal] = useState(todayWitaIso());
   const [rcvBatchNotice, setRcvBatchNotice] = useState<{ tone: 'success' | 'error'; message: string } | null>(null);
   useEffect(() => { setPage(1); }, [query, rows, hubView]);
 
@@ -266,6 +268,7 @@ export default function InboundTab({
         body: JSON.stringify({
           action: 'batch_putaway_complete',
           ids: batchCandidates.map((r) => r.id),
+          tanggalPutaway: batchTanggal,
         }),
       });
       const json = await res.json().catch(() => ({}));
@@ -273,8 +276,9 @@ export default function InboundTab({
       const updated = Number(json.updated ?? 0);
       const skipped = Number(json.skipped ?? 0);
       const failed = Number(json.failed ?? 0);
+      const total = Number(json.total ?? (updated + skipped + failed));
       setQcNoticeTone(failed > 0 ? 'error' : 'success');
-      setQcNotice(`Putaway Complete Semua selesai: ${updated} berhasil, ${skipped} dilewati, ${failed} gagal.`);
+      setQcNotice(`Putaway Complete Semua selesai: ${updated} berhasil, ${skipped} dilewati, ${failed} gagal, total ${total}.`);
       setBatchOpen(false);
       await loadQcQueue();
       onReload?.();
@@ -305,6 +309,7 @@ export default function InboundTab({
           allMatching: true,
           includePendingQc: true,
           q: rcvQuery.trim(),
+          tanggalPutaway: rcvBatchTanggal,
           ...(fromDate ? { from: fromDate } : {}),
           ...(toDate ? { to: toDate } : {}),
         }),
@@ -314,9 +319,10 @@ export default function InboundTab({
       const updated = Number(json.updated ?? 0);
       const skipped = Number(json.skipped ?? 0);
       const failed = Number(json.failed ?? 0);
+      const total = Number(json.total ?? (updated + skipped + failed));
       setRcvBatchNotice({
         tone: failed > 0 ? 'error' : 'success',
-        message: `Putaway Complete Semua (RCV) selesai: ${updated} berhasil, ${skipped} dilewati, ${failed} gagal.`,
+        message: `Putaway Complete Semua (RCV) selesai: ${updated} berhasil, ${skipped} dilewati, ${failed} gagal, total ${total}.`,
       });
       setRcvBatchOpen(false);
       onReload?.();
@@ -473,7 +479,7 @@ export default function InboundTab({
                 <button
                   type="button"
                   style={buttonPrimary(color)}
-                  onClick={() => setRcvBatchOpen(true)}
+                  onClick={() => { setRcvBatchTanggal(todayWitaIso()); setRcvBatchOpen(true); }}
                   disabled={busy || rcvBatchBusy || filteredRcv.length === 0}
                   title="Selesaikan semua antrean RCV (PENDING_QC) menjadi PUTAWAY_COMPLETED"
                 >
@@ -519,7 +525,7 @@ export default function InboundTab({
                 <button
                   type="button"
                   style={buttonPrimary(color)}
-                  onClick={() => setBatchOpen(true)}
+                  onClick={() => { setBatchTanggal(todayWitaIso()); setBatchOpen(true); }}
                   disabled={busy || batchBusy || qcLoading || batchCandidates.length === 0}
                   title="Proses semua baris antrean QC & Putaway yang valid"
                 >
@@ -860,6 +866,10 @@ export default function InboundTab({
         onConfirm={() => void submitBatchPutawayComplete()}
       >
         <div style={{ display: 'grid', gap: 10, fontSize: 13, color: 'var(--text-muted)' }}>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--text-muted)', fontWeight: 600 }}>
+            Tanggal Putaway
+            <input type="date" style={inputStyle} value={batchTanggal} onChange={(e) => setBatchTanggal(e.target.value)} />
+          </label>
           <div style={{ padding: '10px 12px', border: '1px solid var(--border-subtle)', borderRadius: 10, background: 'var(--surface-muted)' }}>
             Akan diproses: <b style={{ color: 'var(--text-main)' }}>{batchCandidates.length}</b> baris antrean QC &amp; Putaway
             {qcQuery.trim() ? <> sesuai pencarian <b style={{ color: 'var(--text-main)' }}>&quot;{qcQuery.trim()}&quot;</b></> : null}.
@@ -889,6 +899,10 @@ export default function InboundTab({
         onConfirm={() => void submitRcvBatchPutawayComplete()}
       >
         <div style={{ display: 'grid', gap: 10, fontSize: 13, color: 'var(--text-muted)' }}>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--text-muted)', fontWeight: 600 }}>
+            Tanggal Putaway
+            <input type="date" style={inputStyle} value={rcvBatchTanggal} onChange={(e) => setRcvBatchTanggal(e.target.value)} />
+          </label>
           <div style={{ padding: '10px 12px', border: '1px solid var(--border-subtle)', borderRadius: 10, background: 'var(--surface-muted)' }}>
             Akan diselesaikan ke <b style={{ color: 'var(--text-main)' }}>PUTAWAY_COMPLETED</b>: <b style={{ color: 'var(--text-main)' }}>{filteredRcv.length}</b> baris antrean RCV
             {rcvQuery.trim() ? <> sesuai pencarian <b style={{ color: 'var(--text-main)' }}>&quot;{rcvQuery.trim()}&quot;</b></> : null}.

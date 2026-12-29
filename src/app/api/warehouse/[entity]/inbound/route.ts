@@ -360,6 +360,13 @@ export async function PATCH(
       const rawIds = Array.isArray(body.ids) ? body.ids : null;
       const allMatching = body.allMatching === true;
       const includePendingQc = body.includePendingQc === true;
+      const tanggalPutawayRaw = body.tanggalPutaway === undefined || body.tanggalPutaway === null
+        ? ''
+        : String(body.tanggalPutaway).trim();
+      if (tanggalPutawayRaw && !isIsoDateString(tanggalPutawayRaw)) {
+        return jsonError('Parameter tanggalPutaway tidak valid. Gunakan YYYY-MM-DD.');
+      }
+      const tanggalPutaway = tanggalPutawayRaw || null;
       let ids: number[] = [];
       if (rawIds) {
         const parsed = rawIds.map((v) => Number(v));
@@ -415,9 +422,12 @@ export async function PATCH(
           .limit(BATCH_PUTAWAY_MAX);
       }
 
-      const batchMarker = includePendingQc
-        ? '[RCV & Putaway selesai massal via web]'
-        : '[Putaway selesai massal via web]';
+      const batchMarkerBase = includePendingQc
+        ? '[RCV & Putaway selesai massal via web'
+        : '[Putaway selesai massal via web';
+      const batchMarker = tanggalPutaway
+        ? `${batchMarkerBase} - ${tanggalPutaway}]`
+        : `${batchMarkerBase}]`;
       let updated = 0;
       let skipped = 0;
       let failed = 0;
@@ -468,6 +478,9 @@ export async function PATCH(
           qtyReject: String(qtyReject),
           catatan,
         };
+        if (tanggalPutaway) {
+          updates.tanggal = tanggalPutaway;
+        }
         if (isPendingQc && includePendingQc) {
           updates.qtyDiterima = String(qtyDiterima);
         }
