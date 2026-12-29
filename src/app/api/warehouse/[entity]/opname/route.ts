@@ -1,4 +1,4 @@
-import { and, desc, eq, ilike, or, sql } from 'drizzle-orm';
+import { and, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 
 import { masterBarang, stockOpname } from '@/db/schema/warehouse';
@@ -178,6 +178,93 @@ export async function POST(
     if (!body) return jsonError('Body JSON tidak valid.');
 
     const modeRaw = String(body.mode ?? '').trim().toLowerCase();
+    const isBulkOrder = modeRaw === 'bulk_order' || Array.isArray(body.kodeBarangs);
+    if (isBulkOrder) {
+      if (!canViewOpnameResults(session.role)) {
+        return jsonError('Akses ditolak. Hanya SPV/SUPERVISOR/HOD yang dapat membuat perintah SO massal.', 403);
+      }
+      if (!Array.isArray(body.kodeBarangs)) return jsonError('kodeBarangs harus berupa array string.');
+
+      const seen = new Set<string>();
+      const uniqueCodes: string[] = [];
+      for (const raw of body.kodeBarangs) {
+        if (typeof raw !== 'string' && typeof raw !== 'number') continue;
+        const code = String(raw).trim();
+        if (!code) continue;
+        const key = code.toUpperCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        uniqueCodes.push(code);
+      }
+      if (uniqueCodes.length === 0) return jsonError('kodeBarangs wajib berisi minimal 1 SKU.');
+      if (uniqueCodes.length > 500) return jsonError('Maksimal 500 SKU per request perintah SO massal.');
+
+      const periode = String(body.periode ?? '').trim() || getTodayWitaIso().slice(0, 7);
+      if (!/^\d{4}-\d{2}$/.test(periode)) return jsonError('periode harus format YYYY-MM.');
+      const tanggalSo = normalizeDateToWitaIso(body.tanggalSo) || getTodayWitaIso();
+      const catatan = String(body.catatan ?? body.alasanSelisih ?? '').trim() || null;
+      const pic = session.namaLengkap || session.username;
+
+      const [masterRows, existingRows] = await Promise.all([
+        db
+          .select({ kodeBarang: masterBarang.kodeBarang, namaBarang: masterBarang.namaBarang })
+          .from(masterBarang)
+          .where(inArray(sql<string>`upper(trim(${masterBarang.kodeBarang}))`, uniqueCodes.map((c) => c.toUpperCase()))),
+        db
+          .select({ kodeBarang: stockOpname.kodeBarang })
+          .from(stockOpname)
+          .where(and(eq(stockOpname.periode, periode), eq(stockOpname.tanggalSo, tanggalSo))),
+      ]);
+      const masterByKey = new Map<string, { kodeBarang: string; namaBarang: string }>();
+      for (const m of masterRows) {
+        masterByKey.set(String(m.kodeBarang).trim().toUpperCase(), m);
+      }
+      const existingKeys = new Set(existingRows.map((r) => String(r.kodeBarang ?? '').trim().toUpperCase()));
+
+      const sistemCache = new Map<string, number>();
+      const getSistem = async (kode: string) => {
+        const cached = sistemCache.get(kode);
+        if (cached !== undefined) return cached;
+        const value = await computeStokSistemAt(db, kode, tanggalSo);
+        sistemCache.set(kode, value);
+        return value;
+      };
+
+      let skipped = 0;
+      let notFound = 0;
+      const toInsert: Array<typeof stockOpname.$inferInsert> = [];
+      for (const code of uniqueCodes) {
+        const key = code.toUpperCase();
+        const master = masterByKey.get(key);
+        if (!master) { notFound += 1; continue; }
+        if (existingKeys.has(key)) { skipped += 1; continue; }
+        existingKeys.add(key);
+        const stokSistem = await getSistem(master.kodeBarang);
+        toInsert.push({
+          periode,
+          tanggalSo,
+          kodeBarang: master.kodeBarang,
+          namaBarang: master.namaBarang,
+          stokSistem: String(stokSistem),
+          stokFisik: '0',
+          selisih: '0',
+          statusRekonsiliasi: 'OPEN',
+          alasanSelisih: catatan,
+          pic,
+        });
+      }
+
+      if (toInsert.length > 0) await db.insert(stockOpname).values(toInsert);
+      return NextResponse.json({
+        ok: true,
+        entity,
+        created: toInsert.length,
+        skipped,
+        notFound,
+        total: uniqueCodes.length,
+      });
+    }
+
     if (modeRaw && modeRaw !== 'order' && modeRaw !== 'count') {
       return jsonError('mode tidak valid. Gunakan order atau count.');
     }

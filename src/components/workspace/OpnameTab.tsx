@@ -119,7 +119,11 @@ export default function OpnameTab({
 
   const [view, setView] = useState<View>('menu');
   const [openCreate, setOpenCreate] = useState(false);
+  const [createTab, setCreateTab] = useState<'single' | 'bulk'>('single');
   const [form, setForm] = useState<OpnameForm>({ periode: periode || thisMonthWita(), tanggalSo: todayWitaIso(), kodeBarang: '', stokFisik: '', alasanSelisih: '' });
+  const [bulkForm, setBulkForm] = useState<{ periode: string; tanggalSo: string; catatan: string }>({ periode: periode || thisMonthWita(), tanggalSo: todayWitaIso(), catatan: '' });
+  const [bulkQuery, setBulkQuery] = useState('');
+  const [bulkSelected, setBulkSelected] = useState<string[]>([]);
   const [approveModal, setApproveModal] = useState<{ row: OpnameItem; kategori: string; analisa: string } | null>(null);
   const [cancelModal, setCancelModal] = useState<{ row: OpnameItem; reason: string } | null>(null);
   const [editModal, setEditModal] = useState<{ row: OpnameItem; stokFisik: string; alasanSelisih: string } | null>(null);
@@ -146,6 +150,75 @@ export default function OpnameTab({
     () => (canViewResults ? rows.filter((row) => row.selisih !== null && Number(row.selisih) !== 0) : []),
     [rows, canViewResults]
   );
+
+  const filteredBulkSkus = useMemo(() => {
+    const q = bulkQuery.trim().toLowerCase();
+    if (!q) return stockOptions;
+    return stockOptions.filter((s) => (
+      String(s.kodeBarang || '').toLowerCase().includes(q)
+      || String(s.namaBarang || '').toLowerCase().includes(q)
+    ));
+  }, [stockOptions, bulkQuery]);
+
+  function openCreateModal() {
+    setForm((p) => ({ ...p, periode: periode || p.periode }));
+    setBulkForm({ periode: periode || thisMonthWita(), tanggalSo: todayWitaIso(), catatan: '' });
+    setBulkQuery('');
+    setBulkSelected([]);
+    setCreateTab('single');
+    setOpenCreate(true);
+  }
+
+  function toggleBulkSku(kode: string) {
+    setBulkSelected((prev) => (prev.includes(kode) ? prev.filter((k) => k !== kode) : [...prev, kode]));
+  }
+
+  function selectAllFilteredSkus() {
+    setBulkSelected((prev) => {
+      const next = new Set(prev);
+      for (const s of filteredBulkSkus) next.add(s.kodeBarang);
+      return Array.from(next);
+    });
+  }
+
+  async function submitBulkOrder() {
+    if (!canViewResults) {
+      pushToast('error', 'Hanya SPV/SUPERVISOR/HOD yang dapat membuat perintah SO.');
+      return;
+    }
+    if (bulkSelected.length === 0) {
+      pushToast('error', 'Pilih minimal 1 SKU untuk membuat perintah SO massal.');
+      return;
+    }
+    const periodeBulk = (bulkForm.periode || periode || '').trim();
+    if (!/^\d{4}-\d{2}$/.test(periodeBulk)) {
+      pushToast('error', 'Periode harus format YYYY-MM.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await postJson(apiBase, 'POST', {
+        mode: 'bulk_order',
+        periode: periodeBulk,
+        tanggalSo: bulkForm.tanggalSo || todayWitaIso(),
+        kodeBarangs: bulkSelected,
+        catatan: bulkForm.catatan,
+      });
+      const created = Number(res?.created ?? 0);
+      const skipped = Number(res?.skipped ?? 0);
+      const notFound = Number(res?.notFound ?? 0);
+      pushToast(created > 0 ? 'success' : 'info', `Perintah SO massal: ${created} dibuat, ${skipped} dilewati (sudah ada), ${notFound} SKU tidak ditemukan.`);
+      setOpenCreate(false);
+      setCreateTab('single');
+      setBulkSelected([]);
+      setBulkQuery('');
+      await onReload();
+    } catch (err: any) {
+      pushToast('error', err.message || 'Gagal membuat perintah SO massal.');
+    } finally {
+      setBusy(false);
+    }
+  }
 
   function openView(next: View) {
     setView(next);
@@ -350,7 +423,7 @@ export default function OpnameTab({
               {canViewResults && view === 'perintah' && (
                 <>
                   <button type="button" style={buttonGhost} onClick={() => openImport('perintah')} disabled={busy}>Import Perintah SO</button>
-                  <button type="button" style={buttonPrimary(color)} onClick={() => { setForm((p) => ({ ...p, periode: periode || p.periode })); setOpenCreate(true); }} disabled={busy}>+ Perintah SO</button>
+                  <button type="button" style={buttonPrimary(color)} onClick={openCreateModal} disabled={busy}>+ Perintah SO</button>
                 </>
               )}
               {canCount && view === 'input' && (
@@ -490,19 +563,118 @@ export default function OpnameTab({
         </div>
       )}
 
-      <DialogModal open={openCreate} title="Perintah Stock Opname" description="Stok sistem dihitung otomatis dari mutasi pada tanggal SO." onClose={() => { if (!busy) setOpenCreate(false); }} confirmLabel="Simpan" cancelLabel="Batal" onConfirm={() => { const el = document.getElementById('opname-form') as HTMLFormElement | null; el?.requestSubmit(); }} busy={busy}>
-        <form id="opname-form" onSubmit={submitOpname} style={formGrid}>
-          <Field label="Periode (YYYY-MM)"><input style={inputStyle} value={form.periode} onChange={(e) => setForm({ ...form, periode: e.target.value })} required /></Field>
-          <Field label="Tanggal SO"><input style={inputStyle} type="date" value={form.tanggalSo} onChange={(e) => setForm({ ...form, tanggalSo: e.target.value })} /></Field>
-          <Field label="Kode Barang">
-            <SearchableSelect value={form.kodeBarang} onChange={(v) => setForm({ ...form, kodeBarang: v })} options={skuOptions} placeholder="Cari kode / nama barang..." allowManual={false} emptyText="Produk tidak ditemukan" />
-          </Field>
-          <Field label="Stok Fisik (Opsional)">
-            <input style={inputStyle} type="number" min={0} step="any" value={form.stokFisik} onChange={(e) => setForm({ ...form, stokFisik: e.target.value })} placeholder="Kosongkan untuk Perintah SO" />
-            <span style={{ fontSize: 11, color: 'var(--text-subtle)', fontWeight: 500 }}>Opsional — kosongkan untuk membuat Perintah SO (Belum Dihitung) yang akan dihitung via Mobile</span>
-          </Field>
-          <Field label="Catatan (opsional)"><input style={inputStyle} value={form.alasanSelisih} onChange={(e) => setForm({ ...form, alasanSelisih: e.target.value })} /></Field>
-        </form>
+      <DialogModal
+        open={openCreate}
+        title="Perintah Stock Opname"
+        description={createTab === 'single'
+          ? 'Stok sistem dihitung otomatis dari mutasi pada tanggal SO.'
+          : 'Buat perintah SO untuk banyak SKU sekaligus. Baris baru berstatus OPEN (Belum Dihitung).'}
+        onClose={() => { if (!busy) setOpenCreate(false); }}
+        confirmLabel={createTab === 'single' ? 'Simpan' : 'Buat Perintah SO Massal'}
+        cancelLabel="Batal"
+        onConfirm={() => {
+          if (createTab === 'single') {
+            const el = document.getElementById('opname-form') as HTMLFormElement | null;
+            el?.requestSubmit();
+          } else {
+            void submitBulkOrder();
+          }
+        }}
+        confirmDisabled={createTab === 'bulk' && bulkSelected.length === 0}
+        busy={busy}
+        maxWidth={createTab === 'bulk' ? 720 : undefined}
+      >
+        <div style={{ display: 'grid', gap: 12 }}>
+          <div role="tablist" aria-label="Mode Perintah SO" style={{ display: 'flex', gap: 6, padding: 4, borderRadius: 10, background: 'var(--surface-muted)', border: '1px solid var(--border-subtle)' }}>
+            {([
+              { key: 'single' as const, label: 'Satuan' },
+              { key: 'bulk' as const, label: 'Massal (Pilih SKU)' },
+            ]).map((t) => {
+              const active = createTab === t.key;
+              return (
+                <button
+                  key={t.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setCreateTab(t.key)}
+                  disabled={busy}
+                  style={{
+                    flex: 1,
+                    minHeight: 36,
+                    padding: '7px 12px',
+                    borderRadius: 8,
+                    border: active ? `1px solid ${color}` : '1px solid transparent',
+                    background: active ? 'var(--surface)' : 'transparent',
+                    color: active ? color : 'var(--text-muted)',
+                    fontSize: 12,
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {t.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {createTab === 'single' ? (
+            <form id="opname-form" onSubmit={submitOpname} style={formGrid}>
+              <Field label="Periode (YYYY-MM)"><input style={inputStyle} value={form.periode} onChange={(e) => setForm({ ...form, periode: e.target.value })} required /></Field>
+              <Field label="Tanggal SO"><input style={inputStyle} type="date" value={form.tanggalSo} onChange={(e) => setForm({ ...form, tanggalSo: e.target.value })} /></Field>
+              <Field label="Kode Barang">
+                <SearchableSelect value={form.kodeBarang} onChange={(v) => setForm({ ...form, kodeBarang: v })} options={skuOptions} placeholder="Cari kode / nama barang..." allowManual={false} emptyText="Produk tidak ditemukan" />
+              </Field>
+              <Field label="Stok Fisik (Opsional)">
+                <input style={inputStyle} type="number" min={0} step="any" value={form.stokFisik} onChange={(e) => setForm({ ...form, stokFisik: e.target.value })} placeholder="Kosongkan untuk Perintah SO" />
+                <span style={{ fontSize: 11, color: 'var(--text-subtle)', fontWeight: 500 }}>Opsional — kosongkan untuk membuat Perintah SO (Belum Dihitung) yang akan dihitung via Mobile</span>
+              </Field>
+              <Field label="Catatan (opsional)"><input style={inputStyle} value={form.alasanSelisih} onChange={(e) => setForm({ ...form, alasanSelisih: e.target.value })} /></Field>
+            </form>
+          ) : (
+            <div style={{ display: 'grid', gap: 10 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10 }}>
+                <Field label="Periode (YYYY-MM)"><input style={inputStyle} value={bulkForm.periode} onChange={(e) => setBulkForm({ ...bulkForm, periode: e.target.value })} placeholder="2026-12" required /></Field>
+                <Field label="Tanggal SO"><input style={inputStyle} type="date" value={bulkForm.tanggalSo} onChange={(e) => setBulkForm({ ...bulkForm, tanggalSo: e.target.value })} /></Field>
+                <Field label="Catatan (opsional)"><input style={inputStyle} value={bulkForm.catatan} onChange={(e) => setBulkForm({ ...bulkForm, catatan: e.target.value })} /></Field>
+              </div>
+
+              <Field label="Cari SKU">
+                <input style={inputStyle} value={bulkQuery} onChange={(e) => setBulkQuery(e.target.value)} placeholder="Cari kode / nama barang..." />
+              </Field>
+
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                <button type="button" style={buttonGhost} onClick={selectAllFilteredSkus} disabled={busy || filteredBulkSkus.length === 0}>Pilih Semua</button>
+                <button type="button" style={buttonGhost} onClick={() => setBulkSelected([])} disabled={busy || bulkSelected.length === 0}>Kosongkan Pilihan</button>
+                <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)' }}>
+                  {bulkSelected.length} / {stockOptions.length} SKU dipilih
+                  {bulkQuery.trim() ? ` · ${filteredBulkSkus.length} cocok` : ''}
+                </span>
+              </div>
+
+              <div style={{ border: '1px solid var(--border-subtle)', borderRadius: 10, maxHeight: 260, overflowY: 'auto', background: 'var(--surface)' }}>
+                {filteredBulkSkus.length === 0 ? (
+                  <div style={{ padding: '18px 12px', textAlign: 'center', fontSize: 12, color: 'var(--text-subtle)' }}>Tidak ada SKU yang cocok.</div>
+                ) : filteredBulkSkus.map((s) => {
+                  const checked = bulkSelected.includes(s.kodeBarang);
+                  return (
+                    <label
+                      key={s.kodeBarang}
+                      style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '7px 10px', borderBottom: '1px solid var(--border-subtle)', cursor: 'pointer', fontSize: 12, color: 'var(--text-main)' }}
+                    >
+                      <input type="checkbox" checked={checked} onChange={() => toggleBulkSku(s.kodeBarang)} disabled={busy} />
+                      <span>{s.kodeBarang} — {s.namaBarang || '-'}</span>
+                    </label>
+                  );
+                })}
+              </div>
+
+              <div style={{ fontSize: 11, color: 'var(--text-subtle)' }}>
+                SKU yang sudah memiliki perintah SO pada periode &amp; tanggal yang sama akan dilewati. Perintah SO baru akan muncul di mobile /m sebagai <b>Belum Dihitung</b>.
+              </div>
+            </div>
+          )}
+        </div>
       </DialogModal>
 
       <DialogModal open={!!editModal} title="Input Hasil SO" description={editModal ? `#${editModal.row.id} · ${editModal.row.kodeBarang}${canViewResults ? ` · sistem ${fmtNum(editModal.row.stokSistem)}` : ''}` : undefined} onClose={() => !actionBusy && setEditModal(null)} onConfirm={() => void submitEdit()} confirmLabel={actionBusy ? 'Menyimpan...' : 'Simpan'} cancelLabel="Batal" busy={actionBusy} maxWidth={560}>
