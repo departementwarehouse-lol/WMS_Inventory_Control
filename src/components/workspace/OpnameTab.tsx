@@ -147,11 +147,6 @@ export default function OpnameTab({
     [stockOptions]
   );
 
-  const discrepancyRows = useMemo(
-    () => (canViewResults ? rows.filter((row) => row.selisih !== null && Number(row.selisih) !== 0) : []),
-    [rows, canViewResults]
-  );
-
   const filteredBulkSkus = useMemo(() => {
     const q = bulkQuery.trim().toLowerCase();
     if (!q) return stockOptions;
@@ -225,7 +220,7 @@ export default function OpnameTab({
     setView(next);
     onPageChange(1);
     if (next === 'riwayat') onStatusChange('APPROVED');
-    else if (next === 'discrepancy') onStatusChange('');
+    else if (next === 'discrepancy') onStatusChange('DISCREPANCY');
     else onStatusChange('OPEN');
   }
 
@@ -322,7 +317,7 @@ export default function OpnameTab({
     const alasan = `[${approveModal.kategori}] ${analisa}`;
     setActionBusy(true);
     try {
-      await postJson(apiBase, 'PATCH', { id: approveModal.row.id, statusRekonsiliasi: 'APPROVED', alasanSelisih: alasan });
+      await postJson(apiBase, 'PATCH', { id: approveModal.row.id, statusRekonsiliasi: 'APPROVED', alasanSelisih: alasan, resync: true });
       pushToast('success', `Opname #${approveModal.row.id} disetujui.`);
       setApproveModal(null);
       await onReload();
@@ -373,17 +368,27 @@ export default function OpnameTab({
     pushToast('success', `Export ${kind === 'csv' ? 'CSV' : 'Excel'} berhasil diunduh.`);
   }
 
+  const fullStatusTabs: Array<{ value: string; label: string; count?: number }> = [
+    { value: '', label: 'Semua', count: counts?.ALL ?? 0 },
+    { value: 'OPEN', label: 'Open', count: counts?.OPEN ?? 0 },
+    { value: 'PENDING', label: 'Pending', count: counts?.PENDING ?? 0 },
+    { value: 'DISCREPANCY', label: 'Discrepancy', count: counts?.DISCREPANCY ?? 0 },
+    { value: 'APPROVED', label: 'Approved', count: counts?.APPROVED ?? 0 },
+    { value: 'CANCELLED', label: 'Cancelled', count: counts?.CANCELLED ?? 0 },
+  ];
   const statusTabs: Array<{ value: string; label: string; count?: number }> = view === 'riwayat'
-    ? [{ value: 'APPROVED', label: 'Approved', count: counts?.APPROVED ?? 0 }, { value: 'CANCELLED', label: 'Cancelled', count: counts?.CANCELLED ?? 0 }]
-    : view === 'discrepancy'
-      ? [
-          { value: '', label: 'Semua', count: counts?.ALL ?? 0 },
+    ? [
+        { value: 'APPROVED', label: 'Approved', count: counts?.APPROVED ?? 0 },
+        { value: 'REJECTED', label: 'Rejected', count: counts?.REJECTED ?? 0 },
+        { value: 'CANCELLED', label: 'Cancelled', count: counts?.CANCELLED ?? 0 },
+      ]
+    : view === 'discrepancy' || view === 'approval'
+      ? fullStatusTabs
+      : [
           { value: 'OPEN', label: 'Open', count: counts?.OPEN ?? 0 },
-          { value: 'PENDING', label: 'Pending' },
-          { value: 'APPROVED', label: 'Approved', count: counts?.APPROVED ?? 0 },
-          { value: 'CANCELLED', label: 'Cancelled', count: counts?.CANCELLED ?? 0 },
-        ]
-      : [{ value: 'OPEN', label: 'Open', count: counts?.OPEN ?? 0 }, { value: 'PENDING', label: 'Pending' }];
+          { value: 'PENDING', label: 'Pending', count: counts?.PENDING ?? 0 },
+          { value: 'DISCREPANCY', label: 'Discrepancy', count: counts?.DISCREPANCY ?? 0 },
+        ];
 
   const activeChips = [entityLabel, allDates ? 'Semua Periode' : periode || 'Semua Periode', statusFilter ? `Status: ${statusFilter}` : 'Status: Semua', query ? `Cari: ${query}` : null].filter((c): c is string => Boolean(c));
   const showActionCol = view !== 'riwayat' || (view === 'riwayat' && canViewResults);
@@ -419,7 +424,7 @@ export default function OpnameTab({
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                   <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 38, height: 38, borderRadius: 10, background: 'var(--surface-muted)', border: '1px solid var(--border-subtle)', color }}><OpnameIcon name={m.icon} /></span>
                   {m.key === 'discrepancy' && canViewResults && (
-                    <span aria-label={`${discrepancyRows.length} baris selisih`} style={{ minWidth: 24, textAlign: 'center', padding: '2px 8px', borderRadius: 999, fontSize: 11, fontWeight: 800, background: discrepancyRows.length > 0 ? 'var(--danger)' : 'var(--border-subtle)', color: discrepancyRows.length > 0 ? 'var(--surface)' : 'var(--text-muted)' }}>{fmtNum(discrepancyRows.length)}</span>
+                    <span aria-label={`${counts?.DISCREPANCY ?? 0} baris discrepancy`} style={{ minWidth: 24, textAlign: 'center', padding: '2px 8px', borderRadius: 999, fontSize: 11, fontWeight: 800, background: (counts?.DISCREPANCY ?? 0) > 0 ? 'var(--danger)' : 'var(--border-subtle)', color: (counts?.DISCREPANCY ?? 0) > 0 ? 'var(--surface)' : 'var(--text-muted)' }}>{fmtNum(counts?.DISCREPANCY ?? 0)}</span>
                   )}
                 </div>
                 <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text-main)' }}>{m.label}</div>
@@ -482,25 +487,27 @@ export default function OpnameTab({
           </div>
 
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10, fontSize: 11 }}>
-            <span style={chipStyle}>Open: {fmtNum(kpi?.openCount ?? 0)}</span>
-            <span style={chipStyle}>Approved: {fmtNum(kpi?.approvedCount ?? 0)}</span>
+            <span style={chipStyle}>Open: {fmtNum(counts?.OPEN ?? kpi?.openCount ?? 0)}</span>
+            <span style={chipStyle}>Pending: {fmtNum(counts?.PENDING ?? kpi?.pendingCount ?? 0)}</span>
+            <span style={chipStyle}>Discrepancy: {fmtNum(counts?.DISCREPANCY ?? kpi?.discrepCount ?? 0)}</span>
+            <span style={chipStyle}>Approved: {fmtNum(counts?.APPROVED ?? kpi?.approvedCount ?? 0)}</span>
             {canViewResults && <span style={chipStyle}>Selisih Approved: {fmtNum(kpi?.totalSelisihApproved ?? 0)}</span>}
           </div>
 
           {view === 'discrepancy' ? (
-            discrepancyRows.length === 0 ? (
-              <div style={{ border: '1px dashed var(--border-subtle)', borderRadius: 12, padding: '26px 14px', textAlign: 'center', color: 'var(--text-subtle)', fontSize: 12, background: 'var(--surface-muted)' }}>Tidak ada baris dengan selisih stok.</div>
+            rows.length === 0 ? (
+              <div style={{ border: '1px dashed var(--border-subtle)', borderRadius: 12, padding: '26px 14px', textAlign: 'center', color: 'var(--text-subtle)', fontSize: 12, background: 'var(--surface-muted)' }}>Tidak ada baris discrepancy untuk filter ini.</div>
             ) : (
               <div style={{ display: 'grid', gap: 10 }}>
-                {discrepancyRows.map((r) => {
+                {rows.map((r) => {
                   const statusUpper = String(r.statusRekonsiliasi || '').toUpperCase();
-                  const editable = statusUpper === 'OPEN' || statusUpper === 'PENDING';
+                  const editable = statusUpper === 'OPEN' || statusUpper === 'PENDING' || statusUpper === 'DISCREPANCY';
                   return (
                     <div key={r.id} style={{ border: '1px solid var(--border-subtle)', borderRadius: 12, padding: 12, display: 'grid', gap: 10, background: 'var(--surface)' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
                         <div style={{ minWidth: 0 }}>
                           <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text-main)' }}>{r.kodeBarang} — {r.namaBarang || '-'}</div>
-                          <div style={{ marginTop: 2, fontSize: 11, color: 'var(--text-subtle)' }}>{r.periode} · {r.tanggalSo} · PIC: {r.pic || '-'}</div>
+                          <div style={{ marginTop: 2, fontSize: 11, color: 'var(--text-subtle)' }}>{r.periode} · {r.tanggalSo} · PIC: {r.pic || '-'}{r.picDiscrep ? ` · PIC Discrep: ${r.picDiscrep}` : ''}</div>
                         </div>
                         <StatusPill status={r.statusRekonsiliasi} />
                       </div>
@@ -527,8 +534,11 @@ export default function OpnameTab({
                           <button type="button" style={smallBtn(color)} onClick={() => setReasonModal({ row: r, alasanSelisih: r.alasanSelisih || '' })} disabled={busy || actionBusy}>
                             {r.alasanSelisih ? 'Ubah Alasan Selisih' : 'Isi Alasan Selisih'}
                           </button>
-                        ) : (
+                        ) : statusUpper !== 'APPROVED' ? (
                           <span style={{ fontSize: 11, color: 'var(--text-subtle)' }}>{!canCount ? 'Hanya lihat' : `Status ${statusUpper} terkunci`}</span>
+                        ) : null}
+                        {canViewResults && statusUpper === 'APPROVED' && (
+                          <button type="button" style={buttonGhost} onClick={() => void submitCancelApprove(r)} disabled={busy || actionBusy}>Batal Approve</button>
                         )}
                       </div>
                     </div>
@@ -551,7 +561,8 @@ export default function OpnameTab({
                   {rows.length === 0 ? <tr><td style={td} colSpan={tableColSpan}><span style={{ color: 'var(--text-subtle)' }}>Belum ada data opname.</span></td></tr> : rows.map((r) => {
                     const statusUpper = String(r.statusRekonsiliasi || '').toUpperCase();
                     const counted = r.isCounted ?? statusUpper !== 'OPEN';
-                    const editable = statusUpper === 'OPEN' || statusUpper === 'PENDING';
+                    const editable = statusUpper === 'OPEN' || statusUpper === 'PENDING' || statusUpper === 'DISCREPANCY';
+                    const reviewable = statusUpper === 'OPEN' || statusUpper === 'PENDING';
                     return (
                       <tr key={r.id}>
                         <td style={td}>{r.periode}</td><td style={td}>{r.tanggalSo}</td><td style={td}>{r.kodeBarang}</td><td style={{ ...td, whiteSpace: 'normal' }}>{r.namaBarang || '-'}</td>
@@ -565,7 +576,7 @@ export default function OpnameTab({
                               {editable && canCount && (view === 'input' || (view === 'approval' && canViewResults)) && (
                                 <button type="button" style={smallBtn(color)} onClick={() => setEditModal({ row: r, stokFisik: counted ? (r.stokFisik === null ? '' : String(r.stokFisik)) : '', alasanSelisih: r.alasanSelisih || '' })} disabled={busy}>Input Fisik</button>
                               )}
-                              {editable && canViewResults && view === 'approval' && (
+                              {reviewable && canViewResults && view === 'approval' && (
                                 <>
                                   <button type="button" style={buttonGhost} onClick={() => void submitResync(r)} disabled={busy || actionBusy}>Re-sync</button>
                                   <button type="button" style={smallBtn(color)} onClick={() => { const parsed = parseCause(r.alasanSelisih); setApproveModal({ row: r, kategori: parsed.kategori, analisa: parsed.analisa }); }} disabled={busy}>Approve</button>
@@ -783,7 +794,7 @@ export default function OpnameTab({
           <label style={filterLabel}>Status
             <select style={{ ...inputStyle, width: 150 }} value={draftStatus} onChange={(e) => setDraftStatus(e.target.value)}>
               <option value="">Semua</option>
-              {['OPEN', 'PENDING', 'APPROVED', 'CANCELLED'].map((s) => <option key={s} value={s}>{s}</option>)}
+              {['OPEN', 'PENDING', 'DISCREPANCY', 'APPROVED', 'REJECTED', 'CANCELLED'].map((s) => <option key={s} value={s}>{s}</option>)}
             </select>
           </label>
           <label style={{ ...filterLabel, flex: 1, minWidth: 180 }}>Pencarian<input style={inputStyle} value={draftQuery} onChange={(e) => setDraftQuery(e.target.value)} placeholder="Kode / nama / PIC..." /></label>

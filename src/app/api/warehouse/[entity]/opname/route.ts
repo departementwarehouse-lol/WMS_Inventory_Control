@@ -17,6 +17,23 @@ function isRowCounted(status: unknown): boolean {
   return String(status ?? '').trim().toUpperCase() !== 'OPEN';
 }
 
+type CutoffTimestampRow = {
+  tanggalDiscrep?: Date | string | null;
+  updatedAt?: Date | string | null;
+  createdAt?: Date | string | null;
+};
+
+/** Timestamp presisi untuk cut-off mutasi: tanggalDiscrep -> updatedAt -> createdAt -> now. */
+function resolveCutoffAt(row?: CutoffTimestampRow | null, fallbackNow?: Date): Date {
+  const candidates = [row?.tanggalDiscrep, row?.updatedAt, row?.createdAt];
+  for (const value of candidates) {
+    if (!value) continue;
+    const parsed = value instanceof Date ? value : new Date(value);
+    if (Number.isFinite(parsed.getTime())) return parsed;
+  }
+  return fallbackNow ?? new Date();
+}
+
 type OpnameResponseRow = {
   id: number;
   periode: string;
@@ -73,6 +90,9 @@ export async function GET(
       }
       statusFilter = rawStatus;
     }
+    const filterParam = (url.searchParams.get('filter') || '').trim().toLowerCase();
+    const isDiscrepFilter = filterParam === 'discrep' || filterParam === 'discrepancy';
+    const discrepancyCondition = () => sql`(upper(trim(${stockOpname.statusRekonsiliasi})) = 'DISCREPANCY' or (upper(trim(${stockOpname.statusRekonsiliasi})) not in ('OPEN', 'CANCELLED', 'REJECTED') and coalesce(${stockOpname.selisih}, 0) <> 0))`;
     const countedRaw = (url.searchParams.get('counted') || '').trim().toLowerCase();
     let countedFilter: 'yes' | 'no' | null = null;
     if (countedRaw && countedRaw !== 'all') {
@@ -92,16 +112,17 @@ export async function GET(
     const dateWhere = dateConditions.length > 0 ? and(...dateConditions) : undefined;
 
     const conditions = [...dateConditions];
-    if (statusFilter) conditions.push(eq(stockOpname.statusRekonsiliasi, statusFilter));
+    if (isDiscrepFilter || statusFilter === 'DISCREPANCY') conditions.push(discrepancyCondition());
+    else if (statusFilter) conditions.push(eq(stockOpname.statusRekonsiliasi, statusFilter));
     if (countedFilter === 'yes') conditions.push(sql`upper(trim(${stockOpname.statusRekonsiliasi})) <> 'OPEN'`);
     if (countedFilter === 'no') conditions.push(sql`upper(trim(${stockOpname.statusRekonsiliasi})) = 'OPEN'`);
     if (q) {
       const like = `%${q}%`;
-      conditions.push(or(ilike(stockOpname.kodeBarang, like), ilike(stockOpname.namaBarang, like), ilike(stockOpname.pic, like)));
+      conditions.push(or(ilike(stockOpname.kodeBarang, like), ilike(stockOpname.namaBarang, like), ilike(stockOpname.pic, like), ilike(stockOpname.picDiscrep, like)));
     }
     const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
 
-    const [rows, statusGroups, kpiRows, totalRows] = await Promise.all([
+    const [rows, countRows, kpiRows, totalRows] = await Promise.all([
       db
         .select({
           id: stockOpname.id,
@@ -123,12 +144,19 @@ export async function GET(
         .orderBy(desc(stockOpname.tanggalSo), desc(stockOpname.id))
         .limit(pageSize)
         .offset((page - 1) * pageSize),
-      // Counts per status (tanpa status/q) agar badge semua tab akurat.
+      // Summary per status seluruh periode (tanpa filter status/q/pagination).
       db
-        .select({ status: stockOpname.statusRekonsiliasi, total: sql<number>`count(*)::int` })
+        .select({
+          totalAll: sql<number>`count(*)::int`,
+          totalOpen: sql<number>`(count(*) filter (where upper(trim(${stockOpname.statusRekonsiliasi})) = 'OPEN'))::int`,
+          totalPending: sql<number>`(count(*) filter (where upper(trim(${stockOpname.statusRekonsiliasi})) = 'PENDING'))::int`,
+          totalDiscrepancy: sql<number>`(count(*) filter (where ${discrepancyCondition()}))::int`,
+          totalApproved: sql<number>`(count(*) filter (where upper(trim(${stockOpname.statusRekonsiliasi})) = 'APPROVED'))::int`,
+          totalRejected: sql<number>`(count(*) filter (where upper(trim(${stockOpname.statusRekonsiliasi})) = 'REJECTED'))::int`,
+          totalCancelled: sql<number>`(count(*) filter (where upper(trim(${stockOpname.statusRekonsiliasi})) = 'CANCELLED'))::int`,
+        })
         .from(stockOpname)
-        .where(dateWhere)
-        .groupBy(stockOpname.statusRekonsiliasi),
+        .where(dateWhere),
       db
         .select({
           totalSelisihApproved: sql<string>`coalesce(sum(${stockOpname.selisih}) filter (where upper(trim(${stockOpname.statusRekonsiliasi})) = 'APPROVED'), 0)`,
@@ -138,19 +166,37 @@ export async function GET(
       db.select({ total: sql<number>`count(*)::int` }).from(stockOpname).where(whereClause),
     ]);
 
-    const counts = { OPEN: 0, APPROVED: 0, CANCELLED: 0, ALL: 0 };
-    for (const g of statusGroups) {
-      const key = String(g.status || '').toUpperCase();
-      const total = toNum(g.total);
-      counts.ALL += total;
-      if (key === 'OPEN' || key === 'PENDING') counts.OPEN += total;
-      else if (key === 'APPROVED' || key === 'CANCELLED') counts[key] += total;
-    }
+    const cr = countRows[0];
+    const totalAll = toNum(cr?.totalAll);
+    const totalOpen = toNum(cr?.totalOpen);
+    const totalPending = toNum(cr?.totalPending);
+    const totalDiscrepancy = toNum(cr?.totalDiscrepancy);
+    const totalApproved = toNum(cr?.totalApproved);
+    const totalRejected = toNum(cr?.totalRejected);
+    const totalCancelled = toNum(cr?.totalCancelled);
+    const counts = {
+      ALL: totalAll,
+      OPEN: totalOpen,
+      PENDING: totalPending,
+      DISCREPANCY: totalDiscrepancy,
+      APPROVED: totalApproved,
+      REJECTED: totalRejected,
+      CANCELLED: totalCancelled,
+      totalAll,
+      totalOpen,
+      totalPending,
+      totalDiscrepancy,
+      totalApproved,
+      totalRejected,
+      totalCancelled,
+    };
     const canViewResults = canViewOpnameResults(session.role);
     const kpi = {
-      totalOpname: counts.ALL,
-      openCount: counts.OPEN,
-      approvedCount: counts.APPROVED,
+      totalOpname: totalAll,
+      openCount: totalOpen,
+      pendingCount: totalPending,
+      discrepCount: totalDiscrepancy,
+      approvedCount: totalApproved,
       totalSelisihApproved: canViewResults ? toNum(kpiRows[0]?.totalSelisihApproved) : null,
     };
     const totalRowsCount = toNum(totalRows[0]?.total);
@@ -231,11 +277,12 @@ export async function POST(
       }
       const existingKeys = new Set(existingRows.map((r) => String(r.kodeBarang ?? '').trim().toUpperCase()));
 
+      const cutoffAt = resolveCutoffAt(null);
       const sistemCache = new Map<string, number>();
       const getSistem = async (kode: string) => {
         const cached = sistemCache.get(kode);
         if (cached !== undefined) return cached;
-        const value = await computeStokSistemAt(db, kode, tanggalSo);
+        const value = await computeStokSistemAt(db, kode, tanggalSo, cutoffAt);
         sistemCache.set(kode, value);
         return value;
       };
@@ -346,9 +393,13 @@ export async function POST(
 
       const openRow = existingRows.find((r) => String(r.statusRekonsiliasi || '').trim().toUpperCase() === 'OPEN');
       if (openRow) {
+        // Cut-off presisi jam/menit saat hitung fisik: transaksi sebelum cutoff ikut dihitung.
+        const cutoffAt = new Date();
+        const stokSistem = await computeStokSistemAt(db, openRow.kodeBarang, tanggalSo, cutoffAt);
         const updated = await db.update(stockOpname).set({
+          stokSistem: String(stokSistem),
           stokFisik: String(stokFisik),
-          selisih: String(stokFisik - toNum(openRow.stokSistem)),
+          selisih: String(stokFisik - stokSistem),
           statusRekonsiliasi: 'PENDING',
           alasanSelisih: body.alasanSelisih !== undefined ? alasanSelisih : openRow.alasanSelisih,
           pic,
@@ -372,12 +423,19 @@ export async function POST(
             stokFisik: toNum(pendingRow.stokFisik),
           }, { status: 409 });
         }
+        const pendingHasDiscrepancy = toNum(pendingRow.selisih) !== 0;
+        const cutoffAt = new Date();
+        const stokSistem = await computeStokSistemAt(db, pendingRow.kodeBarang, tanggalSo, cutoffAt);
         const updated = await db.update(stockOpname).set({
+          stokSistem: String(stokSistem),
           stokFisik: String(stokFisik),
-          selisih: String(stokFisik - toNum(pendingRow.stokSistem)),
+          selisih: String(stokFisik - stokSistem),
           statusRekonsiliasi: 'PENDING',
           alasanSelisih: body.alasanSelisih !== undefined ? alasanSelisih : pendingRow.alasanSelisih,
-          pic,
+          // Recount pada baris PENDING yang masih berselisih: PIC awal dipertahankan, PIC discrep dicatat terpisah.
+          pic: pendingHasDiscrepancy ? pendingRow.pic : pic,
+          picDiscrep: pendingHasDiscrepancy ? pic : pendingRow.picDiscrep,
+          tanggalDiscrep: pendingHasDiscrepancy ? cutoffAt : pendingRow.tanggalDiscrep,
         }).where(eq(stockOpname.id, pendingRow.id)).returning(returningShape);
         const updatedRow = updated[0];
         return NextResponse.json({
@@ -389,15 +447,18 @@ export async function POST(
 
       const discrepRow = existingRows.find((r) => String(r.statusRekonsiliasi || '').trim().toUpperCase() === 'DISCREPANCY');
       if (discrepRow) {
+        const cutoffAt = new Date();
+        const stokSistem = await computeStokSistemAt(db, discrepRow.kodeBarang, tanggalSo, cutoffAt);
         const updated = await db.update(stockOpname).set({
+          stokSistem: String(stokSistem),
           stokFisik: String(stokFisik),
-          selisih: String(stokFisik - toNum(discrepRow.stokSistem)),
+          selisih: String(stokFisik - stokSistem),
           statusRekonsiliasi: 'PENDING',
           alasanSelisih: body.alasanSelisih !== undefined ? alasanSelisih : discrepRow.alasanSelisih,
           // PIC awal dipertahankan; user eksekusi discrep dicatat terpisah.
           pic: discrepRow.pic,
           picDiscrep: pic,
-          tanggalDiscrep: new Date(),
+          tanggalDiscrep: cutoffAt,
         }).where(eq(stockOpname.id, discrepRow.id)).returning(returningShape);
         const updatedRow = updated[0];
         return NextResponse.json({
@@ -416,8 +477,9 @@ export async function POST(
       }
     }
 
-    // Stok sistem dihitung server-side per tanggal SO (tidak mempercayai input client).
-    const stokSistem = await computeStokSistemAt(db, kodeBarang, tanggalSo);
+    // Stok sistem dihitung server-side per tanggal SO dengan cut-off presisi jam/menit.
+    const cutoffAt = new Date();
+    const stokSistem = await computeStokSistemAt(db, kodeBarang, tanggalSo, cutoffAt);
     const selisih = isOrderMode ? 0 : stokFisik - stokSistem;
     const namaBarang = String(body.namaBarang ?? '').trim() || sku.namaBarang;
 
@@ -534,9 +596,7 @@ export async function PATCH(
     if (isCancelApprove) {
       const updated = await db.update(stockOpname).set({
         statusRekonsiliasi: 'PENDING',
-        // Kosongkan metadata approval agar siap direview ulang oleh SPV/HOD.
-        alasanSelisih: null,
-        pic: actor,
+        // Pertahankan PIC awal dan alasan yang sudah tercatat; cukup kembalikan status untuk direview ulang.
       }).where(eq(stockOpname.id, id)).returning(returningShape);
       const updatedRow = updated[0];
       return NextResponse.json({ ok: true, entity, row: updatedRow ? serializeOpnameRow(updatedRow, canViewResults) : null });
@@ -544,7 +604,8 @@ export async function PATCH(
 
     // Aksi RESYNC stok sistem dari mutasi pada tanggal SO (tanpa ubah status).
     if (action === 'RESYNC') {
-      const stokSistem = await computeStokSistemAt(db, row.kodeBarang, row.tanggalSo);
+      const cutoffAt = resolveCutoffAt(row);
+      const stokSistem = await computeStokSistemAt(db, row.kodeBarang, row.tanggalSo, cutoffAt);
       const updated = await db.update(stockOpname).set({
         stokSistem: String(stokSistem),
         selisih: String(toNum(row.stokFisik) - stokSistem),
@@ -571,7 +632,9 @@ export async function PATCH(
     let stokSistem = toNum(row.stokSistem);
     let selisih = toNum(row.selisih);
     if (nextStatus === 'APPROVED' && body.resync === true) {
-      stokSistem = await computeStokSistemAt(db, row.kodeBarang, row.tanggalSo);
+      // Sinkronkan ulang tepat sebelum approve: cut-off jam/menit saat approval.
+      const cutoffAt = new Date();
+      stokSistem = await computeStokSistemAt(db, row.kodeBarang, row.tanggalSo, cutoffAt);
       selisih = toNum(row.stokFisik) - stokSistem;
     }
 
