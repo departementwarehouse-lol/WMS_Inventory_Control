@@ -5,7 +5,7 @@ import DialogModal from '@/components/ui/DialogModal';
 import { downloadCsv, downloadXlsx, parseTabularFile, type TabularRow } from '@/lib/import-export';
 import { buttonGhost, tableStyle, td, th } from './shared';
 
-export type ImportResult = { success: number; failed: number; errors?: string[] };
+export type ImportResult = { success: number; failed: number; errors?: string[]; warnings?: string[] };
 
 export default function ImportModal({
   open,
@@ -68,7 +68,8 @@ export default function ImportModal({
     try {
       const res = await onImport(rows);
       setResult(res);
-      if (res.failed === 0) onClose();
+      const hasWarnings = Array.isArray(res.warnings) && res.warnings.length > 0;
+      if (res.failed === 0 && !hasWarnings) onClose();
     } catch (e) {
       setParseError(e instanceof Error ? e.message : 'Gagal memproses import.');
     } finally {
@@ -127,13 +128,21 @@ export default function ImportModal({
 
         {result ? (
           <div style={{ display: 'grid', gap: 6 }}>
-            <div style={{ fontSize: 12, fontWeight: 700, color: result.failed === 0 ? '#047857' : '#b45309' }}>
+            <div style={{ fontSize: 12, fontWeight: 700, color: result.failed === 0 && !(result.warnings && result.warnings.length > 0) ? '#047857' : '#b45309' }}>
               Hasil: {result.success} berhasil · {result.failed} gagal
             </div>
             {result.errors && result.errors.length > 0 ? (
               <ul style={{ margin: 0, paddingLeft: 18, fontSize: 11, color: 'var(--danger)', maxHeight: 140, overflow: 'auto' }}>
                 {result.errors.slice(0, 20).map((err, idx) => <li key={idx}>{err}</li>)}
               </ul>
+            ) : null}
+            {result.warnings && result.warnings.length > 0 ? (
+              <div style={{ display: 'grid', gap: 4 }}>
+                <div style={{ fontSize: 11, fontWeight: 700, color: '#b45309' }}>Peringatan ({result.warnings.length})</div>
+                <ul style={{ margin: 0, paddingLeft: 18, fontSize: 11, color: '#b45309', maxHeight: 120, overflow: 'auto' }}>
+                  {result.warnings.slice(0, 20).map((warn, idx) => <li key={idx}>{warn}</li>)}
+                </ul>
+              </div>
             ) : null}
           </div>
         ) : null}

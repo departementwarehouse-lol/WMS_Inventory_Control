@@ -2,9 +2,14 @@ import { timingSafeEqual } from 'node:crypto';
 import { and, inArray, or, sql } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 
-import { getWarehouseDb } from '@/db';
+import { dbMaster, getWarehouseDb } from '@/db';
 import { masterBarang, outboundLog } from '@/db/schema/warehouse';
 import { normalizeWarehouseEntity } from '@/lib/entity';
+import {
+  findResolvedOutlet,
+  normalizeOutletKey,
+  resolveOutletsAndLeadTimes,
+} from '@/lib/lead-time-resolver';
 import { normalizeDateToWitaIso, normalizeNumber } from '@/lib/normalize';
 import { saveOutboundSyncWarnings } from '@/lib/outbound-sync-warnings';
 
@@ -110,7 +115,7 @@ export async function POST(
     const rawRows = body.rows;
     const received = rawRows.length;
     if (received === 0) {
-      return NextResponse.json({ ok: true, received: 0, inserted: 0, skipped: 0, errors: [], warnings: emptyWarnings() });
+      return NextResponse.json({ ok: true, received: 0, inserted: 0, skipped: 0, errors: [], warnings: emptyWarnings(), outletWarnings: [] });
     }
 
     const db = getWarehouseDb(entity);
@@ -304,7 +309,7 @@ export async function POST(
     }
 
     if (candidates.length === 0) {
-      return NextResponse.json({ ok: true, received, inserted: 0, skipped: 0, errors, warnings });
+      return NextResponse.json({ ok: true, received, inserted: 0, skipped: 0, errors, warnings, outletWarnings: [] });
     }
 
     const uniqueSkuUpper = Array.from(new Set(candidates.map((c) => c.skuUpper)));
@@ -317,6 +322,12 @@ export async function POST(
       masterNameBySku.set(String(row.kodeBarang).trim().toUpperCase(), row.namaBarang);
     }
 
+    const resolvedOutlets = await resolveOutletsAndLeadTimes(
+      dbMaster,
+      candidates.map((c) => c.outlet)
+    );
+    const unknownOutlets = new Map<string, string>();
+
     const seenKeys = new Set(existingKeys);
     const toInsert: Array<{ row: number; values: Record<string, unknown> }> = [];
     let skipped = 0;
@@ -327,18 +338,28 @@ export async function POST(
         continue;
       }
       seenKeys.add(c.key);
+      const resolvedOutlet = findResolvedOutlet(resolvedOutlets, c.outlet);
+      if (!resolvedOutlet?.foundInMaster) {
+        const key = normalizeOutletKey(c.outlet);
+        if (key && !unknownOutlets.has(key)) unknownOutlets.set(key, c.outlet);
+      }
+      const canonicalKodeOutlet = resolvedOutlet?.kodeOutlet || c.outlet;
+      const canonicalNamaOutlet = resolvedOutlet?.foundInMaster
+        ? resolvedOutlet.namaOutlet
+        : (resolvedOutlet?.namaOutlet || c.outlet);
       toInsert.push({
         row: c.row,
         values: {
           noDo: c.noDo,
           tanggalOrder: c.tanggal,
           tanggalPick: c.tanggal,
-          kodeOutlet: c.outlet,
-          namaOutlet: c.outlet,
+          kodeOutlet: canonicalKodeOutlet,
+          namaOutlet: canonicalNamaOutlet,
           kodeBarang: c.sku,
           namaBarang: masterNameBySku.get(c.skuUpper) || c.tipeModul || null,
           qty: String(c.qty),
           status: 'PICKED',
+          leadTimeHari: resolvedOutlet?.leadTimeHari ?? null,
         },
       });
     }
@@ -358,7 +379,13 @@ export async function POST(
       }
     }
 
-    return NextResponse.json({ ok: true, received, inserted, skipped, errors, warnings });
+    const outletWarnings = Array.from(unknownOutlets.values()).map((outlet) => ({
+      code: 'OUTLET_NOT_IN_MASTER',
+      outlet,
+      message: `Outlet "${outlet}" tidak ditemukan di master_outlet. Baris tetap disinkronkan tanpa nama/lead time master; daftarkan outlet di Master Outlet lalu atur lead time-nya.`,
+    }));
+
+    return NextResponse.json({ ok: true, received, inserted, skipped, errors, warnings, outletWarnings });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error';
     return NextResponse.json(

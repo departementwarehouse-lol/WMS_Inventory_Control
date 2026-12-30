@@ -2,8 +2,12 @@ import { and, desc, eq, gte, gt, ilike, inArray, lt, lte, ne, or, sql } from 'dr
 import { NextResponse } from 'next/server';
 
 import { dbMaster } from '@/db';
-import { leadTimeOutlet, masterOutlet } from '@/db/schema/master';
 import { inboundLog, masterBarang, outboundLog, stockOpname } from '@/db/schema/warehouse';
+import {
+  findResolvedOutlet,
+  resolveOutletsAndLeadTimes,
+  type ResolvedOutletLeadTime,
+} from '@/lib/lead-time-resolver';
 import { normalizeDateToWitaIso, normalizeNumber } from '@/lib/normalize';
 import {
   addDaysToIsoDate,
@@ -282,18 +286,10 @@ export async function GET(
     const totalGroups = toNum(totalRows[0]?.total);
     const totalPages = Math.max(1, Math.ceil(totalGroups / pageSize));
 
-    // Sinkronkan leadTimeHari dari Master Lead Time (per outlet) agar Target Tiba tampil sesuai master.
-    const outletCodes = Array.from(new Set(rows.map((r) => String(r.kodeOutlet || '').trim()).filter(Boolean)));
-    const masterLeadRows = outletCodes.length > 0
-      ? await dbMaster
-          .select({ kodeOutlet: leadTimeOutlet.kodeOutlet, leadTimeHari: leadTimeOutlet.leadTimeHari })
-          .from(leadTimeOutlet)
-          .where(inArray(leadTimeOutlet.kodeOutlet, outletCodes))
-      : [];
-    const masterLeadByOutlet = new Map<string, number>();
-    for (const lr of masterLeadRows) {
-      if (Number.isFinite(Number(lr.leadTimeHari))) masterLeadByOutlet.set(lr.kodeOutlet, Number(lr.leadTimeHari));
-    }
+    // Overlay leadTimeHari dari Master Lead Time (lead_time_outlet) dengan resolusi ternormalisasi:
+    // cocokkan kode_outlet (upper+trim) lalu fallback nama_outlet, agar baris lama ikut terisi.
+    const outletLookupTokens = rows.flatMap((r) => [r.kodeOutlet, r.namaOutlet]);
+    const resolvedOutlets = await resolveOutletsAndLeadTimes(dbMaster, outletLookupTokens);
 
     const syncWarnings = isManagerRole(session.role) ? await getOutboundSyncWarnings(entity) : null;
 
@@ -306,8 +302,9 @@ export async function GET(
       counts,
       syncWarnings,
       rows: rows.map((r) => {
-        const masterLead = masterLeadByOutlet.get(String(r.kodeOutlet || '').trim());
-        const effectiveLead = typeof masterLead === 'number' ? masterLead : (r.leadTimeHari ?? null);
+        const resolved = findResolvedOutlet(resolvedOutlets, r.kodeOutlet, r.namaOutlet);
+        const storedLead = r.leadTimeHari === null || r.leadTimeHari === undefined ? null : Number(r.leadTimeHari);
+        const effectiveLead = resolved?.leadTimeHari ?? storedLead ?? null;
         return { ...r, qty: toNum(r.qty), leadTimeHari: effectiveLead };
       }),
     });
@@ -347,10 +344,9 @@ export async function POST(
     if (!kodeBarang) return jsonError('kodeBarang wajib diisi.');
     if (!Number.isFinite(qty) || qty <= 0) return jsonError('qty harus lebih dari 0.');
 
-    const [skuRows, outletRows, leadRows] = await Promise.all([
+    const [skuRows, resolvedOutlets] = await Promise.all([
       db.select({ kodeBarang: masterBarang.kodeBarang, namaBarang: masterBarang.namaBarang, aktif: masterBarang.aktif }).from(masterBarang).where(eq(masterBarang.kodeBarang, kodeBarang)).limit(1),
-      dbMaster.select({ kodeOutlet: masterOutlet.kodeOutlet, namaOutlet: masterOutlet.namaOutlet }).from(masterOutlet).where(eq(masterOutlet.kodeOutlet, kodeOutlet)).limit(1),
-      dbMaster.select({ kodeOutlet: leadTimeOutlet.kodeOutlet, namaOutlet: leadTimeOutlet.namaOutlet, leadTimeHari: leadTimeOutlet.leadTimeHari }).from(leadTimeOutlet).where(eq(leadTimeOutlet.kodeOutlet, kodeOutlet)).limit(1),
+      resolveOutletsAndLeadTimes(dbMaster, [kodeOutlet]),
     ]);
 
     const sku = skuRows[0];
@@ -362,17 +358,28 @@ export async function POST(
       return jsonError(`Stok tidak cukup untuk ${kodeBarang}. Saldo: ${saldo}, diminta: ${qty}.`, 409);
     }
 
-    const outlet = outletRows[0];
-    const lead = leadRows[0];
-    const namaOutlet = String(body.namaOutlet ?? '').trim() || outlet?.namaOutlet || lead?.namaOutlet || kodeOutlet;
-    const leadTimeHari = lead?.leadTimeHari ?? (Number.isFinite(Number(body.leadTimeHari)) ? Number(body.leadTimeHari) : null);
+    const resolvedOutlet = findResolvedOutlet(resolvedOutlets, kodeOutlet);
+    const outletFound = Boolean(resolvedOutlet?.foundInMaster);
+    const bodyNamaOutlet = String(body.namaOutlet ?? '').trim();
+    const namaOutlet =
+      (outletFound ? resolvedOutlet?.namaOutlet : '') || bodyNamaOutlet || resolvedOutlet?.namaOutlet || kodeOutlet;
+    const manualLeadRaw = body.leadTimeHari;
+    const manualLead =
+      manualLeadRaw !== undefined &&
+      manualLeadRaw !== null &&
+      String(manualLeadRaw).trim() !== '' &&
+      Number.isFinite(Number(manualLeadRaw))
+        ? Number(manualLeadRaw)
+        : null;
+    const leadTimeHari = resolvedOutlet?.leadTimeHari ?? manualLead ?? null;
     const namaBarang = String(body.namaBarang ?? '').trim() || sku.namaBarang;
     const pic = session.namaLengkap || session.username;
 
+    const canonicalKodeOutlet = resolvedOutlet?.kodeOutlet || kodeOutlet;
     const inserted = await db.insert(outboundLog).values({
       noDo,
       tanggalOrder,
-      kodeOutlet,
+      kodeOutlet: canonicalKodeOutlet,
       namaOutlet,
       kodeBarang,
       namaBarang,
@@ -397,10 +404,25 @@ export async function POST(
     });
 
     const row = inserted[0];
+    const warnings: Array<{ code: string; kodeOutlet: string; message: string }> = [];
+    if (!outletFound) {
+      warnings.push({
+        code: 'OUTLET_NOT_IN_MASTER',
+        kodeOutlet,
+        message: `Outlet "${kodeOutlet}" tidak ditemukan di master_outlet. DO tetap disimpan, namun nama/lead time master tidak tersedia; daftarkan outlet di Master Outlet lalu atur lead time-nya.`,
+      });
+    } else if (leadTimeHari === null) {
+      warnings.push({
+        code: 'LEAD_TIME_NOT_CONFIGURED',
+        kodeOutlet,
+        message: `Outlet "${resolvedOutlet?.kodeOutlet || kodeOutlet}" belum memiliki lead time di lead_time_outlet. Atur di menu Atur Lead Time Outlet.`,
+      });
+    }
     return NextResponse.json({
       ok: true,
       entity,
       row: row ? { ...row, qty: toNum(row.qty) } : null,
+      warnings,
     }, { status: 201 });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error';
@@ -475,14 +497,24 @@ export async function PATCH(
 
       const today = getTodayWitaIso();
       const tanggalInput = normalizeDateToWitaIso(body.tanggal) || today;
+      let deliveryLeadMap: Map<string, ResolvedOutletLeadTime> | null = null;
+      if (nextStatus === 'DELIVERED') {
+        deliveryLeadMap = await resolveOutletsAndLeadTimes(
+          dbMaster,
+          eligible.flatMap((r) => [r.kodeOutlet, r.namaOutlet])
+        );
+      }
       const updatedRows: any[] = [];
       for (const row of eligible) {
         const rowUpdates: Record<string, unknown> = { status: nextStatus };
         if (nextStatus === 'PICKED') rowUpdates.tanggalPick = tanggalInput;
         if (nextStatus === 'DISPATCHED') rowUpdates.tanggalDispatch = tanggalInput;
         if (nextStatus === 'DELIVERED') {
+          const resolved = deliveryLeadMap ? findResolvedOutlet(deliveryLeadMap, row.kodeOutlet, row.namaOutlet) : null;
+          const effectiveLead = resolved?.leadTimeHari ?? row.leadTimeHari ?? null;
           rowUpdates.tglAktualTiba = tanggalInput;
-          rowUpdates.selisihHari = computeSelisihHari({ tanggalOrder: row.tanggalOrder, tglAktualTiba: tanggalInput, leadTimeHari: row.leadTimeHari ?? null });
+          rowUpdates.leadTimeHari = effectiveLead;
+          rowUpdates.selisihHari = computeSelisihHari({ tanggalOrder: row.tanggalOrder, tglAktualTiba: tanggalInput, leadTimeHari: effectiveLead });
         }
         const updated = await db
           .update(outboundLog)
@@ -515,6 +547,15 @@ export async function PATCH(
       const row = rows[0];
 
       const updates: Record<string, unknown> = {};
+      let effectiveLead: number | null = row.leadTimeHari ?? null;
+      if (effectiveLead === null) {
+        const resolvedMap = await resolveOutletsAndLeadTimes(dbMaster, [row.kodeOutlet, row.namaOutlet]);
+        const resolved = findResolvedOutlet(resolvedMap, row.kodeOutlet, row.namaOutlet);
+        if (resolved?.leadTimeHari !== null && resolved?.leadTimeHari !== undefined) {
+          effectiveLead = resolved.leadTimeHari;
+          updates.leadTimeHari = resolved.leadTimeHari;
+        }
+      }
       if (body.tanggalPick !== undefined) {
         const v = String(body.tanggalPick ?? '').trim();
         updates.tanggalPick = v ? (normalizeDateToWitaIso(v) || null) : null;
@@ -531,7 +572,7 @@ export async function PATCH(
         if (v && !parsed) return jsonError('tglAktualTiba tidak valid.');
         updates.tglAktualTiba = parsed;
         if (parsed) {
-          updates.selisihHari = computeSelisihHari({ tanggalOrder: row.tanggalOrder, tglAktualTiba: parsed, leadTimeHari: row.leadTimeHari ?? null });
+          updates.selisihHari = computeSelisihHari({ tanggalOrder: row.tanggalOrder, tglAktualTiba: parsed, leadTimeHari: effectiveLead });
         } else {
           updates.selisihHari = null;
         }
@@ -542,7 +583,7 @@ export async function PATCH(
         .update(outboundLog)
         .set(updates)
         .where(eq(outboundLog.id, id))
-        .returning({ id: outboundLog.id, noDo: outboundLog.noDo, status: outboundLog.status, tanggalPick: outboundLog.tanggalPick, tanggalDispatch: outboundLog.tanggalDispatch, tglAktualTiba: outboundLog.tglAktualTiba, selisihHari: outboundLog.selisihHari });
+        .returning({ id: outboundLog.id, noDo: outboundLog.noDo, status: outboundLog.status, tanggalPick: outboundLog.tanggalPick, tanggalDispatch: outboundLog.tanggalDispatch, tglAktualTiba: outboundLog.tglAktualTiba, leadTimeHari: outboundLog.leadTimeHari, selisihHari: outboundLog.selisihHari });
 
       return NextResponse.json({ ok: true, entity, action: 'update_dates', row: updated[0] ?? null });
     }
@@ -607,18 +648,11 @@ export async function PATCH(
       const noResiInput = body.noResi !== undefined ? (String(body.noResi ?? '').trim() || null) : undefined;
       const catatanInput = body.catatan !== undefined ? (String(body.catatan ?? '').trim() || null) : undefined;
 
-      // Resolve master lead time per outlet (source of truth) in one query.
-      const outletCodes = Array.from(new Set(rows.map((r) => String(r.kodeOutlet || '').trim()).filter(Boolean)));
-      const leadRows = outletCodes.length > 0
-        ? await dbMaster
-            .select({ kodeOutlet: leadTimeOutlet.kodeOutlet, leadTimeHari: leadTimeOutlet.leadTimeHari })
-            .from(leadTimeOutlet)
-            .where(inArray(leadTimeOutlet.kodeOutlet, outletCodes))
-        : [];
-      const leadByOutlet = new Map<string, number>();
-      for (const lr of leadRows) {
-        if (Number.isFinite(Number(lr.leadTimeHari))) leadByOutlet.set(lr.kodeOutlet, Number(lr.leadTimeHari));
-      }
+      // Resolve master lead time per outlet (source of truth) via resolver ternormalisasi.
+      const resolvedLeadMap = await resolveOutletsAndLeadTimes(
+        dbMaster,
+        rows.flatMap((r) => [r.kodeOutlet, r.namaOutlet])
+      );
 
       // Eligible: PICKED or DISPATCHED only (per spec). Others are skipped.
       const eligible = rows.filter((r) => {
@@ -632,9 +666,8 @@ export async function PATCH(
       const updatedRows: any[] = [];
       for (const row of eligible) {
         const fromStatus = (normalizeStatus(row.status) || 'DRAFT') as OutboundStatus;
-        const masterLead = leadByOutlet.has(String(row.kodeOutlet || '').trim())
-          ? (leadByOutlet.get(String(row.kodeOutlet || '').trim()) as number)
-          : (typeof row.leadTimeHari === 'number' && Number.isFinite(row.leadTimeHari) ? row.leadTimeHari : null);
+        const resolvedOutlet = findResolvedOutlet(resolvedLeadMap, row.kodeOutlet, row.namaOutlet);
+        const masterLead = resolvedOutlet?.leadTimeHari ?? (typeof row.leadTimeHari === 'number' && Number.isFinite(row.leadTimeHari) ? row.leadTimeHari : null);
 
         const tanggalDispatch = fromStatus === 'DISPATCHED'
           ? (row.tanggalDispatch || tanggalDispatchInput || today)
@@ -752,12 +785,22 @@ export async function PATCH(
       updates.catatan = String(body.catatan ?? '').trim() || null;
     }
 
+    let deliveryLeadMap: Map<string, ResolvedOutletLeadTime> | null = null;
+    if (nextStatus === 'DELIVERED') {
+      deliveryLeadMap = await resolveOutletsAndLeadTimes(
+        dbMaster,
+        rows.flatMap((r) => [r.kodeOutlet, r.namaOutlet])
+      );
+    }
     const updatedRows: any[] = [];
     for (const row of rows) {
       const rowUpdates = { ...updates };
       if (nextStatus === 'DELIVERED') {
+        const resolved = deliveryLeadMap ? findResolvedOutlet(deliveryLeadMap, row.kodeOutlet, row.namaOutlet) : null;
+        const effectiveLead = resolved?.leadTimeHari ?? row.leadTimeHari ?? null;
         const tglAktualTiba = String(rowUpdates.tglAktualTiba || getTodayWitaIso());
-        rowUpdates.selisihHari = computeSelisihHari({ tanggalOrder: row.tanggalOrder, tglAktualTiba, leadTimeHari: row.leadTimeHari ?? null });
+        rowUpdates.leadTimeHari = effectiveLead;
+        rowUpdates.selisihHari = computeSelisihHari({ tanggalOrder: row.tanggalOrder, tglAktualTiba, leadTimeHari: effectiveLead });
       }
       const updated = await db
         .update(outboundLog)

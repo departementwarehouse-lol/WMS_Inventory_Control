@@ -2,8 +2,12 @@ import { inArray } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 
 import { dbMaster } from '@/db';
-import { leadTimeOutlet, masterOutlet } from '@/db/schema/master';
 import { masterBarang, outboundLog } from '@/db/schema/warehouse';
+import {
+  findResolvedOutlet,
+  normalizeOutletKey,
+  resolveOutletsAndLeadTimes,
+} from '@/lib/lead-time-resolver';
 import { normalizeDateToWitaIso, normalizeNumber } from '@/lib/normalize';
 import { getTodayWitaIso } from '@/lib/warehouse';
 import { requireWarehouseContext } from '@/lib/warehouse-api';
@@ -27,45 +31,53 @@ export async function POST(request: Request, { params }: { params: Promise<{ ent
     if (rows.length > 1000) return NextResponse.json({ ok: false, error: 'Maksimal 1000 baris per import.' }, { status: 400 });
 
     const codes = Array.from(new Set(rows.map((r) => String(r.kode_barang ?? '').trim()).filter(Boolean)));
-    const outletCodes = Array.from(new Set(rows.map((r) => String(r.outlet ?? '').trim()).filter(Boolean)));
-    const [skuRows, outletRows, leadRows] = await Promise.all([
+    const rawOutlets = rows.map((r) => String(r.outlet ?? '').trim()).filter(Boolean);
+    const [skuRows, resolvedOutlets] = await Promise.all([
       codes.length ? db.select({ kodeBarang: masterBarang.kodeBarang, namaBarang: masterBarang.namaBarang }).from(masterBarang).where(inArray(masterBarang.kodeBarang, codes)) : [],
-      outletCodes.length ? dbMaster.select({ kodeOutlet: masterOutlet.kodeOutlet, namaOutlet: masterOutlet.namaOutlet }).from(masterOutlet).where(inArray(masterOutlet.kodeOutlet, outletCodes)) : [],
-      outletCodes.length ? dbMaster.select({ kodeOutlet: leadTimeOutlet.kodeOutlet, leadTimeHari: leadTimeOutlet.leadTimeHari }).from(leadTimeOutlet).where(inArray(leadTimeOutlet.kodeOutlet, outletCodes)) : [],
+      resolveOutletsAndLeadTimes(dbMaster, rawOutlets),
     ]);
     const skuMap = new Map(skuRows.map((r) => [r.kodeBarang, r.namaBarang]));
-    const outletMap = new Map(outletRows.map((r) => [r.kodeOutlet, r.namaOutlet]));
-    const leadMap = new Map(leadRows.map((r) => [r.kodeOutlet, Number(r.leadTimeHari) || 0]));
 
     const pic = session.namaLengkap || session.username;
     let success = 0;
     const errors: Array<{ row: number; noDo?: string; error: string }> = [];
+    const unknownOutlets = new Map<string, string>();
 
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i] ?? {};
       const noDo = String(r.no_do ?? '').trim();
       const kodeBarang = String(r.kode_barang ?? '').trim();
-      const kodeOutlet = String(r.outlet ?? '').trim();
+      const kodeOutletRaw = String(r.outlet ?? '').trim();
       const qty = normalizeNumber(r.qty, NaN);
       if (!noDo) { errors.push({ row: i + 2, error: 'no_do wajib diisi.' }); continue; }
       if (!kodeBarang) { errors.push({ row: i + 2, noDo, error: 'kode_barang wajib diisi.' }); continue; }
       if (!skuMap.has(kodeBarang)) { errors.push({ row: i + 2, noDo, error: `SKU ${kodeBarang} tidak ditemukan.` }); continue; }
-      if (!kodeOutlet) { errors.push({ row: i + 2, noDo, error: 'outlet wajib diisi.' }); continue; }
+      if (!kodeOutletRaw) { errors.push({ row: i + 2, noDo, error: 'outlet wajib diisi.' }); continue; }
       if (!Number.isFinite(qty) || qty <= 0) { errors.push({ row: i + 2, noDo, error: 'qty harus lebih dari 0.' }); continue; }
+
+      const resolvedOutlet = findResolvedOutlet(resolvedOutlets, kodeOutletRaw);
+      if (!resolvedOutlet?.foundInMaster) {
+        const key = normalizeOutletKey(kodeOutletRaw);
+        if (key && !unknownOutlets.has(key)) unknownOutlets.set(key, kodeOutletRaw);
+      }
+      const canonicalKodeOutlet = resolvedOutlet?.kodeOutlet || kodeOutletRaw;
+      const canonicalNamaOutlet = resolvedOutlet?.foundInMaster
+        ? resolvedOutlet.namaOutlet
+        : (resolvedOutlet?.namaOutlet || kodeOutletRaw);
 
       const tanggal = normalizeDateToWitaIso(r.tanggal) || getTodayWitaIso();
       try {
         await db.insert(outboundLog).values({
           noDo,
           tanggalOrder: tanggal,
-          kodeOutlet,
-          namaOutlet: outletMap.get(kodeOutlet) || kodeOutlet,
+          kodeOutlet: canonicalKodeOutlet,
+          namaOutlet: canonicalNamaOutlet,
           kodeBarang,
           namaBarang: skuMap.get(kodeBarang) || null,
           qty: String(qty),
           status: 'DRAFT',
           ekspedisi: String(r.ekspedisi ?? '').trim() || null,
-          leadTimeHari: leadMap.has(kodeOutlet) ? leadMap.get(kodeOutlet) : null,
+          leadTimeHari: resolvedOutlet?.leadTimeHari ?? null,
           pic,
           catatan: String(r.catatan ?? '').trim() || null,
         });
@@ -75,7 +87,19 @@ export async function POST(request: Request, { params }: { params: Promise<{ ent
       }
     }
 
-    return NextResponse.json({ ok: true, entity, summary: { success, failed: errors.length }, errors });
+    const warnings = Array.from(unknownOutlets.values()).map((outlet) => ({
+      code: 'OUTLET_NOT_IN_MASTER',
+      outlet,
+      message: `Outlet "${outlet}" tidak ditemukan di master_outlet. Baris tetap diimport tanpa nama/lead time master; daftarkan outlet di Master Outlet lalu atur lead time-nya.`,
+    }));
+
+    return NextResponse.json({
+      ok: true,
+      entity,
+      summary: { success, failed: errors.length, warnings: warnings.length },
+      errors,
+      warnings,
+    });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error';
     return NextResponse.json({ ok: false, error: 'Gagal import outbound.', detail: process.env.NODE_ENV === 'production' ? undefined : message }, { status: 500 });

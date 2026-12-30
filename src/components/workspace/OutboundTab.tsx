@@ -478,8 +478,13 @@ export default function OutboundTab({
     e.preventDefault();
     setBusy(true);
     try {
-      await postJson(apiBase, 'POST', { ...form, qty: Number(form.qty) });
-      pushToast('success', 'DO baru berhasil dibuat (DRAFT).');
+      const json = await postJson(apiBase, 'POST', { ...form, qty: Number(form.qty) });
+      const warnings = Array.isArray(json?.warnings) ? json.warnings : [];
+      if (warnings.length > 0) {
+        pushToast('warning', `DO baru dibuat (DRAFT). ${warnings[0]?.message || 'Outlet belum terdaftar di master_outlet.'}`);
+      } else {
+        pushToast('success', 'DO baru berhasil dibuat (DRAFT).');
+      }
       setForm(makeEmptyForm());
       setOpenCreate(false);
       await onReload();
@@ -652,6 +657,7 @@ export default function OutboundTab({
       if (!res.ok || !json?.ok) throw new Error(json?.error || `Gagal menyimpan lead time (${res.status}).`);
       pushToast('success', `Lead time ${json.saved ?? items.length} outlet berhasil disimpan.`);
       await onRefreshOutlets();
+      await onReload();
       setLeadOpen(false);
     } catch (e) {
       pushToast('error', e instanceof Error ? e.message : 'Gagal menyimpan lead time outlet.');
@@ -1092,12 +1098,22 @@ export default function OutboundTab({
         onImport={async (rows) => {
           const json = await postJson(`/api/warehouse/${entity.toLowerCase()}/outbound/import`, 'POST', { rows });
           const s = json.summary ?? {};
-          pushToast(s.failed > 0 ? 'warning' : 'success', `Import outbound: ${s.success || 0} berhasil, ${s.failed || 0} gagal.`);
+          const warnings = Array.isArray(json.warnings)
+            ? json.warnings.map((w: any) => `Peringatan (${w.outlet || w.kodeOutlet || '-'}): ${w.message || 'Outlet belum terdaftar di master_outlet.'}`)
+            : [];
+          if (s.failed > 0) {
+            pushToast('warning', `Import outbound: ${s.success || 0} berhasil, ${s.failed || 0} gagal${warnings.length > 0 ? `, ${warnings.length} peringatan outlet` : ''}.`);
+          } else if (warnings.length > 0) {
+            pushToast('warning', `Import outbound: ${s.success || 0} berhasil, ${warnings.length} outlet belum terdaftar di master_outlet.`);
+          } else {
+            pushToast('success', `Import outbound: ${s.success || 0} berhasil, ${s.failed || 0} gagal.`);
+          }
           await onReload();
           return {
             success: Number(s.success) || 0,
             failed: Number(s.failed) || 0,
             errors: Array.isArray(json.errors) ? json.errors.map((e: any) => `Baris ${e.row} (${e.noDo || '-'}): ${e.error}`) : [],
+            warnings,
           };
         }}
       />
@@ -1222,6 +1238,7 @@ export default function OutboundTab({
           const s = json.summary ?? {};
           pushToast(s.failed > 0 ? 'warning' : 'success', `Import lead time: ${s.success || 0} berhasil, ${s.failed || 0} gagal.`);
           await onRefreshOutlets();
+          await onReload();
           return {
             success: Number(s.success) || 0,
             failed: Number(s.failed) || 0,
