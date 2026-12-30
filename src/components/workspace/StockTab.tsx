@@ -8,6 +8,7 @@ import { downloadCsv, parseTabularFile } from '@/lib/import-export';
 import ExportGsheetButton from '@/components/ui/ExportGsheetButton';
 import { normalizeNumber } from '@/lib/normalize';
 import ImportModal from './ImportModal';
+import HppImportModal from './HppImportModal';
 import MasterProdukPanel from './MasterProdukPanel';
 import { ProjectionPlanningPanel, RopPlanningPanel } from './PlanningTab';
 import type { LedgerPayload, PlanningPayload, ProjectionPayload, StockItem, WorkspaceSummary, WorkspaceUser, WarehouseEntity } from './types';
@@ -167,6 +168,7 @@ export default function StockTab({
   const [importOpen, setImportOpen] = useState(false);
 
   const [hppOpen, setHppOpen] = useState(false);
+  const [hppImportOpen, setHppImportOpen] = useState(false);
   const [hppQ, setHppQ] = useState('');
   const [hppOnlyZero, setHppOnlyZero] = useState(false);
   const [hppDrafts, setHppDrafts] = useState<Record<string, string>>({});
@@ -597,6 +599,7 @@ export default function StockTab({
                   />
                   {manager && <button type="button" style={menuItem} onClick={() => { setAksiOpen(false); setImportOpen(true); }}>Import Data Stok (CSV/XLSX)</button>}
                   {manager && <button type="button" style={menuItem} onClick={() => { setAksiOpen(false); openHppModal(); }}>Set HPP Satuan</button>}
+                  {manager && <button type="button" style={menuItem} onClick={() => { setAksiOpen(false); setHppImportOpen(true); }}>Import HPP (CSV/XLSX)</button>}
                   {manager && <button type="button" style={menuItem} onClick={() => openSaldoAwal()}>Set Saldo Awal</button>}
                 </div>
               )}
@@ -1139,6 +1142,21 @@ export default function StockTab({
         onConfirm={() => void submitHppBulk()}
         maxWidth={760}
       >
+        {manager && (
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', marginBottom: 12, padding: '10px 12px', borderRadius: 10, border: '1px solid var(--border-subtle)', background: 'var(--surface-muted)' }}>
+            <div style={{ fontSize: 11.5, color: 'var(--text-subtle)', fontWeight: 600 }}>
+              Update massal HPP dari file CSV/XLSX?
+            </div>
+            <button
+              type="button"
+              className="wms-btn"
+              style={{ minHeight: 34, padding: '6px 12px' }}
+              onClick={() => { setHppOpen(false); setHppImportOpen(true); }}
+            >
+              Import HPP
+            </button>
+          </div>
+        )}
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: 10 }}>
           <label style={{ ...lbl, flex: 1, minWidth: 220 }}>
             <span>Cari SKU / Nama Barang</span>
@@ -1218,6 +1236,16 @@ export default function StockTab({
           * Hanya baris yang diubah yang dikirim. Nilai HPP harus angka &gt;= 0.
         </p>
       </DialogModal>
+
+      {/* Import HPP (CSV/XLSX) */}
+      <HppImportModal
+        open={hppImportOpen}
+        entity={entity}
+        stock={stock}
+        onClose={() => setHppImportOpen(false)}
+        onImported={() => onReload()}
+        pushToast={pushToast}
+      />
     </section>
   );
 }
