@@ -8,6 +8,7 @@ import { downloadCsv, parseTabularFile } from '@/lib/import-export';
 import ExportGsheetButton from '@/components/ui/ExportGsheetButton';
 import { normalizeNumber } from '@/lib/normalize';
 import ImportModal from './ImportModal';
+import MasterProdukPanel from './MasterProdukPanel';
 import { ProjectionPlanningPanel, RopPlanningPanel } from './PlanningTab';
 import type { LedgerPayload, PlanningPayload, ProjectionPayload, StockItem, WorkspaceSummary, WorkspaceUser, WarehouseEntity } from './types';
 import type { TabularRow } from '@/lib/import-export';
@@ -16,7 +17,7 @@ import { StatusPill, buttonGhost, inputStyle, kpiGrid, panel, tableStyle, td, th
 
 type ToastTone = 'success' | 'error' | 'info' | 'warning';
 type Summary = WorkspaceSummary;
-type HubView = 'menu' | 'overview' | 'rop' | 'projection' | 'ledger';
+type HubView = 'menu' | 'overview' | 'rop' | 'projection' | 'ledger' | 'master';
 
 function canManage(role: string) {
   return ['SPV', 'SUPERVISOR', 'HOD'].includes(String(role || '').toUpperCase());
@@ -41,6 +42,7 @@ function fmtRupiah(n: number) {
 
 const MENU: Array<{ key: Exclude<HubView, 'menu'>; label: string; desc: string; icon: IconName }> = [
   { key: 'overview', label: 'Ringkasan & Sisa Stok', desc: 'KPI stok, filter periode, tabel SKU, import/export, dan edit min/HPP.', icon: 'boxes' },
+  { key: 'master', label: 'Master Produk', desc: 'Lihat, tambah, edit, dan nonaktifkan/hapus master barang (SKU).', icon: 'boxes' },
   { key: 'rop', label: 'ROP & ROQ (Reorder)', desc: 'Hitung reorder point/qty, override lead time, dan export ROP/ROQ.', icon: 'reorder' },
   { key: 'projection', label: 'Proyeksi Stock', desc: 'Proyeksi kebutuhan per periode, stock available (%), import & export.', icon: 'projection' },
   { key: 'ledger', label: 'Kartu Stok / Ledger', desc: 'Pilih SKU untuk buka kartu stok, mutasi, dan valuasi FIFO.', icon: 'ledger' },
@@ -48,6 +50,7 @@ const MENU: Array<{ key: Exclude<HubView, 'menu'>; label: string; desc: string; 
 
 const VIEW_TITLE: Record<Exclude<HubView, 'menu'>, string> = {
   overview: 'Ringkasan & Sisa Stok',
+  master: 'Master Produk',
   rop: 'ROP & ROQ (Reorder)',
   projection: 'Proyeksi Stock',
   ledger: 'Kartu Stok / Ledger',
@@ -727,6 +730,7 @@ export default function StockTab({
               <div style={{ fontSize: 11, color: 'var(--text-subtle)' }}>{m.desc}</div>
               <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-subtle)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                 {m.key === 'overview' ? `${fmtInt(summary?.totalSkuAktif ?? 0)} SKU aktif`
+                  : m.key === 'master' ? 'Data master barang'
                   : m.key === 'rop' ? `${planning?.summary.orderNow ?? 0} order now`
                   : m.key === 'projection' ? `Periode ${projectionPeriode}`
                   : 'Buka per SKU'}
@@ -737,6 +741,12 @@ export default function StockTab({
       )}
 
       {hubView === 'overview' && overviewView}
+
+      {hubView === 'master' && (
+        <div style={{ marginTop: 14, display: 'grid', gap: 12 }}>
+          <MasterProdukPanel entity={entity} user={user} pushToast={pushToast} onReloadStock={onReload} />
+        </div>
+      )}
 
       {hubView === 'rop' && (
         <div style={{ marginTop: 14, display: 'grid', gap: 12 }}>
