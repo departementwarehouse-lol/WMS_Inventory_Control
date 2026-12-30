@@ -351,7 +351,147 @@ export async function PATCH(
     if (!body) return jsonError('Body JSON tidak valid.');
 
     const action = String(body.action ?? '').trim();
-    if (action === 'batch_putaway_complete') {
+    const actionLower = action.toLowerCase();
+    const targetStatus = body.targetStatus === undefined || body.targetStatus === null
+      ? null
+      : normalizeQcStatus(body.targetStatus);
+    const isBulkReceivedAction = actionLower === 'bulk_received' || actionLower === 'received_all'
+      || (actionLower === 'bulk_status' && targetStatus === 'RECEIVED');
+    const isBulkPutawayAction = actionLower === 'batch_putaway_complete' || actionLower === 'bulk_putaway_completed'
+      || (actionLower === 'bulk_status' && targetStatus === 'PUTAWAY_COMPLETED');
+
+    if (isBulkReceivedAction) {
+      const role = String(session.role ?? '').trim().toUpperCase();
+      if (!BATCH_PUTAWAY_ROLES.includes(role)) {
+        return jsonError('Akses ditolak. Hanya SPV/SUPERVISOR/HOD yang dapat memproses Received Semua.', 403);
+      }
+
+      const rawIds = Array.isArray(body.ids) ? body.ids : null;
+      const allMatching = body.allMatching === true;
+      const nomorPo = body.nomorPo === undefined || body.nomorPo === null ? '' : String(body.nomorPo).trim();
+      let ids: number[] = [];
+      if (rawIds) {
+        const parsed = rawIds.map((v) => Number(v));
+        if (parsed.some((n) => !Number.isInteger(n) || n <= 0)) {
+          return jsonError('ids tidak valid. Setiap id harus bilangan bulat > 0.');
+        }
+        ids = Array.from(new Set(parsed));
+        if (ids.length === 0) return jsonError('ids tidak boleh kosong.');
+        if (ids.length > BATCH_PUTAWAY_MAX) {
+          return jsonError(`Maksimal ${BATCH_PUTAWAY_MAX} baris per permintaan.`);
+        }
+      } else if (!allMatching) {
+        return jsonError('ids atau allMatching wajib diisi untuk aksi BULK_RECEIVED.');
+      }
+
+      let rows: any[] = [];
+      if (ids.length > 0) {
+        rows = await db.select().from(inboundLog).where(inArray(inboundLog.id, ids));
+      } else {
+        const q = String(body.q ?? '').trim();
+        const fromRaw = String(body.from ?? '').trim();
+        const toRaw = String(body.to ?? '').trim();
+        if (fromRaw && !isIsoDateString(fromRaw)) return jsonError('Parameter from tidak valid. Gunakan YYYY-MM-DD.');
+        if (toRaw && !isIsoDateString(toRaw)) return jsonError('Parameter to tidak valid. Gunakan YYYY-MM-DD.');
+        if (fromRaw && toRaw && fromRaw > toRaw) return jsonError('Parameter tanggal tidak valid (from harus <= to).');
+        const conds: any[] = [];
+        if (fromRaw) conds.push(gte(inboundLog.tanggal, fromRaw));
+        if (toRaw) conds.push(lte(inboundLog.tanggal, toRaw));
+        if (nomorPo) {
+          conds.push(sql`upper(trim(${inboundLog.noDokumen})) = ${nomorPo.toUpperCase()}`);
+        }
+        // Hanya baris belum diterima (PENDING_QC / PENDING_PUTAWAY) yang diubah menjadi RECEIVED.
+        // Baris RECEIVED / PASSED / PARTIAL / REJECTED / PUTAWAY_COMPLETED tidak ditimpa.
+        conds.push(sql`upper(trim(${inboundLog.statusQc})) in ('PENDING_QC', 'PENDING_PUTAWAY')`);
+        if (q) {
+          const like = `%${q}%`;
+          conds.push(or(
+            ilike(inboundLog.kodeBarang, like),
+            ilike(inboundLog.namaBarang, like),
+            ilike(inboundLog.noDokumen, like),
+            ilike(inboundLog.supplier, like)
+          ));
+        }
+        rows = await db
+          .select()
+          .from(inboundLog)
+          .where(and(...conds))
+          .orderBy(desc(inboundLog.tanggal), desc(inboundLog.id))
+          .limit(BATCH_PUTAWAY_MAX);
+      }
+
+      const batchMarker = '[Received massal via web]';
+      let updated = 0;
+      let skipped = 0;
+      let failed = 0;
+      if (ids.length > 0) {
+        const found = new Set(rows.map((r: any) => Number(r.id)));
+        skipped += ids.filter((id) => !found.has(id)).length;
+      }
+
+      const syncTargets = new Map<number, number | null>();
+      for (const row of rows) {
+        const status = String(row.statusQc ?? '').trim().toUpperCase();
+        if (status !== 'PENDING_QC' && status !== 'PENDING_PUTAWAY') {
+          skipped += 1;
+          continue;
+        }
+        const rawQtyDiterima = toNum(row.qtyDiterima);
+        const qtyTarget = toNum(row.qtyTarget);
+        let qtyDiterima = rawQtyDiterima;
+        if (qtyDiterima <= 0) {
+          if (qtyTarget > 0) {
+            qtyDiterima = qtyTarget;
+          } else {
+            skipped += 1;
+            continue;
+          }
+        }
+        const catatan = [row.catatan || '', batchMarker].filter(Boolean).join(' ').trim();
+        try {
+          await db
+            .update(inboundLog)
+            .set({
+              statusQc: 'RECEIVED',
+              qtyDiterima: String(qtyDiterima),
+              qtyLolosQc: String(qtyDiterima),
+              qtyReject: '0',
+              catatan,
+            })
+            .where(eq(inboundLog.id, row.id));
+          updated += 1;
+          if (row.pengajuanItemId !== null && row.pengajuanItemId !== undefined) {
+            const itemId = Number(row.pengajuanItemId);
+            if (!syncTargets.has(itemId)) syncTargets.set(itemId, row.pengajuanId ?? null);
+          }
+        } catch (e) {
+          failed += 1;
+          console.error('[inbound] bulk received update failed:', { id: row.id, error: e });
+        }
+      }
+
+      for (const [itemId, pengajuanId] of syncTargets) {
+        try {
+          await syncPoRealization(db, pengajuanId, itemId);
+        } catch (e) {
+          console.error('[inbound] bulk received PO sync failed:', { itemId, error: e });
+        }
+      }
+
+      return NextResponse.json({
+        ok: true,
+        entity,
+        action: 'BULK_RECEIVED',
+        targetStatus: 'RECEIVED',
+        updated,
+        updatedCount: updated,
+        skipped,
+        failed,
+        total: updated + skipped + failed,
+      });
+    }
+
+    if (isBulkPutawayAction) {
       const role = String(session.role ?? '').trim().toUpperCase();
       if (!BATCH_PUTAWAY_ROLES.includes(role)) {
         return jsonError('Akses ditolak. Hanya SPV/SUPERVISOR/HOD yang dapat memproses Putaway Complete Semua.', 403);
@@ -517,7 +657,9 @@ export async function PATCH(
         ok: true,
         entity,
         action: 'batch_putaway_complete',
+        targetStatus: 'PUTAWAY_COMPLETED',
         updated,
+        updatedCount: updated,
         skipped,
         failed,
         total: updated + skipped + failed,

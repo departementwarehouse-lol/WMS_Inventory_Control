@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import DialogModal from '@/components/ui/DialogModal';
 import SearchableSelect, { type SearchableOption } from '@/components/ui/SearchableSelect';
 import TablePagination, { paginate } from '@/components/ui/TablePagination';
@@ -141,7 +141,34 @@ export default function InboundTab({
   const [rcvBatchTanggal, setRcvBatchTanggal] = useState(todayWitaIso());
   const [rcvBatchNomorPo, setRcvBatchNomorPo] = useState('');
   const [rcvBatchNotice, setRcvBatchNotice] = useState<{ tone: 'success' | 'error'; message: string } | null>(null);
+  const [bulkMenuOpen, setBulkMenuOpen] = useState(false);
+  const bulkMenuRef = useRef<HTMLDivElement | null>(null);
+  const [receivedOpen, setReceivedOpen] = useState(false);
+  const [receivedBusy, setReceivedBusy] = useState(false);
+  const [receivedNomorPo, setReceivedNomorPo] = useState('');
+  const [receivedNotice, setReceivedNotice] = useState<{ tone: 'success' | 'error'; message: string } | null>(null);
   useEffect(() => { setPage(1); }, [query, rows, hubView]);
+
+  useEffect(() => {
+    if (!bulkMenuOpen) return;
+    const handleOutside = (e: MouseEvent | TouchEvent) => {
+      const target = e.target as Node | null;
+      if (target && bulkMenuRef.current && !bulkMenuRef.current.contains(target)) {
+        setBulkMenuOpen(false);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setBulkMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('touchstart', handleOutside);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('touchstart', handleOutside);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [bulkMenuOpen]);
 
   const skuOptions = useMemo<SearchableOption[]>(() => {
     return stockOptions.map((s) => ({
@@ -291,7 +318,7 @@ export default function InboundTab({
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.ok) throw new Error(json.error || 'Gagal memproses Putaway Complete Semua.');
-      const updated = Number(json.updated ?? 0);
+      const updated = Number(json.updatedCount ?? json.updated ?? 0);
       const skipped = Number(json.skipped ?? 0);
       const failed = Number(json.failed ?? 0);
       const total = Number(json.total ?? (updated + skipped + failed));
@@ -350,7 +377,7 @@ export default function InboundTab({
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.ok) throw new Error(json.error || 'Gagal memproses Putaway Complete Semua (RCV).');
-      const updated = Number(json.updated ?? 0);
+      const updated = Number(json.updatedCount ?? json.updated ?? 0);
       const skipped = Number(json.skipped ?? 0);
       const failed = Number(json.failed ?? 0);
       const total = Number(json.total ?? (updated + skipped + failed));
@@ -368,6 +395,73 @@ export default function InboundTab({
       setRcvBatchOpen(false);
     } finally {
       setRcvBatchBusy(false);
+    }
+  }
+
+  const bulkPoOptions = hubView === 'rcv' ? rcvPoOptions : batchPoOptions;
+  const bulkActiveQuery = hubView === 'rcv' ? rcvQuery : qcQuery;
+  const receivedScopedEstimate = useMemo(() => {
+    if (hubView !== 'rcv') return null;
+    const po = receivedNomorPo.trim().toUpperCase();
+    if (!po) return filteredRcv.length;
+    return filteredRcv.filter((r) => String(r.noDokumen || '').trim().toUpperCase() === po).length;
+  }, [hubView, receivedNomorPo, filteredRcv]);
+
+  async function submitBulkReceived() {
+    if (receivedBusy) return;
+    setReceivedBusy(true);
+    try {
+      const res = await fetch(`/api/warehouse/${entity.toLowerCase()}/inbound`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'BULK_RECEIVED',
+          allMatching: true,
+          q: bulkActiveQuery.trim(),
+          ...(receivedNomorPo.trim() ? { nomorPo: receivedNomorPo.trim() } : {}),
+          ...(fromDate ? { from: fromDate } : {}),
+          ...(toDate ? { to: toDate } : {}),
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.ok) throw new Error(json.error || 'Gagal memproses Received Semua.');
+      const updated = Number(json.updatedCount ?? json.updated ?? 0);
+      const skipped = Number(json.skipped ?? 0);
+      const failed = Number(json.failed ?? 0);
+      setReceivedNotice({
+        tone: failed > 0 ? 'error' : 'success',
+        message: `Received Semua selesai: ${updated} baris diperbarui, ${skipped} dilewati, ${failed} gagal.`,
+      });
+      setReceivedOpen(false);
+      await loadQcQueue();
+      onReload?.();
+    } catch (e: any) {
+      setReceivedNotice({
+        tone: 'error',
+        message: e?.message || 'Gagal memproses Received Semua.',
+      });
+      setReceivedOpen(false);
+    } finally {
+      setReceivedBusy(false);
+    }
+  }
+
+  function openReceivedDialog() {
+    setBulkMenuOpen(false);
+    setReceivedNomorPo('');
+    setReceivedOpen(true);
+  }
+
+  function openPutawayDialog() {
+    setBulkMenuOpen(false);
+    if (hubView === 'rcv') {
+      setRcvBatchTanggal(todayWitaIso());
+      setRcvBatchNomorPo('');
+      setRcvBatchOpen(true);
+    } else {
+      setBatchTanggal(todayWitaIso());
+      setBatchNomorPo('');
+      setBatchOpen(true);
     }
   }
 
@@ -502,6 +596,11 @@ export default function InboundTab({
               {rcvBatchNotice.message}
             </NoticeBanner>
           )}
+          {receivedNotice && (
+            <NoticeBanner tone={receivedNotice.tone} onClose={() => setReceivedNotice(null)}>
+              {receivedNotice.message}
+            </NoticeBanner>
+          )}
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', marginBottom: 12 }}>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--text-muted)', fontWeight: 600, flex: 1, minWidth: 220, maxWidth: 380 }}>
               Cari SKU / Nama / No PO
@@ -510,15 +609,16 @@ export default function InboundTab({
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
               <div style={{ fontSize: 12, color: 'var(--text-subtle)' }}>{filteredRcv.length} SKU menunggu penerimaan</div>
               {manager && (
-                <button
-                  type="button"
-                  style={buttonPrimary(color)}
-                  onClick={() => { setRcvBatchTanggal(todayWitaIso()); setRcvBatchNomorPo(''); setRcvBatchOpen(true); }}
-                  disabled={busy || rcvBatchBusy || filteredRcv.length === 0}
-                  title="Selesaikan semua antrean RCV (PENDING_QC) menjadi PUTAWAY_COMPLETED"
-                >
-                  Putaway Complete Semua
-                </button>
+                <BulkActionDropdown
+                  color={color}
+                  open={bulkMenuOpen}
+                  containerRef={bulkMenuRef}
+                  disabled={busy || rcvBatchBusy || receivedBusy}
+                  putawayDisabled={busy || rcvBatchBusy || receivedBusy || filteredRcv.length === 0}
+                  onToggle={() => setBulkMenuOpen((v) => !v)}
+                  onReceivedSemua={openReceivedDialog}
+                  onPutawaySemua={openPutawayDialog}
+                />
               )}
             </div>
           </div>
@@ -548,6 +648,11 @@ export default function InboundTab({
           {qcNotice && (
             <NoticeBanner tone={qcNoticeTone} onClose={() => setQcNotice(null)}>{qcNotice}</NoticeBanner>
           )}
+          {receivedNotice && (
+            <NoticeBanner tone={receivedNotice.tone} onClose={() => setReceivedNotice(null)}>
+              {receivedNotice.message}
+            </NoticeBanner>
+          )}
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', marginBottom: 12 }}>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--text-muted)', fontWeight: 600, flex: 1, minWidth: 220, maxWidth: 380 }}>
               Cari SKU / Nama / No PO / Supplier
@@ -556,15 +661,16 @@ export default function InboundTab({
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
               <div style={{ fontSize: 12, color: 'var(--text-subtle)' }}>{filteredQcQueue.length} baris antrean{qcLoading ? ' · Memuat…' : ''}</div>
               {manager && (
-                <button
-                  type="button"
-                  style={buttonPrimary(color)}
-                  onClick={() => { setBatchTanggal(todayWitaIso()); setBatchNomorPo(''); setBatchOpen(true); }}
-                  disabled={busy || batchBusy || qcLoading || batchCandidates.length === 0}
-                  title="Proses semua baris antrean QC & Putaway yang valid"
-                >
-                  Putaway Complete Semua
-                </button>
+                <BulkActionDropdown
+                  color={color}
+                  open={bulkMenuOpen}
+                  containerRef={bulkMenuRef}
+                  disabled={busy || batchBusy || receivedBusy}
+                  putawayDisabled={busy || batchBusy || receivedBusy || qcLoading || batchCandidates.length === 0}
+                  onToggle={() => setBulkMenuOpen((v) => !v)}
+                  onReceivedSemua={openReceivedDialog}
+                  onPutawaySemua={openPutawayDialog}
+                />
               )}
             </div>
           </div>
@@ -973,6 +1079,44 @@ export default function InboundTab({
         </div>
       </DialogModal>
 
+      <DialogModal
+        open={receivedOpen}
+        title="Received Semua"
+        description="Ubah semua item yang belum RECEIVED/PUTAWAY_COMPLETED sesuai filter aktif menjadi RECEIVED."
+        confirmLabel={receivedBusy ? 'Memproses...' : 'Konfirmasi Received Semua'}
+        cancelLabel="Batal"
+        busy={receivedBusy}
+        onClose={() => { if (!receivedBusy) setReceivedOpen(false); }}
+        onConfirm={() => void submitBulkReceived()}
+      >
+        <div style={{ display: 'grid', gap: 10, fontSize: 13, color: 'var(--text-muted)' }}>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--text-muted)', fontWeight: 600 }}>
+            No. PO (Opsional)
+            <select style={inputStyle} value={receivedNomorPo} onChange={(e) => setReceivedNomorPo(e.target.value)}>
+              <option value="">Semua No. PO</option>
+              {bulkPoOptions.map((po) => (
+                <option key={po} value={po}>{po}</option>
+              ))}
+            </select>
+          </label>
+          <div style={{ padding: '10px 12px', border: '1px solid var(--border-subtle)', borderRadius: 10, background: 'var(--surface-muted)' }}>
+            {hubView === 'rcv' && receivedScopedEstimate !== null ? (
+              <>Akan diproses: <b style={{ color: 'var(--text-main)' }}>{receivedScopedEstimate}</b> baris antrean RCV</>
+            ) : (
+              <>Akan diproses: seluruh baris belum diterima</>
+            )}
+            {receivedNomorPo ? <> untuk No. PO <b style={{ color: 'var(--text-main)' }}>{receivedNomorPo}</b></> : null}
+            {bulkActiveQuery.trim() ? <> sesuai pencarian <b style={{ color: 'var(--text-main)' }}>&quot;{bulkActiveQuery.trim()}&quot;</b></> : null}
+            {(fromDate || toDate) ? <> pada rentang tanggal aktif</> : null}.
+          </div>
+          <div style={{ padding: '10px 12px', border: '1px solid var(--border-subtle)', borderRadius: 10, background: 'var(--surface-muted)', fontSize: 12, lineHeight: 1.55 }}>
+            Hanya baris <b>PENDING_QC</b> / <b>PENDING_PUTAWAY</b> yang diubah menjadi <b>RECEIVED</b>.
+            Baris <b>RECEIVED</b>, <b>PASSED</b>, <b>PARTIAL</b>, <b>REJECTED</b>, dan <b>PUTAWAY_COMPLETED</b> dilewati.
+            Qty Diterima 0 memakai Qty Target bila &gt; 0; realisasi PO disinkronkan. Maksimal 200 baris per permintaan.
+          </div>
+        </div>
+      </DialogModal>
+
       <ImportModal
         open={importOpen}
         title="Import Penerimaan Barang"
@@ -986,6 +1130,96 @@ export default function InboundTab({
     </section>
   );
 }
+
+function BulkActionDropdown({
+  color,
+  open,
+  containerRef,
+  disabled,
+  putawayDisabled,
+  onToggle,
+  onReceivedSemua,
+  onPutawaySemua,
+}: {
+  color: string;
+  open: boolean;
+  containerRef: React.RefObject<HTMLDivElement | null>;
+  disabled?: boolean;
+  putawayDisabled?: boolean;
+  onToggle: () => void;
+  onReceivedSemua: () => void;
+  onPutawaySemua: () => void;
+}) {
+  return (
+    <div ref={containerRef} style={{ position: 'relative', display: 'inline-flex' }}>
+      <button
+        type="button"
+        style={buttonPrimary(color)}
+        onClick={onToggle}
+        disabled={disabled}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title="Aksi massal Inbound (khusus SPV/SUPERVISOR/HOD)"
+      >
+        Aksi Massal ▾
+      </button>
+      {open && (
+        <div
+          role="menu"
+          style={{
+            position: 'absolute',
+            right: 0,
+            top: 'calc(100% + 6px)',
+            zIndex: 60,
+            minWidth: 240,
+            display: 'grid',
+            gap: 4,
+            padding: 6,
+            borderRadius: 12,
+            background: 'var(--surface)',
+            border: '1px solid var(--border-strong)',
+            boxShadow: '0 12px 30px rgba(15, 23, 42, 0.16)',
+          }}
+        >
+          <button
+            type="button"
+            role="menuitem"
+            disabled={disabled}
+            onClick={onReceivedSemua}
+            style={bulkMenuItemStyle}
+          >
+            Received Semua
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            disabled={!!disabled || !!putawayDisabled}
+            onClick={onPutawaySemua}
+            style={bulkMenuItemStyle}
+          >
+            Putaway Completed Semua
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const bulkMenuItemStyle: React.CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'flex-start',
+  width: '100%',
+  padding: '9px 12px',
+  borderRadius: 8,
+  border: 'none',
+  background: 'transparent',
+  color: 'var(--text-main)',
+  fontSize: 12.5,
+  fontWeight: 700,
+  textAlign: 'left',
+  cursor: 'pointer',
+};
 
 function QueueCard({
   left,
