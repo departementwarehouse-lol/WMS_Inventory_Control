@@ -83,8 +83,8 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
   const [opnameQ, setOpnameQ] = useState('');
   const [opnameAllDates, setOpnameAllDates] = useState(false);
   const [opnamePage, setOpnamePage] = useState(1);
-  const [opnameKpi, setOpnameKpi] = useState<OpnameKpi>({ totalOpname: 0, openCount: 0, approvedCount: 0, totalSelisihApproved: 0 });
-  const [opnameCounts, setOpnameCounts] = useState<OpnameCounts>({ OPEN: 0, APPROVED: 0, CANCELLED: 0, ALL: 0 });
+  const [opnameKpi, setOpnameKpi] = useState<OpnameKpi>({ totalOpname: 0, openCount: 0, pendingCount: 0, discrepCount: 0, approvedCount: 0, totalSelisihApproved: 0 });
+  const [opnameCounts, setOpnameCounts] = useState<OpnameCounts>({ OPEN: 0, PENDING: 0, DISCREPANCY: 0, APPROVED: 0, REJECTED: 0, CANCELLED: 0, ALL: 0, totalAll: 0, totalOpen: 0, totalPending: 0, totalDiscrepancy: 0, totalApproved: 0, totalRejected: 0, totalCancelled: 0 });
   const [opnamePagination, setOpnamePagination] = useState<OpnamePagination | null>(null);
   const [reportMonth, setReportMonth] = useState(thisMonthWita());
   const [reportFrom, setReportFrom] = useState('');
@@ -231,8 +231,8 @@ export default function WarehouseWorkspace({ entity, user }: { entity: Warehouse
       if (res.status === 401) return router.replace('/login');
       if (!json.ok) throw new Error(json.error || 'Gagal memuat opname.');
       setOpnameRows(json.rows ?? []);
-      setOpnameKpi(json.kpi ?? { totalOpname: 0, openCount: 0, approvedCount: 0, totalSelisihApproved: 0 });
-      setOpnameCounts(json.counts ?? { OPEN: 0, APPROVED: 0, CANCELLED: 0, ALL: 0 });
+      setOpnameKpi(json.kpi ?? { totalOpname: 0, openCount: 0, pendingCount: 0, discrepCount: 0, approvedCount: 0, totalSelisihApproved: 0 });
+      setOpnameCounts(json.counts ?? { OPEN: 0, PENDING: 0, DISCREPANCY: 0, APPROVED: 0, REJECTED: 0, CANCELLED: 0, ALL: 0, totalAll: 0, totalOpen: 0, totalPending: 0, totalDiscrepancy: 0, totalApproved: 0, totalRejected: 0, totalCancelled: 0 });
       setOpnamePagination(json.pagination ?? null);
     } catch (e: any) { if (!opts?.silent) pushToast('error', e.message || 'Gagal memuat opname.'); }
     finally { if (!opts?.silent) setBusy(false); }
