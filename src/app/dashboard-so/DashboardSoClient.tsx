@@ -37,7 +37,11 @@ type Summary = {
   cancelled?: number;
   countedValid?: number;
   matched?: number;
+  accuracyPct?: number;
   akurasi: number;
+  qtyAccuracyPct?: number;
+  totalStokSistemCounted?: number;
+  totalAbsSelisihCounted?: number;
   totalSelisihFisik: number;
 };
 
@@ -87,7 +91,9 @@ export default function DashboardSoClient({ user }: { user: SessionUser }) {
   useEffect(() => { setPage(1); }, [entity, periode, rows.length]);
 
   const paged = useMemo(() => paginate(rows, page, 10), [rows, page]);
-  const k = summary ?? { totalRows: rows.length, open: 0, pending: 0, pendingApproval: 0, discrepancy: 0, approved: 0, rejected: 0, cancelled: 0, countedValid: 0, matched: 0, akurasi: 0, totalSelisihFisik: 0 };
+  const k = summary ?? { totalRows: rows.length, open: 0, pending: 0, pendingApproval: 0, discrepancy: 0, approved: 0, rejected: 0, cancelled: 0, countedValid: 0, matched: 0, accuracyPct: 0, akurasi: 0, qtyAccuracyPct: 0, totalStokSistemCounted: 0, totalAbsSelisihCounted: 0, totalSelisihFisik: 0 };
+  const accuracyPct = Number(k.accuracyPct ?? k.akurasi ?? 0);
+  const qtyAccuracyPct = Number(k.qtyAccuracyPct ?? 0);
 
   return (
     <AppShell user={user} activeModule="dashboard-so" pageTitle="Monitoring SO" pageSubtitle="Pemantauan Stock Opname lintas entitas (read-only).">
@@ -139,7 +145,8 @@ export default function DashboardSoClient({ user }: { user: SessionUser }) {
           <Kpi label="Pending Review" value={fmtNum(k.pending ?? k.pendingApproval ?? 0)} color="#D97706" />
           <Kpi label="Discrepancy" value={fmtNum(k.discrepancy ?? 0)} color="var(--danger)" />
           <Kpi label="Approved" value={fmtNum(k.approved)} color="var(--success)" />
-          <Kpi label="Akurasi SO (baris terhitung)" value={fmtPct(k.akurasi)} color="#0B419C" />
+          <Kpi label="AKURASI SO (SKU)" value={fmtPct(accuracyPct)} color="#0B419C" sub={`${fmtNum(Number(k.matched ?? 0))} baris cocok / ${fmtNum(Number(k.countedValid ?? 0))} baris terhitung`} />
+          <Kpi label="AKURASI QTY (UNIT)" value={fmtPct(qtyAccuracyPct)} color="#059669" sub={`Selisih ${fmtNum(Number(k.totalAbsSelisihCounted ?? k.totalSelisihFisik ?? 0))} / ${fmtNum(Number(k.totalStokSistemCounted ?? 0))} unit sistem`} />
           <Kpi label="Total Selisih Fisik (Qty)" value={fmtNum(k.totalSelisihFisik)} color="var(--danger)" />
         </div>
       </section>
@@ -220,11 +227,12 @@ export default function DashboardSoClient({ user }: { user: SessionUser }) {
   );
 }
 
-function Kpi({ label, value, color }: { label: string; value: string; color: string }) {
+function Kpi({ label, value, color, sub }: { label: string; value: string; color: string; sub?: string }) {
   return (
     <div style={panel}>
       <div style={{ fontSize: 11, color: 'var(--text-subtle)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.3 }}>{label}</div>
       <div style={{ marginTop: 6, fontSize: 24, fontWeight: 800, color, lineHeight: 1.15, fontVariantNumeric: 'tabular-nums' }}>{value}</div>
+      {sub ? <div style={{ marginTop: 6, fontSize: 11, color: 'var(--text-subtle)', lineHeight: 1.4 }}>{sub}</div> : null}
     </div>
   );
 }

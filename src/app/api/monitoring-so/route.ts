@@ -103,8 +103,14 @@ export async function GET(request: Request) {
     const validCountedRows = rows.filter((r) => !['OPEN', 'CANCELLED', 'REJECTED'].includes(r.statusRekonsiliasi));
     const countedValid = validCountedRows.length;
     const matched = validCountedRows.filter((r) => Math.abs(toNum(r.selisih)) === 0).length;
-    const akurasi = countedValid > 0 ? (matched / countedValid) * 100 : 0;
-    const totalSelisihFisik = validCountedRows.reduce((sum, r) => sum + Math.abs(toNum(r.selisih)), 0);
+    const accuracyPct = countedValid > 0 ? (matched / countedValid) * 100 : 0;
+    const akurasi = accuracyPct;
+    const totalStokSistemCounted = validCountedRows.reduce((sum, r) => sum + toNum(r.stokSistem), 0);
+    const totalAbsSelisihCounted = validCountedRows.reduce((sum, r) => sum + Math.abs(toNum(r.selisih)), 0);
+    const totalSelisihFisik = totalAbsSelisihCounted;
+    const qtyAccuracyPct = totalStokSistemCounted > 0
+      ? Math.max(0, (1 - totalAbsSelisihCounted / totalStokSistemCounted) * 100)
+      : (countedValid > 0 && totalAbsSelisihCounted === 0 ? 100 : 0);
 
     return NextResponse.json({
       ok: true,
@@ -121,7 +127,11 @@ export async function GET(request: Request) {
         cancelled,
         countedValid,
         matched,
+        accuracyPct,
         akurasi,
+        qtyAccuracyPct,
+        totalStokSistemCounted,
+        totalAbsSelisihCounted,
         totalSelisihFisik,
       },
       rows,
