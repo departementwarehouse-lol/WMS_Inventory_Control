@@ -48,6 +48,8 @@ type OpnameResponseRow = {
   pic?: string | null;
   picDiscrep?: string | null;
   tanggalDiscrep?: Date | string | null;
+  picApprove?: string | null;
+  tanggalApprove?: Date | string | null;
 };
 
 function serializeOpnameRow<T extends OpnameResponseRow>(row: T, canViewResults: boolean) {
@@ -63,8 +65,13 @@ function serializeOpnameRow<T extends OpnameResponseRow>(row: T, canViewResults:
     // Blind count: hasil fisik perintah SO yang belum dihitung tidak boleh bocor ke non-supervisor.
     stokFisik: isCounted || canViewResults ? toNum(row.stokFisik) : null,
     selisih: canViewResults ? selisihNum : null,
+    // Alasan selisih hanya untuk supervisor; non-supervisor boleh kirim saat recount discrep tapi tidak menerima angka sistem/selisih.
+    alasanSelisih: canViewResults ? (row.alasanSelisih ?? null) : null,
+    pic: row.pic ?? null,
     picDiscrep: row.picDiscrep ?? null,
     tanggalDiscrep: row.tanggalDiscrep ?? null,
+    picApprove: row.picApprove ?? null,
+    tanggalApprove: row.tanggalApprove ?? null,
   };
 }
 
@@ -138,6 +145,8 @@ export async function GET(
           pic: stockOpname.pic,
           picDiscrep: stockOpname.picDiscrep,
           tanggalDiscrep: stockOpname.tanggalDiscrep,
+          picApprove: stockOpname.picApprove,
+          tanggalApprove: stockOpname.tanggalApprove,
         })
         .from(stockOpname)
         .where(whereClause)
@@ -377,6 +386,8 @@ export async function POST(
       pic: stockOpname.pic,
       picDiscrep: stockOpname.picDiscrep,
       tanggalDiscrep: stockOpname.tanggalDiscrep,
+      picApprove: stockOpname.picApprove,
+      tanggalApprove: stockOpname.tanggalApprove,
     };
 
     // Anti double-count untuk mode hitung fisik: cek kombinasi periode + tanggalSO + SKU.
@@ -570,6 +581,8 @@ export async function PATCH(
       pic: stockOpname.pic,
       picDiscrep: stockOpname.picDiscrep,
       tanggalDiscrep: stockOpname.tanggalDiscrep,
+      picApprove: stockOpname.picApprove,
+      tanggalApprove: stockOpname.tanggalApprove,
     };
 
     // Aksi EDIT hasil hitung fisik (counter role, selama OPEN/PENDING/DISCREPANCY).
@@ -579,15 +592,19 @@ export async function PATCH(
       const countedBefore = isRowCounted(currentStatus);
       const hasDiscrepancy = currentStatus === 'DISCREPANCY' || (countedBefore && toNum(row.selisih) !== 0);
       const isDiscrepRecount = hasDiscrepancy;
+      // Cut-off presisi jam/menit saat edit/hitung ulang.
+      const cutoffAt = new Date();
+      const stokSistem = await computeStokSistemAt(db, row.kodeBarang, row.tanggalSo, cutoffAt);
       const updated = await db.update(stockOpname).set({
+        stokSistem: String(stokSistem),
         stokFisik: String(stokFisik),
-        selisih: String(stokFisik - toNum(row.stokSistem)),
+        selisih: String(stokFisik - stokSistem),
         statusRekonsiliasi: 'PENDING',
         alasanSelisih: body.alasanSelisih !== undefined ? (String(body.alasanSelisih ?? '').trim() || null) : row.alasanSelisih,
         // DISCREPANCY/selisih recount: PIC awal dipertahankan, PIC discrep dicatat terpisah.
         pic: isDiscrepRecount ? row.pic : actor,
         picDiscrep: isDiscrepRecount ? actor : row.picDiscrep,
-        tanggalDiscrep: isDiscrepRecount ? new Date() : row.tanggalDiscrep,
+        tanggalDiscrep: isDiscrepRecount ? cutoffAt : row.tanggalDiscrep,
       }).where(eq(stockOpname.id, id)).returning(returningShape);
       const updatedRow = updated[0];
       return NextResponse.json({ ok: true, entity, row: updatedRow ? serializeOpnameRow(updatedRow, canViewResults) : null });
@@ -596,7 +613,9 @@ export async function PATCH(
     if (isCancelApprove) {
       const updated = await db.update(stockOpname).set({
         statusRekonsiliasi: 'PENDING',
-        // Pertahankan PIC awal dan alasan yang sudah tercatat; cukup kembalikan status untuk direview ulang.
+        // Pertahankan PIC awal/discrep dan alasan; hapus jejak approval agar bisa direview ulang.
+        picApprove: null,
+        tanggalApprove: null,
       }).where(eq(stockOpname.id, id)).returning(returningShape);
       const updatedRow = updated[0];
       return NextResponse.json({ ok: true, entity, row: updatedRow ? serializeOpnameRow(updatedRow, canViewResults) : null });
@@ -643,7 +662,10 @@ export async function PATCH(
       .set({
         statusRekonsiliasi: nextStatus,
         alasanSelisih: alasanSelisih || row.alasanSelisih || null,
-        pic: actor,
+        // Jangan timpa PIC hitung awal/discrep. Simpan PIC approve terpisah.
+        ...(nextStatus === 'APPROVED'
+          ? { picApprove: actor, tanggalApprove: new Date() }
+          : {}),
         stokSistem: String(stokSistem),
         selisih: String(selisih),
       })

@@ -392,7 +392,8 @@ export default function OpnameTab({
 
   const activeChips = [entityLabel, allDates ? 'Semua Periode' : periode || 'Semua Periode', statusFilter ? `Status: ${statusFilter}` : 'Status: Semua', query ? `Cari: ${query}` : null].filter((c): c is string => Boolean(c));
   const showActionCol = view !== 'riwayat' || (view === 'riwayat' && canViewResults);
-  const tableColSpan = 6 + (canViewResults ? 2 : 0) + (showActionCol ? 1 : 0);
+  // Periode, Tanggal, Kode, Nama, (Sistem), Fisik, (Selisih), Status, PIC Hitung, PIC Discrep, PIC Approve, (Alasan), (Aksi)
+  const tableColSpan = 8 + (canViewResults ? 3 : 0) + (showActionCol ? 1 : 0);
 
   return (
     <section style={{ marginTop: 14 }}>
@@ -507,7 +508,12 @@ export default function OpnameTab({
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
                         <div style={{ minWidth: 0 }}>
                           <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text-main)' }}>{r.kodeBarang} — {r.namaBarang || '-'}</div>
-                          <div style={{ marginTop: 2, fontSize: 11, color: 'var(--text-subtle)' }}>{r.periode} · {r.tanggalSo} · PIC: {r.pic || '-'}{r.picDiscrep ? ` · PIC Discrep: ${r.picDiscrep}` : ''}</div>
+                          <div style={{ marginTop: 2, fontSize: 11, color: 'var(--text-subtle)' }}>{r.periode} · {r.tanggalSo}</div>
+                          <div style={{ marginTop: 4, fontSize: 11, color: 'var(--text-subtle)', display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                            <span>PIC Hitung: <b style={{ color: 'var(--text-main)' }}>{r.pic || '-'}</b></span>
+                            <span>PIC Discrep: <b style={{ color: r.picDiscrep ? '#B91C1C' : 'var(--text-subtle)' }}>{r.picDiscrep || '-'}</b></span>
+                            <span>PIC Approve: <b style={{ color: r.picApprove ? 'var(--success)' : 'var(--text-subtle)' }}>{r.picApprove || '-'}</b></span>
+                          </div>
                         </div>
                         <StatusPill status={r.statusRekonsiliasi} />
                       </div>
@@ -555,6 +561,10 @@ export default function OpnameTab({
                   <th style={{ ...th, textAlign: 'right' }}>Fisik</th>
                   {canViewResults && <th style={{ ...th, textAlign: 'right' }}>Selisih</th>}
                   <th style={th}>Status</th>
+                  <th style={th}>PIC Hitung</th>
+                  <th style={th}>PIC Discrep</th>
+                  <th style={th}>PIC Approve</th>
+                  {canViewResults && <th style={th}>Alasan Selisih</th>}
                   {showActionCol && <th style={th}>Aksi</th>}
                 </tr></thead>
                 <tbody>
@@ -570,6 +580,10 @@ export default function OpnameTab({
                         <td style={numTd}>{counted ? fmtNum(r.stokFisik) : 'Belum dihitung'}</td>
                         {canViewResults && <td style={{ ...numTd, fontWeight: 700, color: selisihColor(r.selisih) }}>{fmtNum(r.selisih)}</td>}
                         <td style={td}><StatusPill status={r.statusRekonsiliasi} /></td>
+                        <td style={td}>{r.pic || '-'}</td>
+                        <td style={{ ...td, color: r.picDiscrep ? '#B91C1C' : 'var(--text-subtle)', fontWeight: r.picDiscrep ? 700 : 400 }}>{r.picDiscrep || '-'}</td>
+                        <td style={{ ...td, color: r.picApprove ? 'var(--success)' : 'var(--text-subtle)', fontWeight: r.picApprove ? 700 : 400 }}>{r.picApprove || '-'}</td>
+                        {canViewResults && <td style={{ ...td, whiteSpace: 'normal', minWidth: 180 }}>{r.alasanSelisih || '-'}</td>}
                         {showActionCol && (
                           <td style={td}>
                             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>

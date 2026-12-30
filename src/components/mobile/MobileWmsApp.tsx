@@ -71,16 +71,42 @@ function fmtNum(n: number | null | undefined): string {
   return value.toLocaleString('id-ID', { maximumFractionDigits: 3 });
 }
 
+const FINAL_SO_STATUSES = new Set(['APPROVED', 'REJECTED', 'CANCELLED']);
+
 function isCountedOpnameRow(row: Pick<MobileOpnameRow, 'isCounted' | 'statusRekonsiliasi'>): boolean {
   if (typeof row.isCounted === 'boolean') return row.isCounted;
   return String(row.statusRekonsiliasi || '').trim().toUpperCase() !== 'OPEN';
 }
 
+function isDiscrepOpnameRow(row: Pick<MobileOpnameRow, 'statusRekonsiliasi' | 'hasDiscrepancy' | 'picDiscrep'>): boolean {
+  const status = String(row.statusRekonsiliasi || '').trim().toUpperCase();
+  return status === 'DISCREPANCY' || row.hasDiscrepancy === true || Boolean(row.picDiscrep);
+}
+
+function isFinalOpnameStatus(status: string): boolean {
+  return FINAL_SO_STATUSES.has(String(status || '').trim().toUpperCase());
+}
+
+type MobileOpnameCounts = {
+  ALL?: number;
+  OPEN?: number;
+  PENDING?: number;
+  DISCREPANCY?: number;
+  APPROVED?: number;
+  REJECTED?: number;
+  CANCELLED?: number;
+  totalAll?: number;
+  totalOpen?: number;
+  totalPending?: number;
+  totalDiscrepancy?: number;
+  totalApproved?: number;
+  totalRejected?: number;
+  totalCancelled?: number;
+};
+
 function normalizeSku(value: string | null | undefined): string {
   return String(value || '').trim().toUpperCase();
 }
-
-const FINAL_SO_STATUSES = new Set(['APPROVED', 'REJECTED', 'CANCELLED']);
 
 const SO_FILTERS: Array<{ key: SoFilter; label: string }> = [
   { key: 'uncounted', label: 'Belum Dihitung' },
@@ -142,6 +168,7 @@ export default function MobileWmsApp({
   const [rcvRows, setRcvRows] = useState<MobileInboundRow[]>([]);
   const [qcRows, setQcRows] = useState<MobileInboundRow[]>([]);
   const [soRows, setSoRows] = useState<MobileOpnameRow[]>([]);
+  const [soCounts, setSoCounts] = useState<MobileOpnameCounts | null>(null);
   const [soLoading, setSoLoading] = useState(false);
   const [soFilter, setSoFilter] = useState<SoFilter>('uncounted');
   const [soEditingRow, setSoEditingRow] = useState<MobileOpnameRow | null>(null);
@@ -163,6 +190,7 @@ export default function MobileWmsApp({
 
   const [soSku, setSoSku] = useState('');
   const [soQty, setSoQty] = useState('');
+  const [soReason, setSoReason] = useState('');
   const [soProduct, setSoProduct] = useState<MobileProductLookup | null>(null);
   const [soLookupLoading, setSoLookupLoading] = useState(false);
   const [soLookupError, setSoLookupError] = useState<string | null>(null);
@@ -240,8 +268,19 @@ export default function MobileWmsApp({
     setSoLoading(true);
     try {
       const periode = todayWitaIso().slice(0, 7);
-      const json = await fetchJson(`${apiBase}/opname?periode=${periode}&pageSize=200`);
-      setSoRows(Array.isArray(json.rows) ? (json.rows as MobileOpnameRow[]) : []);
+      const first = await fetchJson(`${apiBase}/opname?periode=${periode}&pageSize=200&page=1`);
+      let allRows: MobileOpnameRow[] = Array.isArray(first.rows) ? (first.rows as MobileOpnameRow[]) : [];
+      const totalPages = Math.max(1, Number(first.pagination?.totalPages ?? 1));
+      if (totalPages > 1) {
+        const pages = await Promise.all(
+          Array.from({ length: Math.min(totalPages - 1, 19) }, (_, i) => fetchJson(`${apiBase}/opname?periode=${periode}&pageSize=200&page=${i + 2}`))
+        );
+        for (const pageJson of pages) {
+          if (Array.isArray(pageJson.rows)) allRows = allRows.concat(pageJson.rows as MobileOpnameRow[]);
+        }
+      }
+      setSoRows(allRows);
+      setSoCounts((first.counts as MobileOpnameCounts | undefined) ?? null);
     } catch (e: any) {
       setNotice(e?.message || 'Gagal memuat perintah opname.');
     } finally {
@@ -318,17 +357,16 @@ export default function MobileWmsApp({
   const qcAuto = autoQcStatus(Number(qcLolos || 0), Number(qcReject || 0));
   const qcNeedsNote = qcAdjusted && !qcNote.trim();
 
-  const soUncountedCount = useMemo(() => soRows.filter((r) => !isCountedOpnameRow(r)).length, [soRows]);
-  const soDiscrepCount = useMemo(() => soRows.filter((r) => {
-    const status = String(r.statusRekonsiliasi || '').trim().toUpperCase();
-    return status === 'DISCREPANCY' || r.hasDiscrepancy === true || Boolean(r.picDiscrep);
-  }).length, [soRows]);
-  const soCountedCount = soRows.length - soUncountedCount;
+  const soUncountedCount = soCounts?.OPEN ?? soRows.filter((r) => !isCountedOpnameRow(r)).length;
+  const soDiscrepCount = soCounts?.DISCREPANCY ?? soRows.filter((r) => isDiscrepOpnameRow(r)).length;
+  const soCountedRaw = soCounts
+    ? Math.max(0, Number(soCounts.ALL ?? 0) - Number(soCounts.OPEN ?? 0))
+    : soRows.filter((r) => isCountedOpnameRow(r)).length;
+  const soCountedCount = Math.max(0, soCountedRaw - soDiscrepCount);
   const filteredSoRows = useMemo(() => soRows.filter((r) => {
-    const status = String(r.statusRekonsiliasi || '').trim().toUpperCase();
     const counted = isCountedOpnameRow(r);
-    if (soFilter === 'discrep') return status === 'DISCREPANCY' || r.hasDiscrepancy === true || Boolean(r.picDiscrep);
-    if (soFilter === 'counted') return counted && !(status === 'DISCREPANCY' || r.hasDiscrepancy === true);
+    if (soFilter === 'discrep') return isDiscrepOpnameRow(r);
+    if (soFilter === 'counted') return counted && !isDiscrepOpnameRow(r);
     if (soFilter === 'uncounted') return !counted;
     return true;
   }), [soRows, soFilter]);
@@ -360,13 +398,18 @@ export default function MobileWmsApp({
   }
 
   function startSoCount(r: MobileOpnameRow) {
-    if (!canCountSo || isCountedOpnameRow(r)) return;
+    if (!canCountSo) return;
+    const status = String(r.statusRekonsiliasi || '').trim().toUpperCase();
+    if (isFinalOpnameStatus(status)) return;
+    const isDiscrep = isDiscrepOpnameRow(r);
+    if (isCountedOpnameRow(r) && !isDiscrep) return;
     setNotice(null);
     setSoError(null);
     setSoUpdateConfirm(null);
     setSoEditingRow(r);
     setSoSku(r.kodeBarang);
     setSoQty('');
+    setSoReason('');
   }
 
   function cancelSoEdit() {
@@ -374,6 +417,7 @@ export default function MobileWmsApp({
     setSoUpdateConfirm(null);
     setSoSku('');
     setSoQty('');
+    setSoReason('');
     setSoError(null);
   }
 
@@ -467,15 +511,19 @@ export default function MobileWmsApp({
     setSoEditingRow(null);
     setSoSku('');
     setSoQty('');
+    setSoReason('');
     setSoError(null);
     await loadSoHistory();
   }
 
-  async function patchSoCount(rowId: number, skuLabel: string, qty: number, updated = false) {
+  async function patchSoCount(rowId: number, skuLabel: string, qty: number, updated = false, alasanSelisih?: string) {
+    const body: Record<string, unknown> = { id: rowId, action: 'EDIT', stokFisik: qty };
+    const reason = String(alasanSelisih || '').trim();
+    if (reason) body.alasanSelisih = reason;
     await fetchJson(`${apiBase}/opname`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id: rowId, action: 'EDIT', stokFisik: qty }),
+      body: JSON.stringify(body),
     });
     await finishSoSaved(`Hasil hitung fisik ${skuLabel} ${updated ? 'diperbarui' : 'tersimpan'} (PENDING - menunggu review).`);
   }
@@ -490,7 +538,8 @@ export default function MobileWmsApp({
     setSaving(true);
     try {
       if (soEditingRow) {
-        await patchSoCount(soEditingRow.id, sku, qty);
+        const reason = isDiscrepOpnameRow(soEditingRow) ? soReason : '';
+        await patchSoCount(soEditingRow.id, sku, qty, isDiscrepOpnameRow(soEditingRow), reason);
         return;
       }
 
@@ -508,7 +557,8 @@ export default function MobileWmsApp({
         return;
       }
       if (discrepRow) {
-        await patchSoCount(discrepRow.id, sku, qty, true);
+        // Item discrep: minta staff isi alasan saat hitung ulang (jika belum diisi, tetap boleh simpan fisik).
+        await patchSoCount(discrepRow.id, sku, qty, true, soReason);
         return;
       }
       if (pendingRow) {
@@ -567,7 +617,7 @@ export default function MobileWmsApp({
     setSaving(true);
     setSoError(null);
     try {
-      await patchSoCount(row.id, sku, qty, true);
+      await patchSoCount(row.id, sku, qty, true, isDiscrepOpnameRow(row) ? soReason : '');
     } catch (e: any) {
       setSoError(e?.message || 'Gagal memperbarui hasil hitung opname.');
     } finally {
@@ -749,6 +799,25 @@ export default function MobileWmsApp({
                     Stok Fisik Hitungan
                     <input value={soQty} onChange={(e) => setSoQty(e.target.value)} inputMode="numeric" type="number" min={0} step="any" placeholder="0" style={mobileInput} />
                   </label>
+                  {(() => {
+                    const skuKey = normalizeSku(soSku);
+                    const matchedDiscrep = soEditingRow
+                      ? isDiscrepOpnameRow(soEditingRow)
+                      : soRows.some((r) => normalizeSku(r.kodeBarang) === skuKey && isDiscrepOpnameRow(r) && !isFinalOpnameStatus(String(r.statusRekonsiliasi || '')));
+                    if (!matchedDiscrep) return null;
+                    return (
+                      <label style={mobileLabel}>
+                        Alasan Selisih / Catatan Temuan (opsional)
+                        <textarea
+                          value={soReason}
+                          onChange={(e) => setSoReason(e.target.value)}
+                          rows={3}
+                          placeholder="Contoh: barang terselip di rak B2 / kemasan rusak / salah hitung"
+                          style={{ ...mobileInput, minHeight: 72, height: 'auto', resize: 'vertical' as const }}
+                        />
+                      </label>
+                    );
+                  })()}
                   {soError ? <div style={{ fontSize: 12, color: 'var(--danger)', fontWeight: 600 }}>{soError}</div> : null}
                   <button type="button" onClick={() => void saveSo()} disabled={saving} style={{ ...btnPrimary, opacity: saving ? 0.7 : 1 }}>
                     {saving ? 'Menyimpan…' : soEditingRow ? 'Simpan Hasil Hitung Fisik' : 'Simpan Hasil Opname'}
@@ -802,7 +871,9 @@ export default function MobileWmsApp({
             ) : filteredSoRows.map((r) => {
               const status = String(r.statusRekonsiliasi || '').trim().toUpperCase();
               const counted = isCountedOpnameRow(r);
-              const isDiscrep = status === 'DISCREPANCY';
+              const isFinal = isFinalOpnameStatus(status);
+              const isDiscrep = isDiscrepOpnameRow(r);
+              const needsRecount = isDiscrep && !isFinal;
               return (
                 <div key={r.id} style={{ ...cardStyle, display: 'grid', gap: 10 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
@@ -820,23 +891,23 @@ export default function MobileWmsApp({
                     <StatusBadge status={r.statusRekonsiliasi} />
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                    <span style={{ display: 'inline-block', padding: '3px 9px', borderRadius: 999, fontSize: 10, fontWeight: 800, color: isDiscrep ? '#B91C1C' : counted ? '#047857' : '#B45309', background: isDiscrep ? '#FEF2F2' : counted ? '#ECFDF5' : '#FEF3C7', border: `1px solid ${isDiscrep ? '#FECACA' : counted ? '#A7F3D0' : '#FDE68A'}` }}>
-                      {isDiscrep ? 'Perlu Hitung Ulang' : counted ? 'Sudah Dihitung' : 'Belum Dihitung'}
+                    <span style={{ display: 'inline-block', padding: '3px 9px', borderRadius: 999, fontSize: 10, fontWeight: 800, color: needsRecount ? '#B91C1C' : counted ? '#047857' : '#B45309', background: needsRecount ? '#FEF2F2' : counted ? '#ECFDF5' : '#FEF3C7', border: `1px solid ${needsRecount ? '#FECACA' : counted ? '#A7F3D0' : '#FDE68A'}` }}>
+                      {needsRecount ? 'Perlu Hitung Ulang' : counted ? 'Sudah Dihitung' : 'Belum Dihitung'}
                     </span>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                      {counted && !isDiscrep && (
+                      {counted && !needsRecount && (
                         <div style={{ textAlign: 'right' }}>
                           <div style={{ fontSize: 9.5, fontWeight: 700, color: 'var(--text-subtle)' }}>FISIK</div>
                           <div style={{ fontSize: 16, fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{fmtNum(r.stokFisik)}</div>
                         </div>
                       )}
-                      {isDiscrep && r.stokFisik !== null && r.stokFisik !== undefined && (
+                      {needsRecount && r.stokFisik !== null && r.stokFisik !== undefined && (
                         <div style={{ textAlign: 'right' }}>
                           <div style={{ fontSize: 9.5, fontWeight: 700, color: 'var(--text-subtle)' }}>FISIK TERAKHIR</div>
                           <div style={{ fontSize: 16, fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{fmtNum(r.stokFisik)}</div>
                         </div>
                       )}
-                      {((!counted && canCountSo) || (isDiscrep && canCountSo)) && (
+                      {canCountSo && !isFinal && (!counted || isDiscrep) && (
                         <button type="button" onClick={() => startSoCount(r)} style={{ ...btnPrimary, minHeight: 38, padding: '8px 14px', fontSize: 12, background: isDiscrep ? '#DC2626' : undefined, borderColor: isDiscrep ? '#DC2626' : undefined }}>
                           {isDiscrep ? 'Hitung Ulang' : 'Hitung'}
                         </button>

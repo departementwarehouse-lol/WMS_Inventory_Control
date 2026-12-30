@@ -131,8 +131,8 @@ const DETAIL_COLUMNS: Record<string, { headers: string[]; keys: string[] }> = {
   inbound_list: { headers: ['ID', 'Tanggal', 'No SJ / Dokumen', 'Kode Barang', 'Nama Barang', 'Qty', 'Status QC', 'PIC'], keys: ['id', 'tanggal', 'noSj', 'kodeBarang', 'namaBarang', 'qty', 'statusQc', 'pic'] },
   outbound_do: { headers: ['No DO', 'Tanggal Order', 'Outlet', 'Ekspedisi', 'Jml SKU', 'Total Qty', 'Status', 'Selisih Hari'], keys: ['noDo', 'tanggalOrder', 'outlet', 'ekspedisi', 'jumlahSku', 'totalQty', 'status', 'selisihHari'] },
   outbound_otd: { headers: ['Outlet / Tujuan', 'Total DO', 'On-Time', 'Delay', 'OTD %'], keys: ['outlet', 'totalDo', 'onTime', 'delay', 'otdPercent'] },
-  opname_list: { headers: ['Periode', 'Tanggal SO', 'Kode Barang', 'Nama Barang', 'Stok Sistem', 'Stok Fisik', 'Selisih', 'Status', 'Alasan Selisih', 'PIC'], keys: ['periode', 'tanggalSo', 'kodeBarang', 'namaBarang', 'stokSistem', 'stokFisik', 'selisih', 'statusRekonsiliasi', 'alasanSelisih', 'pic'] },
-  opname_discrep: { headers: ['Tanggal SO', 'Periode', 'Kode Barang', 'Nama Barang', 'Status', 'PIC Awal', 'PIC Discrep', 'Stok Fisik', 'Stok Sistem', 'Selisih', 'Alasan Selisih'], keys: ['tanggalSo', 'periode', 'kodeBarang', 'namaBarang', 'statusRekonsiliasi', 'picAwal', 'picDiscrep', 'stokFisik', 'stokSistem', 'selisih', 'alasanSelisih'] },
+  opname_list: { headers: ['Periode', 'Tanggal SO', 'Kode Barang', 'Nama Barang', 'Stok Sistem', 'Stok Fisik', 'Selisih', 'Status', 'PIC Hitung', 'PIC Discrep', 'PIC Approve', 'Alasan Selisih'], keys: ['periode', 'tanggalSo', 'kodeBarang', 'namaBarang', 'stokSistem', 'stokFisik', 'selisih', 'statusRekonsiliasi', 'pic', 'picDiscrep', 'picApprove', 'alasanSelisih'] },
+  opname_discrep: { headers: ['Tanggal SO', 'Periode', 'Kode Barang', 'Nama Barang', 'Status', 'PIC Hitung', 'PIC Discrep', 'PIC Approve', 'Stok Fisik', 'Stok Sistem', 'Selisih', 'Alasan Selisih'], keys: ['tanggalSo', 'periode', 'kodeBarang', 'namaBarang', 'statusRekonsiliasi', 'picAwal', 'picDiscrep', 'picApprove', 'stokFisik', 'stokSistem', 'selisih', 'alasanSelisih'] },
   procurement_list: { headers: ['No. PO / Dokumen', 'Tanggal', 'Supplier', 'Perihal', 'Status', 'Jenis Dokumen', 'Qty Order', 'Harga Satuan', 'Total Nilai', 'Approved By', 'Approved At', 'Catatan'], keys: ['noPoSupplier', 'tanggalPengajuan', 'supplier', 'perihal', 'status', 'jenisDokumen', 'qtyOrder', 'hargaSatuan', 'totalNilai', 'approvedBy', 'approvedAt', 'catatan'] },
   fat_buku_besar: { headers: ['Tanggal', 'No Jurnal', 'Keterangan', 'Memo', 'Debit', 'Kredit', 'Saldo'], keys: ['tanggal', 'journalNo', 'keterangan', 'memo', 'debit', 'credit', 'saldo'] },
   fat_neraca_saldo: { headers: ['Kode Akun', 'Nama Akun', 'Kategori', 'Normal', 'Debit', 'Kredit', 'Saldo'], keys: ['code', 'name', 'category', 'normalBalance', 'debit', 'credit', 'balance'] },
@@ -155,12 +155,12 @@ async function exportFromWarehouseReport(ctx: Ctx, report: string, filters: Expo
   }
   let spec = DETAIL_COLUMNS[report];
   if (report === 'opname_discrep' && !canViewOpnameResults(ctx.session.role)) {
-    const allowed = new Set(['tanggalSo', 'periode', 'kodeBarang', 'namaBarang', 'statusRekonsiliasi', 'picAwal', 'picDiscrep', 'stokFisik']);
+    const allowed = new Set(['tanggalSo', 'periode', 'kodeBarang', 'namaBarang', 'statusRekonsiliasi', 'picAwal', 'picDiscrep', 'picApprove', 'stokFisik']);
     const idxs = (spec?.keys || []).map((k, i) => ({ k, i })).filter((x) => allowed.has(x.k));
     spec = { headers: idxs.map((x) => spec!.headers[x.i]), keys: idxs.map((x) => x.k) };
   }
   if (report === 'opname_list' && !canViewOpnameResults(ctx.session.role)) {
-    const allowed = new Set(['periode', 'tanggalSo', 'kodeBarang', 'namaBarang', 'stokFisik', 'statusRekonsiliasi', 'pic']);
+    const allowed = new Set(['periode', 'tanggalSo', 'kodeBarang', 'namaBarang', 'stokFisik', 'statusRekonsiliasi', 'pic', 'picDiscrep', 'picApprove']);
     const idxs = (spec?.keys || []).map((k, i) => ({ k, i })).filter((x) => allowed.has(x.k));
     spec = { headers: idxs.map((x) => spec!.headers[x.i]), keys: idxs.map((x) => x.k) };
   }
@@ -214,19 +214,21 @@ async function exportOpnameHistory(ctx: Ctx, filters: ExportFilters): Promise<Ex
       statusRekonsiliasi: stockOpname.statusRekonsiliasi,
       alasanSelisih: stockOpname.alasanSelisih,
       pic: stockOpname.pic,
+      picDiscrep: stockOpname.picDiscrep,
+      picApprove: stockOpname.picApprove,
     })
     .from(stockOpname)
     .where(whereClause)
     .orderBy(desc(stockOpname.tanggalSo), desc(stockOpname.id))
     .limit(20000);
   const filtered = q
-    ? rows.filter((r) => `${r.kodeBarang} ${r.namaBarang || ''} ${r.pic || ''}`.toLowerCase().includes(q))
+    ? rows.filter((r) => `${r.kodeBarang} ${r.namaBarang || ''} ${r.pic || ''} ${r.picDiscrep || ''} ${r.picApprove || ''}`.toLowerCase().includes(q))
     : rows;
   return {
     title: `Opname ${ctx.entity} ${allDates ? 'Semua' : periode || 'Periode'}`,
     sheetName: 'Opname',
-    headers: ['Periode', 'Tanggal SO', 'Kode Barang', 'Nama Barang', 'Stok Sistem', 'Stok Fisik', 'Selisih', 'Status', 'Alasan', 'PIC'],
-    rows: filtered.map((r) => [s(r.periode), s(r.tanggalSo), s(r.kodeBarang), s(r.namaBarang), toNum(r.stokSistem), r.stokFisik === null ? '' : toNum(r.stokFisik), r.selisih === null ? '' : toNum(r.selisih), s(r.statusRekonsiliasi), s(r.alasanSelisih), s(r.pic)]),
+    headers: ['Periode', 'Tanggal SO', 'Kode Barang', 'Nama Barang', 'Stok Sistem', 'Stok Fisik', 'Selisih', 'Status', 'PIC Hitung', 'PIC Discrep', 'PIC Approve', 'Alasan Selisih'],
+    rows: filtered.map((r) => [s(r.periode), s(r.tanggalSo), s(r.kodeBarang), s(r.namaBarang), toNum(r.stokSistem), r.stokFisik === null ? '' : toNum(r.stokFisik), r.selisih === null ? '' : toNum(r.selisih), s(r.statusRekonsiliasi), s(r.pic), s(r.picDiscrep), s(r.picApprove), s(r.alasanSelisih)]),
   };
 }
 
@@ -402,8 +404,8 @@ async function exportMonitoringSo(ctx: Ctx, filters: ExportFilters): Promise<Exp
   return {
     title: `Monitoring SO ${ctx.entity} ${periode || 'Semua'}`,
     sheetName: 'Monitoring SO',
-    headers: ['Tanggal SO', 'Periode', 'Kode Barang', 'Nama Barang', 'Stok Sistem', 'Stok Fisik', 'Selisih', 'Status', 'Analisa Penyebab', 'PIC'],
-    rows: rows.map((r: any) => [s(r.tanggalSo), s(r.periode), s(r.kodeBarang), s(r.namaBarang), toNum(r.stokSistem), toNum(r.stokFisik), toNum(r.selisih), s(r.statusRekonsiliasi), s(r.alasanSelisih), s(r.pic)]),
+    headers: ['Tanggal SO', 'Periode', 'Kode Barang', 'Nama Barang', 'Stok Sistem', 'Stok Fisik', 'Selisih', 'Status', 'PIC Hitung', 'PIC Discrep', 'PIC Approve', 'Analisa Penyebab'],
+    rows: rows.map((r: any) => [s(r.tanggalSo), s(r.periode), s(r.kodeBarang), s(r.namaBarang), toNum(r.stokSistem), toNum(r.stokFisik), toNum(r.selisih), s(r.statusRekonsiliasi), s(r.pic), s(r.picDiscrep), s(r.picApprove), s(r.alasanSelisih)]),
   };
 }
 

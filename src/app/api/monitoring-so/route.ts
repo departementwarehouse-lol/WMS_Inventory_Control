@@ -53,12 +53,19 @@ export async function GET(request: Request) {
           statusRekonsiliasi: stockOpname.statusRekonsiliasi,
           alasanSelisih: stockOpname.alasanSelisih,
           pic: stockOpname.pic,
+          picDiscrep: stockOpname.picDiscrep,
+          tanggalDiscrep: stockOpname.tanggalDiscrep,
+          picApprove: stockOpname.picApprove,
+          tanggalApprove: stockOpname.tanggalApprove,
         })
         .from(stockOpname)
         .where(eq(stockOpname.periode, periode))
         .orderBy(desc(stockOpname.tanggalSo), desc(stockOpname.id));
 
       for (const r of list) {
+        const status = String(r.statusRekonsiliasi || 'OPEN').trim().toUpperCase();
+        const selisih = toNum(r.selisih);
+        const isCounted = status !== 'OPEN';
         rows.push({
           entity: ent,
           id: r.id,
@@ -68,10 +75,15 @@ export async function GET(request: Request) {
           namaBarang: r.namaBarang || '-',
           stokSistem: toNum(r.stokSistem),
           stokFisik: toNum(r.stokFisik),
-          selisih: toNum(r.selisih),
-          statusRekonsiliasi: String(r.statusRekonsiliasi || 'OPEN').toUpperCase(),
+          selisih,
+          statusRekonsiliasi: status,
+          hasDiscrepancy: status === 'DISCREPANCY' || (isCounted && selisih !== 0),
           alasanSelisih: r.alasanSelisih || '',
           pic: r.pic || '',
+          picDiscrep: r.picDiscrep || '',
+          tanggalDiscrep: r.tanggalDiscrep ? new Date(r.tanggalDiscrep).toISOString() : null,
+          picApprove: r.picApprove || '',
+          tanggalApprove: r.tanggalApprove ? new Date(r.tanggalApprove).toISOString() : null,
         });
       }
     }
@@ -79,19 +91,36 @@ export async function GET(request: Request) {
     rows.sort((a, b) => String(b.tanggalSo).localeCompare(String(a.tanggalSo)) || b.id - a.id);
 
     const totalRows = rows.length;
-    const pendingApproval = rows.filter((r) => ['OPEN', 'PENDING', 'PENDING_APPROVAL'].includes(r.statusRekonsiliasi)).length;
+    const open = rows.filter((r) => r.statusRekonsiliasi === 'OPEN').length;
+    const pending = rows.filter((r) => ['PENDING', 'PENDING_APPROVAL'].includes(r.statusRekonsiliasi)).length;
     const approved = rows.filter((r) => ['APPROVED', 'SELESAI', 'DONE', 'RECONCILED'].includes(r.statusRekonsiliasi)).length;
-    const matched = rows.filter((r) => Math.abs(toNum(r.selisih)) === 0).length;
-    const akurasi = totalRows > 0 ? (matched / totalRows) * 100 : 0;
-    const totalSelisihFisik = rows.reduce((sum, r) => sum + Math.abs(toNum(r.selisih)), 0);
+    const rejected = rows.filter((r) => ['REJECTED', 'REJECT'].includes(r.statusRekonsiliasi)).length;
+    const cancelled = rows.filter((r) => r.statusRekonsiliasi === 'CANCELLED').length;
+    const discrepancy = rows.filter((r) => {
+      const s = r.statusRekonsiliasi;
+      return s === 'DISCREPANCY' || (!['OPEN', 'CANCELLED', 'REJECTED'].includes(s) && toNum(r.selisih) !== 0);
+    }).length;
+    const validCountedRows = rows.filter((r) => !['OPEN', 'CANCELLED', 'REJECTED'].includes(r.statusRekonsiliasi));
+    const countedValid = validCountedRows.length;
+    const matched = validCountedRows.filter((r) => Math.abs(toNum(r.selisih)) === 0).length;
+    const akurasi = countedValid > 0 ? (matched / countedValid) * 100 : 0;
+    const totalSelisihFisik = validCountedRows.reduce((sum, r) => sum + Math.abs(toNum(r.selisih)), 0);
 
     return NextResponse.json({
       ok: true,
       filters: { entity, periode },
       summary: {
         totalRows,
-        pendingApproval,
+        open,
+        pending,
+        // Kompatibilitas key lama: hanya PENDING (OPEN tidak lagi dicampur).
+        pendingApproval: pending,
+        discrepancy,
         approved,
+        rejected,
+        cancelled,
+        countedValid,
+        matched,
         akurasi,
         totalSelisihFisik,
       },

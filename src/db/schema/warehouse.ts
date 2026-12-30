@@ -91,6 +91,8 @@ export const stockOpname = pgTable('stock_opname', {
   pic: varchar('pic', { length: 255 }),
   picDiscrep: varchar('pic_discrep', { length: 255 }),
   tanggalDiscrep: timestamp('tanggal_discrep', { withTimezone: true }),
+  picApprove: varchar('pic_approve', { length: 255 }),
+  tanggalApprove: timestamp('tanggal_approve', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 

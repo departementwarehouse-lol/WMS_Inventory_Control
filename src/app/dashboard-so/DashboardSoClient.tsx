@@ -18,10 +18,28 @@ type SoRow = {
   stokFisik: number;
   selisih: number;
   statusRekonsiliasi: string;
+  hasDiscrepancy?: boolean;
   alasanSelisih: string;
   pic: string;
+  picDiscrep?: string;
+  tanggalDiscrep?: string | null;
+  picApprove?: string;
+  tanggalApprove?: string | null;
 };
-type Summary = { totalRows: number; pendingApproval: number; approved: number; akurasi: number; totalSelisihFisik: number };
+type Summary = {
+  totalRows: number;
+  open?: number;
+  pending?: number;
+  pendingApproval: number;
+  discrepancy?: number;
+  approved: number;
+  rejected?: number;
+  cancelled?: number;
+  countedValid?: number;
+  matched?: number;
+  akurasi: number;
+  totalSelisihFisik: number;
+};
 
 function thisMonthWita() {
   const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Makassar', year: 'numeric', month: '2-digit' }).formatToParts(new Date());
@@ -69,7 +87,7 @@ export default function DashboardSoClient({ user }: { user: SessionUser }) {
   useEffect(() => { setPage(1); }, [entity, periode, rows.length]);
 
   const paged = useMemo(() => paginate(rows, page, 10), [rows, page]);
-  const k = summary ?? { totalRows: rows.length, pendingApproval: 0, approved: 0, akurasi: 0, totalSelisihFisik: 0 };
+  const k = summary ?? { totalRows: rows.length, open: 0, pending: 0, pendingApproval: 0, discrepancy: 0, approved: 0, rejected: 0, cancelled: 0, countedValid: 0, matched: 0, akurasi: 0, totalSelisihFisik: 0 };
 
   return (
     <AppShell user={user} activeModule="dashboard-so" pageTitle="Monitoring SO" pageSubtitle="Pemantauan Stock Opname lintas entitas (read-only).">
@@ -117,9 +135,11 @@ export default function DashboardSoClient({ user }: { user: SessionUser }) {
       <section style={{ marginTop: 16 }}>
         <div style={kpiGrid}>
           <Kpi label="Total Sesi/Baris SO" value={fmtNum(k.totalRows)} color="var(--text-main)" />
-          <Kpi label="Pending Approval" value={fmtNum(k.pendingApproval)} color="#D97706" />
+          <Kpi label="Open (Belum Dihitung)" value={fmtNum(k.open ?? 0)} color="#1D4ED8" />
+          <Kpi label="Pending Review" value={fmtNum(k.pending ?? k.pendingApproval ?? 0)} color="#D97706" />
+          <Kpi label="Discrepancy" value={fmtNum(k.discrepancy ?? 0)} color="var(--danger)" />
           <Kpi label="Approved" value={fmtNum(k.approved)} color="var(--success)" />
-          <Kpi label="Akurasi SO" value={fmtPct(k.akurasi)} color="#0B419C" />
+          <Kpi label="Akurasi SO (baris terhitung)" value={fmtPct(k.akurasi)} color="#0B419C" />
           <Kpi label="Total Selisih Fisik (Qty)" value={fmtNum(k.totalSelisihFisik)} color="var(--danger)" />
         </div>
       </section>
@@ -144,17 +164,30 @@ export default function DashboardSoClient({ user }: { user: SessionUser }) {
                 <th style={{ ...th, textAlign: 'right' }}>Stok Fisik</th>
                 <th style={{ ...th, textAlign: 'right' }}>Selisih</th>
                 <th style={th}>Status Rekonsiliasi</th>
+                <th style={th}>PIC Discrep</th>
+                <th style={th}>PIC Approve</th>
                 <th style={th}>Analisa Penyebab (SPV)</th>
                 <th style={th}>Aksi</th>
               </tr>
             </thead>
             <tbody>
               {paged.length === 0 ? (
-                <tr><td style={td} colSpan={10}><span style={{ color: 'var(--text-subtle)' }}>{loading ? 'Memuat data...' : 'Belum ada data SO untuk filter ini.'}</span></td></tr>
+                <tr><td style={td} colSpan={12}><span style={{ color: 'var(--text-subtle)' }}>{loading ? 'Memuat data...' : 'Belum ada data SO untuk filter ini.'}</span></td></tr>
               ) : paged.map((r) => {
                 const status = String(r.statusRekonsiliasi || '').toUpperCase();
                 const isApproved = ['APPROVED', 'SELESAI', 'DONE', 'RECONCILED'].includes(status);
-                const isPending = ['OPEN', 'PENDING', 'PENDING_APPROVAL'].includes(status);
+                const isPending = ['PENDING', 'PENDING_APPROVAL'].includes(status);
+                const isOpen = status === 'OPEN';
+                const isDiscrepancy = status === 'DISCREPANCY';
+                const badgeTone = isDiscrepancy
+                  ? { color: '#B91C1C', background: '#FEF2F2', border: '1px solid #FECACA' }
+                  : isApproved
+                    ? { color: 'var(--success)', background: '#ecfdf5', border: '1px solid #bbf7d0' }
+                    : isPending
+                      ? { color: '#B45309', background: '#FEF3C7', border: '1px solid #FDE68A' }
+                      : isOpen
+                        ? { color: '#1D4ED8', background: '#EFF6FF', border: '1px solid #BFDBFE' }
+                        : { color: 'var(--text-muted)', background: 'var(--surface-muted)', border: '1px solid var(--border-subtle)' };
                 return (
                   <tr key={`${r.entity}-${r.id}`}>
                     <td style={td}>{r.tanggalSo || '-'}</td>
@@ -165,10 +198,12 @@ export default function DashboardSoClient({ user }: { user: SessionUser }) {
                     <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtNum(r.stokFisik)}</td>
                     <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontWeight: 700, color: r.selisih === 0 ? 'var(--text-subtle)' : r.selisih < 0 ? 'var(--danger)' : 'var(--success)' }}>{fmtNum(r.selisih)}</td>
                     <td style={td}>
-                      <span style={{ display:'inline-block', padding:'3px 10px', borderRadius:999, fontSize:11, fontWeight:800, color: isApproved ? 'var(--success)' : isPending ? '#D97706' : 'var(--text-muted)', background: isApproved ? '#ecfdf5' : isPending ? 'var(--surface)beb' : 'var(--surface-muted)', border: `1px solid ${isApproved ? '#bbf7d0' : isPending ? '#fde68a' : 'var(--border-subtle)'}` }}>
+                      <span style={{ display: 'inline-block', padding: '3px 10px', borderRadius: 999, fontSize: 11, fontWeight: 800, ...badgeTone }}>
                         {status || 'OPEN'}
                       </span>
                     </td>
+                    <td style={{ ...td, fontWeight: r.picDiscrep ? 700 : 400, color: r.picDiscrep ? '#B91C1C' : 'var(--text-subtle)' }}>{r.picDiscrep || '-'}</td>
+                    <td style={{ ...td, fontWeight: r.picApprove ? 700 : 400, color: r.picApprove ? 'var(--success)' : 'var(--text-subtle)' }}>{r.picApprove || '-'}</td>
                     <td style={{ ...td, whiteSpace: 'normal', minWidth: 200 }}>{r.alasanSelisih || <span style={{ color: 'var(--text-subtle)' }}>-</span>}</td>
                     <td style={td}>
                       <a href={`/${r.entity.toLowerCase()}?tab=opname`} className="wms-btn" style={{ minHeight: 30, padding: '5px 10px', fontSize: 11, textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}>Detail Opname</a>

@@ -455,9 +455,9 @@ export async function buildWarehouseReport(
         case 'opname_list': {
           const conds = [...opnameFilterConds()];
           if (statusFilter) conds.push(eq(stockOpname.statusRekonsiliasi, statusFilter));
-          if (q) conds.push(or(ilike(stockOpname.kodeBarang, like), ilike(stockOpname.namaBarang, like), ilike(stockOpname.pic, like))!);
+          if (q) conds.push(or(ilike(stockOpname.kodeBarang, like), ilike(stockOpname.namaBarang, like), ilike(stockOpname.pic, like), ilike(stockOpname.picDiscrep, like), ilike(stockOpname.picApprove, like))!);
           const [rows, agg] = await Promise.all([
-            db.select({ periode: stockOpname.periode, tanggalSo: stockOpname.tanggalSo, kodeBarang: stockOpname.kodeBarang, namaBarang: stockOpname.namaBarang, stokSistem: stockOpname.stokSistem, stokFisik: stockOpname.stokFisik, selisih: stockOpname.selisih, statusRekonsiliasi: stockOpname.statusRekonsiliasi, alasanSelisih: stockOpname.alasanSelisih, pic: stockOpname.pic }).from(stockOpname).where(conds.length ? and(...conds) : undefined).orderBy(desc(stockOpname.tanggalSo), desc(stockOpname.id)).limit(limit),
+            db.select({ periode: stockOpname.periode, tanggalSo: stockOpname.tanggalSo, kodeBarang: stockOpname.kodeBarang, namaBarang: stockOpname.namaBarang, stokSistem: stockOpname.stokSistem, stokFisik: stockOpname.stokFisik, selisih: stockOpname.selisih, statusRekonsiliasi: stockOpname.statusRekonsiliasi, alasanSelisih: stockOpname.alasanSelisih, pic: stockOpname.pic, picDiscrep: stockOpname.picDiscrep, picApprove: stockOpname.picApprove }).from(stockOpname).where(conds.length ? and(...conds) : undefined).orderBy(desc(stockOpname.tanggalSo), desc(stockOpname.id)).limit(limit),
             db.select({
               total: sql<number>`count(*)::int`,
               open: sql<number>`(count(*) filter (where upper(trim(${stockOpname.statusRekonsiliasi})) in ('OPEN', 'PENDING')))::int`,
@@ -478,6 +478,8 @@ export async function buildWarehouseReport(
               stokFisik: toNum(r.stokFisik),
               selisih: canViewOpname ? toNum(r.selisih) : null,
               alasanSelisih: canViewOpname ? (r.alasanSelisih || '') : null,
+              picDiscrep: r.picDiscrep || '',
+              picApprove: r.picApprove || '',
             })),
             summary: {
               total: toNum(agg[0]?.total),
@@ -499,9 +501,9 @@ export async function buildWarehouseReport(
             sql`upper(trim(${stockOpname.statusRekonsiliasi})) not in ('CANCELLED', 'REJECTED')`
           )!;
           const conds = [...opnameFilterConds(), discrepWhere];
-          if (q) conds.push(or(ilike(stockOpname.kodeBarang, like), ilike(stockOpname.namaBarang, like), ilike(stockOpname.pic, like), ilike(stockOpname.picDiscrep, like))!);
+          if (q) conds.push(or(ilike(stockOpname.kodeBarang, like), ilike(stockOpname.namaBarang, like), ilike(stockOpname.pic, like), ilike(stockOpname.picDiscrep, like), ilike(stockOpname.picApprove, like))!);
           const [rows, agg] = await Promise.all([
-            db.select({ periode: stockOpname.periode, tanggalSo: stockOpname.tanggalSo, kodeBarang: stockOpname.kodeBarang, namaBarang: stockOpname.namaBarang, stokSistem: stockOpname.stokSistem, stokFisik: stockOpname.stokFisik, selisih: stockOpname.selisih, statusRekonsiliasi: stockOpname.statusRekonsiliasi, alasanSelisih: stockOpname.alasanSelisih, pic: stockOpname.pic, picDiscrep: stockOpname.picDiscrep }).from(stockOpname).where(conds.length ? and(...conds) : undefined).orderBy(desc(stockOpname.tanggalSo), desc(stockOpname.id)).limit(limit),
+            db.select({ periode: stockOpname.periode, tanggalSo: stockOpname.tanggalSo, kodeBarang: stockOpname.kodeBarang, namaBarang: stockOpname.namaBarang, stokSistem: stockOpname.stokSistem, stokFisik: stockOpname.stokFisik, selisih: stockOpname.selisih, statusRekonsiliasi: stockOpname.statusRekonsiliasi, alasanSelisih: stockOpname.alasanSelisih, pic: stockOpname.pic, picDiscrep: stockOpname.picDiscrep, picApprove: stockOpname.picApprove }).from(stockOpname).where(conds.length ? and(...conds) : undefined).orderBy(desc(stockOpname.tanggalSo), desc(stockOpname.id)).limit(limit),
             db.select({
               total: sql<number>`count(*)::int`,
               discrep: sql<number>`(count(*) filter (where upper(trim(${stockOpname.statusRekonsiliasi})) = 'DISCREPANCY'))::int`,
@@ -522,6 +524,7 @@ export async function buildWarehouseReport(
               statusRekonsiliasi: r.statusRekonsiliasi,
               picAwal: r.pic || '',
               picDiscrep: r.picDiscrep || '',
+              picApprove: r.picApprove || '',
               stokFisik: toNum(r.stokFisik),
               stokSistem: canViewOpname ? toNum(r.stokSistem) : null,
               selisih: canViewOpname ? toNum(r.selisih) : null,

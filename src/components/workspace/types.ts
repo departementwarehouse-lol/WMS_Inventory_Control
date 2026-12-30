@@ -181,6 +181,8 @@ export type OpnameItem = {
   pic: string | null;
   picDiscrep?: string | null;
   tanggalDiscrep?: string | null;
+  picApprove?: string | null;
+  tanggalApprove?: string | null;
 };
 
 export type OpnameCounts = {
