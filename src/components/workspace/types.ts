@@ -176,20 +176,35 @@ export type OpnameItem = {
   selisih: number | null;
   statusRekonsiliasi: string;
   isCounted: boolean;
+  hasDiscrepancy?: boolean;
   alasanSelisih: string | null;
   pic: string | null;
+  picDiscrep?: string | null;
+  tanggalDiscrep?: string | null;
 };
 
 export type OpnameCounts = {
   OPEN: number;
+  PENDING: number;
+  DISCREPANCY: number;
   APPROVED: number;
+  REJECTED: number;
   CANCELLED: number;
   ALL: number;
+  totalAll: number;
+  totalOpen: number;
+  totalPending: number;
+  totalDiscrepancy: number;
+  totalApproved: number;
+  totalRejected: number;
+  totalCancelled: number;
 };
 
 export type OpnameKpi = {
   totalOpname: number;
   openCount: number;
+  pendingCount: number;
+  discrepCount: number;
   approvedCount: number;
   totalSelisihApproved: number | null;
 };
