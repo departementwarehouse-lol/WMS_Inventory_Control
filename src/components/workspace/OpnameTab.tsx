@@ -126,6 +126,7 @@ export default function OpnameTab({
   const [bulkQuery, setBulkQuery] = useState('');
   const [bulkSelected, setBulkSelected] = useState<string[]>([]);
   const [approveModal, setApproveModal] = useState<{ row: OpnameItem; kategori: string; analisa: string } | null>(null);
+  const [bulkApproveOpen, setBulkApproveOpen] = useState(false);
   const [cancelModal, setCancelModal] = useState<{ row: OpnameItem; reason: string } | null>(null);
   const [editModal, setEditModal] = useState<{ row: OpnameItem; stokFisik: string; alasanSelisih: string } | null>(null);
   const [reasonModal, setReasonModal] = useState<{ row: OpnameItem; alasanSelisih: string } | null>(null);
@@ -325,6 +326,31 @@ export default function OpnameTab({
     finally { setActionBusy(false); }
   }
 
+  async function submitBulkApproveNoDiscrepancy() {
+    if (!canViewResults) return;
+    setActionBusy(true);
+    try {
+      const res = await postJson(apiBase, 'PATCH', {
+        action: 'BULK_APPROVE_NO_DISCREPANCY',
+        filters: { periode, allDates, status: statusFilter, q: query },
+      });
+      const approved = Number(res?.approved ?? 0);
+      const skipped = Number(res?.skipped ?? 0);
+      const failed = Number(res?.failed ?? 0);
+      const total = Number(res?.total ?? 0);
+      pushToast(
+        failed > 0 ? 'warning' : approved > 0 ? 'success' : 'info',
+        `Approve massal tanpa selisih: ${approved} disetujui, ${skipped} dilewati, ${failed} gagal dari ${total} baris.`
+      );
+      setBulkApproveOpen(false);
+      await onReload();
+    } catch (err: any) {
+      pushToast('error', err.message || 'Gagal approve massal tanpa selisih.');
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
   async function submitCancel() {
     if (!cancelModal) return;
     setActionBusy(true);
@@ -449,6 +475,17 @@ export default function OpnameTab({
               )}
               {canCount && view === 'input' && (
                 <button type="button" style={buttonGhost} onClick={() => openImport('hasil')} disabled={busy}>Import Hasil SO</button>
+              )}
+              {canViewResults && view === 'approval' && (
+                <button
+                  type="button"
+                  style={buttonPrimary(color)}
+                  onClick={() => setBulkApproveOpen(true)}
+                  disabled={busy || actionBusy || (statusFilter !== '' && statusFilter !== 'PENDING')}
+                  title={statusFilter !== '' && statusFilter !== 'PENDING' ? 'Hanya tersedia saat filter status Semua atau Pending.' : undefined}
+                >
+                  Approve Semua (Tanpa Selisih)
+                </button>
               )}
               {canViewResults && view === 'riwayat' && (
                 <>
@@ -769,6 +806,31 @@ export default function OpnameTab({
             </div>
           </div>
         )}
+      </DialogModal>
+
+      <DialogModal
+        open={bulkApproveOpen}
+        title="Approve Semua (Tanpa Selisih)"
+        description="Menyetujui semua baris PENDING tanpa selisih sesuai filter aktif."
+        onClose={() => { if (!actionBusy) setBulkApproveOpen(false); }}
+        onConfirm={() => void submitBulkApproveNoDiscrepancy()}
+        confirmLabel={actionBusy ? 'Memproses...' : 'Approve Semua'}
+        cancelLabel="Batal"
+        busy={actionBusy}
+        confirmDisabled={!canViewResults || (statusFilter !== '' && statusFilter !== 'PENDING')}
+        maxWidth={560}
+      >
+        <div style={{ display: 'grid', gap: 10, fontSize: 12, color: 'var(--text-main)' }}>
+          <div style={{ ...metricBox, display: 'grid', gap: 6 }}>
+            <div><b>Periode:</b> {allDates ? 'Semua Periode' : (periode || '-')}</div>
+            <div><b>Status:</b> {statusFilter || 'Semua'}</div>
+            {query ? <div><b>Pencarian:</b> {query}</div> : null}
+          </div>
+          <div>Maksimal <b>200 baris</b> per proses. Jika kandidat lebih dari 200, persempit filter terlebih dahulu.</div>
+          <div style={{ color: 'var(--text-subtle)' }}>
+            Server akan <b>re-sync stok sistem</b> sebelum approve. Baris yang ternyata berselisih setelah re-sync akan otomatis <b>dilewati</b>.
+          </div>
+        </div>
       </DialogModal>
 
       <DialogModal open={!!approveModal} title="Approve Rekonsiliasi" description={approveModal ? `#${approveModal.row.id} · ${approveModal.row.kodeBarang}` : undefined} onClose={() => !actionBusy && setApproveModal(null)} onConfirm={() => void submitApprove()} confirmLabel={actionBusy ? 'Memproses...' : 'Approve'} cancelLabel="Batal" busy={actionBusy} confirmDisabled={!approveModal?.kategori || !approveModal?.analisa.trim()} maxWidth={560}>

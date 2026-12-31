@@ -34,6 +34,44 @@ function resolveCutoffAt(row?: CutoffTimestampRow | null, fallbackNow?: Date): D
   return fallbackNow ?? new Date();
 }
 
+const OPNAME_STATUSES = ['OPEN', 'PENDING', 'APPROVED', 'CANCELLED', 'DISCREPANCY', 'REJECTED'] as const;
+const MAX_BULK_APPROVE_ROWS = 200;
+const BULK_APPROVE_NO_DISCREPANCY_REASON = '[Lainnya] Approve massal tanpa selisih (stok sistem = stok fisik)';
+
+function discrepancyCondition() {
+  return sql`(upper(trim(${stockOpname.statusRekonsiliasi})) = 'DISCREPANCY' or (upper(trim(${stockOpname.statusRekonsiliasi})) not in ('OPEN', 'CANCELLED', 'REJECTED') and coalesce(${stockOpname.selisih}, 0) <> 0))`;
+}
+
+type OpnameFilterInput = {
+  periode: string;
+  allDates: boolean;
+  q: string;
+  statusFilter: string | null;
+  isDiscrepFilter?: boolean;
+  countedFilter?: 'yes' | 'no' | null;
+};
+
+/** Pembentuk kondisi filter bersama untuk GET dan aksi bulk. */
+function buildOpnameFilters(input: OpnameFilterInput) {
+  const dateConditions = [] as any[];
+  if (!input.allDates && /^\d{4}-\d{2}$/.test(input.periode)) {
+    dateConditions.push(eq(stockOpname.periode, input.periode));
+  }
+  const dateWhere = dateConditions.length > 0 ? and(...dateConditions) : undefined;
+
+  const conditions = [...dateConditions];
+  if (input.isDiscrepFilter || input.statusFilter === 'DISCREPANCY') conditions.push(discrepancyCondition());
+  else if (input.statusFilter) conditions.push(eq(stockOpname.statusRekonsiliasi, input.statusFilter));
+  if (input.countedFilter === 'yes') conditions.push(sql`upper(trim(${stockOpname.statusRekonsiliasi})) <> 'OPEN'`);
+  if (input.countedFilter === 'no') conditions.push(sql`upper(trim(${stockOpname.statusRekonsiliasi})) = 'OPEN'`);
+  if (input.q) {
+    const like = `%${input.q}%`;
+    conditions.push(or(ilike(stockOpname.kodeBarang, like), ilike(stockOpname.namaBarang, like), ilike(stockOpname.pic, like), ilike(stockOpname.picDiscrep, like)));
+  }
+  const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+  return { dateConditions, dateWhere, conditions, whereClause };
+}
+
 type OpnameResponseRow = {
   id: number;
   periode: string;
@@ -92,14 +130,13 @@ export async function GET(
     const rawStatus = (url.searchParams.get('status') || '').trim().toUpperCase();
     let statusFilter: string | null = null;
     if (rawStatus && rawStatus !== 'ALL') {
-      if (!['OPEN', 'PENDING', 'APPROVED', 'CANCELLED', 'DISCREPANCY', 'REJECTED'].includes(rawStatus)) {
+      if (!(OPNAME_STATUSES as readonly string[]).includes(rawStatus)) {
         return jsonError('Parameter status tidak valid. Gunakan ALL, OPEN, PENDING, APPROVED, CANCELLED, DISCREPANCY, atau REJECTED.');
       }
       statusFilter = rawStatus;
     }
     const filterParam = (url.searchParams.get('filter') || '').trim().toLowerCase();
     const isDiscrepFilter = filterParam === 'discrep' || filterParam === 'discrepancy';
-    const discrepancyCondition = () => sql`(upper(trim(${stockOpname.statusRekonsiliasi})) = 'DISCREPANCY' or (upper(trim(${stockOpname.statusRekonsiliasi})) not in ('OPEN', 'CANCELLED', 'REJECTED') and coalesce(${stockOpname.selisih}, 0) <> 0))`;
     const countedRaw = (url.searchParams.get('counted') || '').trim().toLowerCase();
     let countedFilter: 'yes' | 'no' | null = null;
     if (countedRaw && countedRaw !== 'all') {
@@ -114,20 +151,14 @@ export async function GET(
     const pageSize = Number.isFinite(sizeRaw) && sizeRaw > 0 ? Math.min(200, sizeRaw) : 10;
 
     // Filter periode dipakai untuk rows DAN agregat (kecuali allDates=true).
-    const dateConditions = [] as any[];
-    if (!allDates && /^\d{4}-\d{2}$/.test(periode)) dateConditions.push(eq(stockOpname.periode, periode));
-    const dateWhere = dateConditions.length > 0 ? and(...dateConditions) : undefined;
-
-    const conditions = [...dateConditions];
-    if (isDiscrepFilter || statusFilter === 'DISCREPANCY') conditions.push(discrepancyCondition());
-    else if (statusFilter) conditions.push(eq(stockOpname.statusRekonsiliasi, statusFilter));
-    if (countedFilter === 'yes') conditions.push(sql`upper(trim(${stockOpname.statusRekonsiliasi})) <> 'OPEN'`);
-    if (countedFilter === 'no') conditions.push(sql`upper(trim(${stockOpname.statusRekonsiliasi})) = 'OPEN'`);
-    if (q) {
-      const like = `%${q}%`;
-      conditions.push(or(ilike(stockOpname.kodeBarang, like), ilike(stockOpname.namaBarang, like), ilike(stockOpname.pic, like), ilike(stockOpname.picDiscrep, like)));
-    }
-    const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+    const { dateWhere, whereClause } = buildOpnameFilters({
+      periode,
+      allDates,
+      q,
+      statusFilter,
+      isDiscrepFilter,
+      countedFilter,
+    });
 
     const [rows, countRows, kpiRows, totalRows] = await Promise.all([
       db
@@ -535,10 +566,139 @@ export async function PATCH(
     const body = await request.json().catch(() => null) as Record<string, unknown> | null;
     if (!body) return jsonError('Body JSON tidak valid.');
 
+    const action = String(body.action ?? '').trim().toUpperCase();
+
+    if (action === 'BULK_APPROVE_NO_DISCREPANCY') {
+      // RBAC dicek paling awal sebelum validasi filter dan query DB.
+      if (!canViewOpnameResults(session.role)) {
+        return jsonError('Akses ditolak. Hanya SPV/SUPERVISOR/HOD yang dapat approve massal tanpa selisih.', 403);
+      }
+
+      const rawFilters = body.filters;
+      if (rawFilters !== undefined && (rawFilters === null || typeof rawFilters !== 'object' || Array.isArray(rawFilters))) {
+        return jsonError('filters tidak valid.');
+      }
+      const filters = (rawFilters ?? {}) as Record<string, unknown>;
+      const allDates = filters.allDates === true || String(filters.allDates ?? '').trim().toLowerCase() === 'true';
+      const periode = String(filters.periode ?? '').trim();
+      const q = String(filters.q ?? '').trim();
+      const rawFilterStatus = String(filters.status ?? '').trim().toUpperCase();
+
+      if (!allDates && !/^\d{4}-\d{2}$/.test(periode)) {
+        return jsonError('filters.periode harus format YYYY-MM.');
+      }
+      if (rawFilterStatus !== '' && rawFilterStatus !== 'ALL' && rawFilterStatus !== 'PENDING') {
+        return jsonError('filters.status hanya boleh Semua/ALL atau PENDING.');
+      }
+      const statusFilter = rawFilterStatus === 'PENDING' ? 'PENDING' : null;
+      const baseFilters = buildOpnameFilters({
+        periode,
+        allDates,
+        q,
+        statusFilter,
+        isDiscrepFilter: false,
+        countedFilter: null,
+      });
+      const candidateWhere = and(
+        ...baseFilters.conditions,
+        eq(stockOpname.statusRekonsiliasi, 'PENDING'),
+        sql`${stockOpname.selisih} = 0`,
+        sql`${stockOpname.stokFisik} is not null`,
+        sql`${stockOpname.stokFisik} >= 0`,
+      );
+      const candidates = await db
+        .select({
+          id: stockOpname.id,
+          kodeBarang: stockOpname.kodeBarang,
+          tanggalSo: stockOpname.tanggalSo,
+          stokFisik: stockOpname.stokFisik,
+          alasanSelisih: stockOpname.alasanSelisih,
+        })
+        .from(stockOpname)
+        .where(candidateWhere)
+        .orderBy(stockOpname.id)
+        .limit(MAX_BULK_APPROVE_ROWS + 1);
+
+      if (candidates.length > MAX_BULK_APPROVE_ROWS) {
+        return NextResponse.json({
+          ok: false,
+          code: 'TOO_MANY_ROWS',
+          error: `Kandidat melebihi batas maksimal ${MAX_BULK_APPROVE_ROWS} baris per proses. Persempit filter terlebih dahulu.`,
+          total: candidates.length,
+        }, { status: 400 });
+      }
+
+      const approvalAt = new Date();
+      const actor = session.namaLengkap || session.username;
+      let approved = 0;
+      let skipped = 0;
+      let failed = 0;
+      const skippedDetails: Array<{ id: number; kodeBarang: string; reason: string }> = [];
+      const failedDetails: Array<{ id: number; kodeBarang: string; error: string }> = [];
+
+      for (const candidate of candidates) {
+        try {
+          const stokFisik = candidate.stokFisik === null || candidate.stokFisik === undefined
+            ? NaN
+            : Number(candidate.stokFisik);
+          if (!Number.isFinite(stokFisik) || stokFisik < 0) {
+            skipped += 1;
+            skippedDetails.push({ id: candidate.id, kodeBarang: candidate.kodeBarang, reason: 'STOK_FISIK_TIDAK_VALID' });
+            continue;
+          }
+
+          const stokSistem = await computeStokSistemAt(db, candidate.kodeBarang, candidate.tanggalSo, approvalAt);
+          const selisihBaru = stokFisik - stokSistem;
+          if (selisihBaru !== 0) {
+            skipped += 1;
+            skippedDetails.push({ id: candidate.id, kodeBarang: candidate.kodeBarang, reason: 'SELISIH_SETELAH_RESYNC' });
+            continue;
+          }
+
+          const existingReason = String(candidate.alasanSelisih ?? '').trim();
+          const updated = await db
+            .update(stockOpname)
+            .set({
+              statusRekonsiliasi: 'APPROVED',
+              stokSistem: String(stokSistem),
+              selisih: '0',
+              picApprove: actor,
+              tanggalApprove: approvalAt,
+              alasanSelisih: existingReason || BULK_APPROVE_NO_DISCREPANCY_REASON,
+            })
+            .where(and(eq(stockOpname.id, candidate.id), eq(stockOpname.statusRekonsiliasi, 'PENDING')))
+            .returning({ id: stockOpname.id });
+
+          if (updated.length === 0) {
+            skipped += 1;
+            skippedDetails.push({ id: candidate.id, kodeBarang: candidate.kodeBarang, reason: 'STATUS_BERUBAH' });
+            continue;
+          }
+          approved += 1;
+        } catch (error) {
+          failed += 1;
+          failedDetails.push({
+            id: candidate.id,
+            kodeBarang: candidate.kodeBarang,
+            error: error instanceof Error ? error.message : 'Gagal approve baris.',
+          });
+        }
+      }
+
+      return NextResponse.json({
+        ok: true,
+        total: candidates.length,
+        approved,
+        skipped,
+        failed,
+        skippedDetails,
+        failedDetails,
+      });
+    }
+
     const id = Number(body.id);
     if (!Number.isFinite(id)) return jsonError('id opname wajib diisi.');
 
-    const action = String(body.action ?? '').trim().toUpperCase();
     const canViewResults = canViewOpnameResults(session.role);
     if (action === 'CANCEL_APPROVE') {
       if (!canViewResults) {
