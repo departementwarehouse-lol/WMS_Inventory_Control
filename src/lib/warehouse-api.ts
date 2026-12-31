@@ -69,6 +69,6 @@ export async function requireWarehouseContext(entityParam: string): Promise<Ware
   };
 }
 
-export function jsonError(message: string, status = 400) {
-  return NextResponse.json({ ok: false, error: message }, { status });
+export function jsonError(message: string, status = 400, code?: string) {
+  return NextResponse.json({ ok: false, error: message, ...(code ? { code } : {}) }, { status });
 }

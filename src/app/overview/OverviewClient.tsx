@@ -1,7 +1,6 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useRouter } from 'next/navigation';
 import AppShell from '@/components/AppShell';
 import TablePagination, { paginate } from '@/components/ui/TablePagination';
 
@@ -87,9 +86,8 @@ type OverviewUser = { id: number; username: string; namaLengkap: string; role: s
 export default function OverviewClient({
   user,
 }: {
-  user: OverviewUser;
+  user: OverviewUser | null;
 }) {
-  const router = useRouter();
   const initial = useMemo(() => getWitaNow(), []);
   const [year, setYear] = useState<number>(initial.year);
   const [month, setMonth] = useState<number>(initial.month);
@@ -109,10 +107,6 @@ export default function OverviewClient({
     try {
       const res = await fetch(`/api/overview?year=${y}&month=${m}`, { cache: 'no-store' });
       const json = (await res.json()) as OverviewResponse;
-      if (res.status === 401) {
-        router.replace('/login');
-        return;
-      }
       if (!res.ok || !json.ok) {
         setError(json.error || 'Gagal memuat data overview.');
         setData(null);
@@ -125,7 +119,7 @@ export default function OverviewClient({
     } finally {
       setLoading(false);
     }
-  }, [router]);
+  }, []);
 
   useEffect(() => {
     void load(year, month);

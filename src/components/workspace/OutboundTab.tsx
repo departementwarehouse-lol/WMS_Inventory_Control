@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import TablePagination from '@/components/ui/TablePagination';
 import DialogModal from '@/components/ui/DialogModal';
 import SearchableSelect, { type SearchableOption } from '@/components/ui/SearchableSelect';
@@ -134,7 +134,7 @@ export default function OutboundTab({
   entity, color, busy, rows, query, statusFilter, onQueryChange, onStatusChange, onSearch,
   postJson, pushToast, setBusy, onReload, stockOptions, outletOptions, onRefreshOutlets, user,
   kpi, counts, fromDate, toDate, onFromDateChange, onToDateChange, onResetDate, otdFilter, onOtdChange,
-  pagination, onPageChange, syncWarnings,
+  pagination, onPageChange, syncWarnings, month, allDates,
 }: {
   entity: WarehouseEntity;
   color: string;
@@ -165,6 +165,8 @@ export default function OutboundTab({
   pagination: OutboundPagination | null;
   onPageChange: (page: number) => void;
   syncWarnings?: OutboundSyncWarnings | null;
+  month?: string;
+  allDates?: boolean;
 }) {
   const viewer = String(user?.role || '').toUpperCase() === 'VIEWER';
   const manager = ['SPV', 'SUPERVISOR', 'HOD'].includes(String(user?.role || '').toUpperCase());
@@ -196,6 +198,11 @@ export default function OutboundTab({
     ekspedisi: string;
     catatan: string;
   } | null>(null);
+  const [targetDispatchModal, setTargetDispatchModal] = useState<{
+    ekspedisi: string;
+    catatan: string;
+  } | null>(null);
+  const selectAllMatchingRef = useRef(false);
   const [warningsModalOpen, setWarningsModalOpen] = useState(false);
   const [warningsTab, setWarningsTab] = useState<'changed' | 'missing'>('changed');
 
@@ -232,6 +239,10 @@ export default function OutboundTab({
   );
 
   useEffect(() => {
+    selectAllMatchingRef.current = selectAllMatching;
+  }, [selectAllMatching]);
+
+  useEffect(() => {
     setSelectedIds([]);
     setSelectAllMatching(false);
     setSelectAllMatchingCount(0);
@@ -239,7 +250,7 @@ export default function OutboundTab({
 
   useEffect(() => {
     // Pindah halaman: reset seleksi halaman (mode "semua hasil filter" tetap dipertahankan).
-    setSelectedIds([]);
+    if (!selectAllMatchingRef.current) setSelectedIds([]);
   }, [pagination?.page]);
 
   const groups = useMemo<DoGroup[]>(() => {
@@ -305,7 +316,8 @@ export default function OutboundTab({
       if (toDate) params.set('to', toDate);
       if (query.trim()) params.set('q', query.trim());
       if (otdFilter && otdFilter !== 'ALL') params.set('otd', otdFilter);
-      if (!fromDate && !toDate) params.set('allDates', 'true');
+      if (month) params.set('month', month);
+      if (allDates) params.set('allDates', 'true');
       const res = await fetch(`${apiBase}?${params.toString()}`);
       const json = await res.json().catch(() => null);
       if (!res.ok || !json?.ok) throw new Error(json?.error || `Gagal mengambil daftar DO (${res.status}).`);
@@ -365,6 +377,8 @@ export default function OutboundTab({
         payload.to = toDate || undefined;
         payload.q = query.trim() || undefined;
         payload.otd = otdFilter && otdFilter !== 'ALL' ? otdFilter : undefined;
+        payload.month = month || undefined;
+        payload.allDates = allDates === true ? true : undefined;
       } else {
         payload.ids = selectedIds;
       }
@@ -379,6 +393,49 @@ export default function OutboundTab({
       await onReload();
     } catch (e: any) {
       pushToast('error', e?.message || 'Gagal memproses Dispatch & Delivery massal.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitTargetDispatchAll() {
+    if (!targetDispatchModal || !activeStatus) return;
+    setBusy(true);
+    try {
+      const payload: any = {
+        action: 'batch_dispatch_deliver',
+        mode: 'TARGET_TIBA',
+        allMatching: true,
+        statusFilter: activeStatus,
+        from: fromDate || undefined,
+        to: toDate || undefined,
+        q: query.trim() || undefined,
+        otd: otdFilter && otdFilter !== 'ALL' ? otdFilter : undefined,
+        month: month || undefined,
+        allDates: allDates === true ? true : undefined,
+        ekspedisi: targetDispatchModal.ekspedisi.trim() || undefined,
+        catatan: targetDispatchModal.catatan.trim() || undefined,
+      };
+      const json = await postJson(apiBase, 'PATCH', payload);
+      const updated = Number(json?.updatedCount ?? 0);
+      const skipped = Number(json?.skipped ?? 0);
+      const details = Array.isArray(json?.skippedDetails) ? json.skippedDetails : [];
+      const leadMissing = details.filter((d: any) => String(d?.reason || '') === 'LEAD_TIME_MISSING').length;
+      if (skipped > 0) {
+        pushToast(
+          leadMissing > 0 ? 'warning' : 'success',
+          `Dispatch Semua: ${updated} baris diperbarui, ${skipped} dilewati${leadMissing > 0 ? ` (${leadMissing} LEAD_TIME_MISSING)` : ''}.`
+        );
+      } else {
+        pushToast('success', `Dispatch Semua: ${updated} baris diperbarui.`);
+      }
+      setTargetDispatchModal(null);
+      setSelectedIds([]);
+      setSelectAllMatching(false);
+      setSelectAllMatchingCount(0);
+      await onReload();
+    } catch (e: any) {
+      pushToast('error', e?.message || 'Gagal memproses Dispatch Semua (Sesuai Target Tiba).');
     } finally {
       setBusy(false);
     }
@@ -812,15 +869,28 @@ export default function OutboundTab({
             <button type="button" className="wms-btn" style={{ minHeight: 32, padding: '6px 10px' }} disabled={busy || selectedCount === 0} onClick={() => setBatchModal({ status: 'DELIVERED', tanggal: todayWitaIso() })}>DELIVERED</button>
             <button type="button" style={{ ...buttonGhost, minHeight: 32, padding: '6px 10px' }} disabled={busy || outboundPaginationInfo.totalGroups === 0} onClick={() => void selectAllMatchingFilter()}>Pilih Semua DO (Hasil Filter)</button>
             {manager && (
-              <button
-                type="button"
-                className="wms-btn"
-                style={{ minHeight: 32, padding: '6px 10px', borderColor: 'color-mix(in srgb, #0B419C 30%, transparent)', color: '#0B419C', background: 'rgba(11,65,156,0.06)' }}
-                disabled={busy || selectedCount === 0}
-                onClick={() => setDispatchDeliverModal({ tanggalDispatch: todayWitaIso(), tglAktualTiba: '', useTargetTiba: true, ekspedisi: '', catatan: '' })}
-              >
-                Proses Dispatch &amp; Delivery
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="wms-btn"
+                  style={{ minHeight: 32, padding: '6px 10px', borderColor: 'color-mix(in srgb, #0B419C 30%, transparent)', color: '#0B419C', background: 'rgba(11,65,156,0.06)' }}
+                  disabled={busy || selectedCount === 0}
+                  onClick={() => setDispatchDeliverModal({ tanggalDispatch: todayWitaIso(), tglAktualTiba: '', useTargetTiba: true, ekspedisi: '', catatan: '' })}
+                >
+                  Proses Dispatch &amp; Delivery
+                </button>
+                {(activeStatus === 'PICKED' || activeStatus === 'DISPATCHED') && (
+                  <button
+                    type="button"
+                    className="wms-btn"
+                    style={{ minHeight: 32, padding: '6px 10px', borderColor: 'color-mix(in srgb, var(--success) 35%, transparent)', color: 'var(--success)', background: 'rgba(16,185,129,0.08)' }}
+                    disabled={busy || outboundPaginationInfo.totalGroups === 0}
+                    onClick={() => setTargetDispatchModal({ ekspedisi: '', catatan: '' })}
+                  >
+                    Dispatch Semua (Sesuai Target Tiba)
+                  </button>
+                )}
+              </>
             )}
             <span style={{ fontSize: 12, color: 'var(--text-subtle)' }}>
               {selectAllMatching
@@ -932,7 +1002,7 @@ export default function OutboundTab({
             </tbody>
           </table>
         </div>
-        <TablePagination total={outboundPaginationInfo.totalGroups} page={outboundPaginationInfo.page} pageSize={outboundPaginationInfo.pageSize} onPageChange={(page) => { setSelectedIds([]); onPageChange(page); }} />
+        <TablePagination total={outboundPaginationInfo.totalGroups} page={outboundPaginationInfo.page} pageSize={outboundPaginationInfo.pageSize} onPageChange={(page) => { if (!selectAllMatching) setSelectedIds([]); onPageChange(page); }} />
       </div>
 
       <DialogModal open={openCreate} title="Buat DO Baru" description="Buat delivery order baru (status awal DRAFT)." onClose={() => { if (!busy) setOpenCreate(false); }} confirmLabel="Simpan DO" cancelLabel="Batal" onConfirm={() => { const formEl = document.getElementById('outbound-form') as HTMLFormElement | null; formEl?.requestSubmit(); }} busy={busy}>
@@ -1166,6 +1236,44 @@ export default function OutboundTab({
             <label style={filterLabel}>
               Catatan (opsional)
               <input style={inputStyle} value={dispatchDeliverModal.catatan} onChange={(e) => setDispatchDeliverModal({ ...dispatchDeliverModal, catatan: e.target.value })} placeholder="Catatan proses massal..." />
+            </label>
+          </div>
+        )}
+      </DialogModal>
+
+      <DialogModal
+        open={!!targetDispatchModal}
+        title="Dispatch Semua (Sesuai Target Tiba)"
+        description={targetDispatchModal ? `Proses semua baris PICKED/DISPATCHED sesuai filter aktif untuk ${entityLabel}.` : undefined}
+        onClose={() => { if (!busy) setTargetDispatchModal(null); }}
+        confirmLabel={busy ? 'Memproses...' : 'Dispatch Semua'}
+        cancelLabel="Batal"
+        onConfirm={() => void submitTargetDispatchAll()}
+        busy={busy}
+        maxWidth={580}
+      >
+        {targetDispatchModal && (
+          <div style={{ display: 'grid', gap: 12, fontSize: 12 }}>
+            <div style={{ padding: '10px 12px', borderRadius: 8, background: 'var(--surface-muted)', border: '1px solid var(--border-subtle)', display: 'grid', gap: 4 }}>
+              <div><b>Status:</b> {activeStatus || '-'} (hanya PICKED/DISPATCHED yang diproses; status lain di-skip)</div>
+              <div><b>Entitas:</b> {entityLabel}</div>
+              <div><b>Tanggal:</b> {fromDate || toDate ? `${fromDate || 'Awal'} s/d ${toDate || 'Akhir'}` : allDates ? 'Semua tanggal' : month ? `Bulan ${month}` : 'Semua tanggal'}</div>
+              <div><b>Pencarian:</b> {query.trim() || '-'}</div>
+              <div><b>OTD:</b> {otdFilter || 'ALL'}</div>
+              <div><b>Jumlah pada filter aktif:</b> {fmtNum(outboundPaginationInfo.totalGroups)} No DO</div>
+            </div>
+            <div style={{ padding: '10px 12px', borderRadius: 8, border: '1px solid #FDE68A', background: '#FFFBEB', color: '#92400E' }}>
+              <div style={{ fontWeight: 800 }}>Target Tiba = Tanggal Order + Lead Time</div>
+              <div style={{ marginTop: 3 }}>Lead time diambil dari Master Lead Time outlet. Baris tanpa lead time akan di-skip dengan alasan <b>LEAD_TIME_MISSING</b>.</div>
+              <div style={{ marginTop: 3 }}>Batas aman maksimal <b>200 baris</b> per permintaan; jika melebihi batas, permintaan ditolak tanpa perubahan.</div>
+            </div>
+            <label className="wms-field-label">
+              Ekspedisi (opsional)
+              <input className="wms-input" value={targetDispatchModal.ekspedisi} onChange={(e) => setTargetDispatchModal({ ...targetDispatchModal, ekspedisi: e.target.value })} placeholder="Contoh: JNE / J&T / Internal" />
+            </label>
+            <label className="wms-field-label">
+              Catatan (opsional)
+              <input className="wms-input" value={targetDispatchModal.catatan} onChange={(e) => setTargetDispatchModal({ ...targetDispatchModal, catatan: e.target.value })} placeholder="Catatan proses massal..." />
             </label>
           </div>
         )}

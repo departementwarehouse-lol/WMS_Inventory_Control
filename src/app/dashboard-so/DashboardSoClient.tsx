@@ -9,7 +9,7 @@ import ExportGsheetButton from '@/components/ui/ExportGsheetButton';
 type SessionUser = { id: number; username: string; namaLengkap: string; role: string };
 type SoRow = {
   entity: 'EPIC' | 'GEA';
-  id: number;
+  id?: number;
   periode: string;
   tanggalSo: string;
   kodeBarang: string;
@@ -19,8 +19,8 @@ type SoRow = {
   selisih: number;
   statusRekonsiliasi: string;
   hasDiscrepancy?: boolean;
-  alasanSelisih: string;
-  pic: string;
+  alasanSelisih?: string;
+  pic?: string;
   picDiscrep?: string;
   tanggalDiscrep?: string | null;
   picApprove?: string;
@@ -54,7 +54,8 @@ function thisMonthWita() {
 function fmtNum(n: number) { return Number.isFinite(n) ? n.toLocaleString('id-ID', { maximumFractionDigits: 2 }) : '0'; }
 function fmtPct(n: number) { return `${(Number.isFinite(n) ? n : 0).toLocaleString('id-ID', { maximumFractionDigits: 2 })}%`; }
 
-export default function DashboardSoClient({ user }: { user: SessionUser }) {
+export default function DashboardSoClient({ user }: { user: SessionUser | null }) {
+  const isPublic = !user;
   const [entity, setEntity] = useState<'ALL' | 'EPIC' | 'GEA'>('ALL');
   const [periode, setPeriode] = useState(thisMonthWita());
   const [rows, setRows] = useState<SoRow[]>([]);
@@ -96,7 +97,7 @@ export default function DashboardSoClient({ user }: { user: SessionUser }) {
   const qtyAccuracyPct = Number(k.qtyAccuracyPct ?? 0);
 
   return (
-    <AppShell user={user} activeModule="dashboard-so" pageTitle="Monitoring SO" pageSubtitle="Pemantauan Stock Opname lintas entitas (read-only).">
+    <AppShell user={user} activeModule="dashboard-so" pageTitle="Monitoring SO" pageSubtitle={isPublic ? 'Akses publik read-only Monitoring Stock Opname lintas entitas.' : 'Pemantauan Stock Opname lintas entitas (read-only).'}>
       {error && <div style={{ marginTop: 12 }}><ToastBanner tone="error" message={error} onClose={() => setError(null)} /></div>}
 
       <section style={{ ...panel, marginTop: 16 }}>
@@ -122,19 +123,21 @@ export default function DashboardSoClient({ user }: { user: SessionUser }) {
             </label>
             <button type="button" className="wms-btn" style={{ minHeight: 38, padding: '8px 12px' }} onClick={() => void load()} disabled={loading}>{loading ? 'Memuat...' : 'Refresh'}</button>
           </div>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <ExportGsheetButton
-              entity={entity}
-              report="monitoring_so"
-              filters={{ periode, month: periode }}
-              disabled={loading}
-              className="wms-btn"
-              style={{ minHeight: 38, padding: '8px 12px' }}
-            />
-            <a href={entity === 'EPIC' ? '/epic?tab=opname' : entity === 'GEA' ? '/gea?tab=opname' : '/epic?tab=opname'} className="wms-btn" style={{ minHeight: 38, padding: '8px 12px', textDecoration: 'none' }}>
-              Buka Halaman Opname
-            </a>
-          </div>
+          {!isPublic && (
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <ExportGsheetButton
+                entity={entity}
+                report="monitoring_so"
+                filters={{ periode, month: periode }}
+                disabled={loading}
+                className="wms-btn"
+                style={{ minHeight: 38, padding: '8px 12px' }}
+              />
+              <a href={entity === 'EPIC' ? '/epic?tab=opname' : entity === 'GEA' ? '/gea?tab=opname' : '/epic?tab=opname'} className="wms-btn" style={{ minHeight: 38, padding: '8px 12px', textDecoration: 'none' }}>
+                Buka Halaman Opname
+              </a>
+            </div>
+          )}
         </div>
       </section>
 
@@ -171,16 +174,20 @@ export default function DashboardSoClient({ user }: { user: SessionUser }) {
                 <th style={{ ...th, textAlign: 'right' }}>Stok Fisik</th>
                 <th style={{ ...th, textAlign: 'right' }}>Selisih</th>
                 <th style={th}>Status Rekonsiliasi</th>
-                <th style={th}>PIC Discrep</th>
-                <th style={th}>PIC Approve</th>
-                <th style={th}>Analisa Penyebab (SPV)</th>
-                <th style={th}>Aksi</th>
+                {!isPublic && (
+                  <>
+                    <th style={th}>PIC Discrep</th>
+                    <th style={th}>PIC Approve</th>
+                    <th style={th}>Analisa Penyebab (SPV)</th>
+                    <th style={th}>Aksi</th>
+                  </>
+                )}
               </tr>
             </thead>
             <tbody>
               {paged.length === 0 ? (
-                <tr><td style={td} colSpan={12}><span style={{ color: 'var(--text-subtle)' }}>{loading ? 'Memuat data...' : 'Belum ada data SO untuk filter ini.'}</span></td></tr>
-              ) : paged.map((r) => {
+                <tr><td style={td} colSpan={isPublic ? 8 : 12}><span style={{ color: 'var(--text-subtle)' }}>{loading ? 'Memuat data...' : 'Belum ada data SO untuk filter ini.'}</span></td></tr>
+              ) : paged.map((r, idx) => {
                 const status = String(r.statusRekonsiliasi || '').toUpperCase();
                 const isApproved = ['APPROVED', 'SELESAI', 'DONE', 'RECONCILED'].includes(status);
                 const isPending = ['PENDING', 'PENDING_APPROVAL'].includes(status);
@@ -196,7 +203,7 @@ export default function DashboardSoClient({ user }: { user: SessionUser }) {
                         ? { color: '#1D4ED8', background: '#EFF6FF', border: '1px solid #BFDBFE' }
                         : { color: 'var(--text-muted)', background: 'var(--surface-muted)', border: '1px solid var(--border-subtle)' };
                 return (
-                  <tr key={`${r.entity}-${r.id}`}>
+                  <tr key={`${r.entity}-${r.id ?? `${idx}-${r.tanggalSo}-${r.kodeBarang}`}`}>
                     <td style={td}>{r.tanggalSo || '-'}</td>
                     <td style={td}><span style={entityPill(r.entity)}>{r.entity}</span></td>
                     <td style={{ ...td, fontWeight: 600 }}>{r.kodeBarang}</td>
@@ -209,12 +216,16 @@ export default function DashboardSoClient({ user }: { user: SessionUser }) {
                         {status || 'OPEN'}
                       </span>
                     </td>
-                    <td style={{ ...td, fontWeight: r.picDiscrep ? 700 : 400, color: r.picDiscrep ? '#B91C1C' : 'var(--text-subtle)' }}>{r.picDiscrep || '-'}</td>
-                    <td style={{ ...td, fontWeight: r.picApprove ? 700 : 400, color: r.picApprove ? 'var(--success)' : 'var(--text-subtle)' }}>{r.picApprove || '-'}</td>
-                    <td style={{ ...td, whiteSpace: 'normal', minWidth: 200 }}>{r.alasanSelisih || <span style={{ color: 'var(--text-subtle)' }}>-</span>}</td>
-                    <td style={td}>
-                      <a href={`/${r.entity.toLowerCase()}?tab=opname`} className="wms-btn" style={{ minHeight: 30, padding: '5px 10px', fontSize: 11, textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}>Detail Opname</a>
-                    </td>
+                    {!isPublic && (
+                      <>
+                        <td style={{ ...td, fontWeight: r.picDiscrep ? 700 : 400, color: r.picDiscrep ? '#B91C1C' : 'var(--text-subtle)' }}>{r.picDiscrep || '-'}</td>
+                        <td style={{ ...td, fontWeight: r.picApprove ? 700 : 400, color: r.picApprove ? 'var(--success)' : 'var(--text-subtle)' }}>{r.picApprove || '-'}</td>
+                        <td style={{ ...td, whiteSpace: 'normal', minWidth: 200 }}>{r.alasanSelisih || <span style={{ color: 'var(--text-subtle)' }}>-</span>}</td>
+                        <td style={td}>
+                          <a href={`/${r.entity.toLowerCase()}?tab=opname`} className="wms-btn" style={{ minHeight: 30, padding: '5px 10px', fontSize: 11, textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}>Detail Opname</a>
+                        </td>
+                      </>
+                    )}
                   </tr>
                 );
               })}

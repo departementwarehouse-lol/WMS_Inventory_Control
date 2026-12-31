@@ -3,7 +3,6 @@ import { NextResponse } from 'next/server';
 
 import { getWarehouseDb } from '@/db';
 import { stockOpname } from '@/db/schema/warehouse';
-import { canViewOpnameResults } from '@/lib/opname-access';
 import { getSessionFromCookies } from '@/lib/server-auth';
 import { normalizeMonthFilter } from '@/lib/warehouse';
 
@@ -25,11 +24,7 @@ function toNum(v: unknown): number {
 
 export async function GET(request: Request) {
   try {
-    const session = await getSessionFromCookies();
-    if (!session) return jsonError('Belum login.', 401);
-    if (!canViewOpnameResults(session.role)) {
-      return jsonError('Akses ditolak. Hanya SPV/SUPERVISOR/HOD yang dapat mengakses Monitoring SO.', 403);
-    }
+    const session = await getSessionFromCookies().catch(() => null);
 
     const url = new URL(request.url);
     const entityRaw = String(url.searchParams.get('entity') || 'ALL').trim().toUpperCase();
@@ -112,6 +107,29 @@ export async function GET(request: Request) {
       ? Math.max(0, (1 - totalAbsSelisihCounted / totalStokSistemCounted) * 100)
       : (countedValid > 0 && totalAbsSelisihCounted === 0 ? 100 : 0);
 
+    const responseRows = session
+      ? rows
+      : rows.map((row) => {
+          const {
+            id,
+            pic,
+            picDiscrep,
+            picApprove,
+            tanggalDiscrep,
+            tanggalApprove,
+            alasanSelisih,
+            ...safeRow
+          } = row;
+          void id;
+          void pic;
+          void picDiscrep;
+          void picApprove;
+          void tanggalDiscrep;
+          void tanggalApprove;
+          void alasanSelisih;
+          return safeRow;
+        });
+
     return NextResponse.json({
       ok: true,
       filters: { entity, periode },
@@ -134,7 +152,7 @@ export async function GET(request: Request) {
         totalAbsSelisihCounted,
         totalSelisihFisik,
       },
-      rows,
+      rows: responseRows,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error';
