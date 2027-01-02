@@ -4,7 +4,7 @@ import { and, desc, eq } from 'drizzle-orm';
 import { getWarehouseDb } from '@/db';
 import { stockOpname } from '@/db/schema/warehouse';
 import { getValidGoogleAccessToken, getGoogleTokenCookieName, isGoogleOAuthConfigured, tokenCookieOptions, clearCookieOptions, encryptTokenSet } from '@/lib/google-oauth';
-import { createAndPopulateSheet } from '@/lib/google-sheets';
+import { GoogleApiError, createAndPopulateSheet } from '@/lib/google-sheets';
 import { resolveReportExport, type ExportFilters } from '@/lib/report-export';
 import { requireWarehouseContext } from '@/lib/warehouse-api';
 import { getSessionFromCookies } from '@/lib/server-auth';
@@ -104,6 +104,8 @@ export async function POST(request: Request) {
       title: result.title,
       rowCount: out.rowCount,
       truncated: out.truncated,
+      publicShared: out.publicShared,
+      ...(out.warning ? { warning: out.warning } : {}),
     });
 
     if (valid.refreshed) {
@@ -113,8 +115,19 @@ export async function POST(request: Request) {
   } catch (error: any) {
     const status = Number(error?.status) || 500;
     const message = error instanceof Error ? error.message : 'Gagal export ke Google Sheets.';
-    if (status === 401 && /invalid_grant|invalid credentials|unauth/i.test(message)) {
-      const res = jsonError('Sesi Google kedaluwarsa. Silakan hubungkan ulang akun Google.', 401, { code: 'GOOGLE_NOT_CONNECTED' });
+    const isGoogleAuthError =
+      (error instanceof GoogleApiError && error.status === 401) ||
+      (status === 401 && /invalid_grant|invalid credentials|unauth/i.test(message));
+    if (isGoogleAuthError) {
+      const res = NextResponse.json(
+        {
+          ok: false,
+          error: 'GOOGLE_NOT_CONNECTED',
+          message: 'Sesi Google kedaluwarsa. Silakan hubungkan ulang akun Google.',
+          code: 'GOOGLE_NOT_CONNECTED',
+        },
+        { status: 401 }
+      );
       res.cookies.set(getGoogleTokenCookieName(), '', clearCookieOptions());
       return res;
     }

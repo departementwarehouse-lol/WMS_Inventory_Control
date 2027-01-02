@@ -5,6 +5,7 @@ import * as XLSX from 'xlsx';
 import DialogModal from '@/components/ui/DialogModal';
 import SearchableSelect, { type SearchableOption } from '@/components/ui/SearchableSelect';
 import { downloadCsv } from '@/lib/import-export';
+import { shareOrOpenWa } from '@/lib/whatsapp-share';
 import ExportGsheetButton from '@/components/ui/ExportGsheetButton';
 import type { ReportsDetailPayload, ReportsPayload, StockItem, WarehouseEntity } from './types';
 import { buttonGhost, buttonPrimary, inputStyle, kpiGrid, panel, tableStyle, td, th } from './shared';
@@ -364,6 +365,7 @@ export default function ReportsTab({
   const [draftOutlet, setDraftOutlet] = useState(outlet);
   const [draftAccountId, setDraftAccountId] = useState(accountId);
   const [fatAccounts, setFatAccounts] = useState<Array<{ id: number; code: string; name: string; isActive: boolean }>>([]);
+  const [lastSheetUrl, setLastSheetUrl] = useState('');
 
   const skuOptions = useMemo<SearchableOption[]>(
     () => (stockOptions ?? []).map((s) => ({
@@ -442,6 +444,10 @@ export default function ReportsTab({
     `- Total nilai FIFO: ${fmtRupiah(stok.totalNilaiFifo)}`,
     `- Total SKU: ${fmtNum(stok.totalSku)} · Total qty: ${fmtNum(stok.totalQty)}`,
   ].join('\n');
+
+  const waMessage = lastSheetUrl
+    ? `${waText}\n\nLink Google Sheets: ${lastSheetUrl}`
+    : waText;
 
   const detailRows = detailData?.rows ?? [];
   const baseColumns: Col[] = REPORT_COLUMNS[activeReport] ?? (detailRows[0] ? Object.keys(detailRows[0]).map((k) => ({ key: k, label: humanizeKey(k) })) : []);
@@ -637,10 +643,10 @@ export default function ReportsTab({
   async function copyWhatsApp() {
     try {
       if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(waText);
+        await navigator.clipboard.writeText(waMessage);
       } else {
         const ta = document.createElement('textarea');
-        ta.value = waText;
+        ta.value = waMessage;
         document.body.appendChild(ta);
         ta.select();
         document.execCommand('copy');
@@ -649,6 +655,18 @@ export default function ReportsTab({
       pushToast('success', 'Laporan WhatsApp disalin ke clipboard.');
     } catch {
       pushToast('error', 'Gagal menyalin laporan WhatsApp.');
+    }
+  }
+
+  async function sendWhatsApp() {
+    const outcome = await shareOrOpenWa({
+      title: 'Laporan Operasional WMS',
+      text: waMessage,
+    });
+    if (outcome === 'copied') {
+      pushToast('info', 'Pesan terlalu panjang; disalin ke clipboard. Tempel di WhatsApp.');
+    } else if (outcome === 'blocked') {
+      pushToast('error', 'Tidak dapat membuka WhatsApp otomatis. Salin pesan secara manual.');
     }
   }
 
@@ -771,11 +789,15 @@ export default function ReportsTab({
                 disabled={busy || (activeReport === 'summary' ? !summaryData : !detailData)}
                 style={buttonGhost}
                 onToast={pushToast}
+                onExported={(res) => setLastSheetUrl(res.url)}
               />
               <button type="button" style={buttonGhost} onClick={() => window.print()} disabled={busy}>Cetak / PDF</button>
               <button type="button" style={buttonGhost} onClick={onShow} disabled={busy}>Muat Ulang</button>
               {activeReport === 'summary' && (
-                <button type="button" style={buttonGhost} onClick={() => void copyWhatsApp()} disabled={busy || !summaryData}>Salin WhatsApp</button>
+                <>
+                  <button type="button" style={buttonGhost} onClick={() => void copyWhatsApp()} disabled={busy || !summaryData}>Salin WhatsApp</button>
+                  <button type="button" style={buttonGhost} onClick={() => void sendWhatsApp()} disabled={busy || !summaryData}>Kirim WA</button>
+                </>
               )}
             </div>
           </div>

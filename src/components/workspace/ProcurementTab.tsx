@@ -7,6 +7,7 @@ import SearchableSelect, { type SearchableOption } from '@/components/ui/Searcha
 import type { ProcurementItem, StockItem, WarehouseEntity, WorkspaceUser } from './types';
 import type { TabularRow } from '@/lib/import-export';
 import { downloadCsv, downloadXlsx } from '@/lib/import-export';
+import { normalizeWaPhone, shareOrOpenWa } from '@/lib/whatsapp-share';
 import ExportGsheetButton from '@/components/ui/ExportGsheetButton';
 import ImportModal from './ImportModal';
 import SignaturePad from './SignaturePad';
@@ -97,7 +98,6 @@ function canManageUsersRole(role: string) { return ['SPV', 'SUPERVISOR', 'HOD', 
 function canCreateRole(role: string) { return ['STAFF', 'FINANCE', 'SPV', 'SUPERVISOR', 'HOD', 'SUPER_ADMIN'].includes(String(role || '').toUpperCase()); }
 function fmtRupiah(n: number) { if (!Number.isFinite(n)) return 'Rp 0'; return `Rp ${n.toLocaleString('id-ID', { maximumFractionDigits: 2 })}`; }
 function fmtNum(n: number) { if (!Number.isFinite(n)) return '0'; return n.toLocaleString('id-ID', { maximumFractionDigits: 3 }); }
-function cleanPhone(v: string) { return v.replace(/[^0-9]/g, ''); }
 function toNum(v: unknown): number { const n = typeof v === 'number' ? v : Number(v); return Number.isFinite(n) ? n : 0; }
 
 function fileToPngDataUrl(file: File): Promise<string> {
@@ -625,7 +625,7 @@ export default function ProcurementTab({
   const detailTotalQty = useMemo(() => detailItems.reduce((a, it) => a + toNum(it.qtyOrder), 0), [detailItems]);
   const detailTotalNilai = useMemo(() => detailItems.reduce((a, it) => a + toNum(it.totalNilai), 0), [detailItems]);
 
-  function openWhatsApp() {
+  async function openWhatsApp() {
     if (!detail) return;
     const companyName = entity === 'EPIC' ? 'CV. EPIC' : 'PT. GUDANG EDUKASI ANAK';
     const docType = detail.jenisDokumen === 'DENGAN_KESEPAKATAN' ? 'Surat Kesepakatan' : 'Pengajuan Order';
@@ -641,13 +641,32 @@ export default function ProcurementTab({
       `- Total qty: ${fmtNum(totalQty)} unit`,
       `- Status: ${detail.status}`,
     ];
-    if (detail.linkDrivePdf) lines.push(`- Link PDF: ${detail.linkDrivePdf}`);
-    else lines.push('- Link PDF: (menyusul / silakan lampirkan PDF)');
+    const rawLink = String(detail.linkDrivePdf || '').trim();
+    const validLink = /^https:\/\//i.test(rawLink) ? rawLink : '';
+    if (!rawLink) {
+      lines.push('- Link PDF: (menyusul / silakan lampirkan PDF)');
+      pushToast('warning', 'Link PDF Google Drive masih kosong. Pesan dikirim tanpa link PDF; unggah PDF ke Drive lalu simpan link-nya.');
+    } else if (!validLink) {
+      lines.push('- Link PDF: (link tidak valid)');
+      pushToast('warning', 'Link PDF harus diawali https://. Perbaiki Link PDF Google Drive sebelum mengirim ulang.');
+    } else {
+      lines.push(`- Link PDF: ${validLink}`);
+    }
     lines.push('', 'Mohon konfirmasi penerimaan dokumen ini. Terima kasih.');
-    const text = encodeURIComponent(lines.join('\n'));
-    const phone = cleanPhone(waPhone);
-    const url = phone ? `https://wa.me/${phone}?text=${text}` : `https://wa.me/?text=${text}`;
-    window.open(url, '_blank', 'noopener,noreferrer');
+    const phone = normalizeWaPhone(waPhone);
+    if (waPhone.trim() && !phone) {
+      pushToast('warning', 'Nomor WA tidak valid (gunakan 10-15 digit). Pesan akan dibuka tanpa nomor tujuan.');
+    }
+    const outcome = await shareOrOpenWa({
+      title: `${docType} ${detail.noPoSupplier}`,
+      text: lines.join('\n'),
+      phone: phone || undefined,
+    });
+    if (outcome === 'copied') {
+      pushToast('info', 'Pesan terlalu panjang; disalin ke clipboard. Tempel di WhatsApp.');
+    } else if (outcome === 'blocked') {
+      pushToast('error', 'Tidak dapat membuka WhatsApp otomatis. Salin pesan secara manual.');
+    }
   }
   function exportRowsCsv() {
     const headers = ['Tanggal', 'No PO', 'Jenis', 'Perihal', 'Supplier', 'Total Qty', 'Total Nilai', 'Status', 'Approved By', 'Catatan'];
@@ -1069,9 +1088,12 @@ export default function ProcurementTab({
 
             <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 12, display: 'grid', gap: 10 }}>
               <div style={{ fontSize: 12, color: 'var(--text-subtle)', fontWeight: 700 }}>Cetak PDF Resmi (Opsi A - Browser Print)</div>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                 <button type="button" className="wms-btn" style={{ minHeight: 36, padding: '8px 12px' }} onClick={() => window.open(`/procurement/print/${entity.toLowerCase()}/${detail.id}?mode=lengkap`, '_blank', 'noopener,noreferrer')}>PDF Lengkap</button>
                 <button type="button" className="wms-btn" style={{ minHeight: 36, padding: '8px 12px' }} onClick={() => window.open(`/procurement/print/${entity.toLowerCase()}/${detail.id}?mode=tanpa-harga`, '_blank', 'noopener,noreferrer')}>PDF Tanpa Harga</button>
+                <span style={{ fontSize: 11, color: 'var(--text-subtle)', flex: '1 1 220px', lineHeight: 1.45 }}>
+                  Simpan sebagai PDF &rarr; unggah ke Google Drive &rarr; tempel link Drive di bawah. Jangan bagikan URL halaman cetak (butuh login).
+                </span>
               </div>
             </div>
 
@@ -1093,7 +1115,7 @@ export default function ProcurementTab({
                   <span>No. WA Supplier (opsional)</span>
                   <input style={inputStyle} value={waPhone} onChange={(e) => setWaPhone(e.target.value)} placeholder="Contoh: 628123456789" />
                 </label>
-                <button type="button" className="wms-btn" style={{ minHeight: 38, padding: '8px 12px', borderColor: 'var(--success)', color: 'var(--success)', background: '#f0fdf4' }} onClick={openWhatsApp}>Kirim WhatsApp</button>
+                <button type="button" className="wms-btn" style={{ minHeight: 38, padding: '8px 12px', borderColor: 'var(--success)', color: 'var(--success)', background: '#f0fdf4' }} onClick={() => void openWhatsApp()}>Kirim WhatsApp</button>
               </div>
               <div style={{ fontSize: 11, color: 'var(--text-subtle)' }}>Pesan WA berisi ringkasan dokumen (jumlah item & total qty) dan link PDF Google Drive (jika sudah diisi).</div>
             </div>
