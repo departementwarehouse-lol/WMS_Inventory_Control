@@ -18,6 +18,22 @@ function makeEmptyForm(): OutboundForm {
 type DispatchModalState = { row: OutboundItem; noResi: string; tanggalDispatch: string; ekspedisi: string; buktiResiUrl: string; fileName: string; fileSize: number };
 type DeliverModalState = { row: OutboundItem; tglAktualTiba: string };
 type CancelModalState = { row: OutboundItem; reason: string };
+type SyncOutletDetail = {
+  rawOutlet: string;
+  kodeOutlet: string;
+  namaOutlet: string;
+  kategori: string;
+  leadTimeHari: number | null;
+  isNewlyRegistered: boolean;
+  updatedRows: number;
+};
+type SyncOutletsSummary = {
+  scannedOutlets: number;
+  newlyRegistered: number;
+  alreadyInMaster: number;
+  updatedOutboundRows: number;
+  details: SyncOutletDetail[];
+};
 
 type DoGroup = {
   noDo: string;
@@ -207,6 +223,8 @@ export default function OutboundTab({
   const selectAllMatchingRef = useRef(false);
   const [warningsModalOpen, setWarningsModalOpen] = useState(false);
   const [warningsTab, setWarningsTab] = useState<'changed' | 'missing'>('changed');
+  const [syncingOutlets, setSyncingOutlets] = useState(false);
+  const [syncOutletsResult, setSyncOutletsResult] = useState<SyncOutletsSummary | null>(null);
 
   const apiBase = `/api/warehouse/${entity.toLowerCase()}/outbound`;
 
@@ -473,6 +491,35 @@ export default function OutboundTab({
   function openSyncWarningsModal() {
     setWarningsTab((syncWarnings?.changedCount ?? 0) > 0 ? 'changed' : 'missing');
     setWarningsModalOpen(true);
+  }
+
+  async function syncOutletsToMaster() {
+    if (!manager || syncingOutlets) return;
+    setSyncingOutlets(true);
+    try {
+      const json = await postJson(apiBase, 'PATCH', { action: 'sync_outlets_to_master' });
+      const result: SyncOutletsSummary = {
+        scannedOutlets: Number(json?.scannedOutlets ?? 0),
+        newlyRegistered: Number(json?.newlyRegistered ?? 0),
+        alreadyInMaster: Number(json?.alreadyInMaster ?? 0),
+        updatedOutboundRows: Number(json?.updatedOutboundRows ?? 0),
+        details: Array.isArray(json?.details) ? json.details : [],
+      };
+      setSyncOutletsResult(result);
+      pushToast(
+        'success',
+        `Sync outlet selesai: ${fmtNum(result.scannedOutlets)} dipindai, ${fmtNum(result.newlyRegistered)} baru terdaftar, ${fmtNum(result.updatedOutboundRows)} baris DO diperbarui.`
+      );
+      try {
+        await Promise.all([onReload(), onRefreshOutlets()]);
+      } catch {
+        // kegagalan reload sudah ditangani masing-masing pemanggil
+      }
+    } catch (e: any) {
+      pushToast('error', e?.message || 'Gagal sinkronisasi outlet ke master.');
+    } finally {
+      setSyncingOutlets(false);
+    }
   }
 
   async function submitEditDates() {
@@ -875,6 +922,17 @@ export default function OutboundTab({
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <button style={buttonGhost} onClick={() => void openLeadTime()} disabled={busy} type="button">Atur Lead Time Outlet</button>
               <button style={buttonGhost} onClick={() => setOutboundImportOpen(true)} disabled={busy} type="button">Import Outbound</button>
+              {manager && (
+                <button
+                  style={buttonGhost}
+                  onClick={() => void syncOutletsToMaster()}
+                  disabled={busy || syncingOutlets}
+                  type="button"
+                  title="Backfill outlet dari outbound_log ke master_outlet & lead_time_outlet, lalu kanonikalisasi kode/nama outlet di outbound_log"
+                >
+                  {syncingOutlets ? 'Menyinkronkan...' : 'Sync Outlet ke Master'}
+                </button>
+              )}
               <button style={buttonPrimary(color)} onClick={() => setOpenCreate(true)} disabled={busy} type="button">+ Buat Picking Order</button>
             </div>
           )}
@@ -1395,6 +1453,66 @@ export default function OutboundTab({
       />
         </>
       )}
+
+      <DialogModal
+        open={!!syncOutletsResult}
+        title="Hasil Sync Outlet ke Master"
+        description={`Entitas ${entityLabel}: outlet/customer dari outbound_log telah dicocokkan ke master_outlet dan lead_time_outlet.`}
+        onClose={() => setSyncOutletsResult(null)}
+        cancelLabel="Tutup"
+        maxWidth={860}
+      >
+        {syncOutletsResult && (
+          <div style={{ display: 'grid', gap: 12 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(165px, 1fr))', gap: 10 }}>
+              {[
+                { label: 'Outlet Dipindai', value: fmtNum(syncOutletsResult.scannedOutlets), accent: color },
+                { label: 'Baru Didaftarkan', value: fmtNum(syncOutletsResult.newlyRegistered), accent: 'var(--success)' },
+                { label: 'Sudah di Master', value: fmtNum(syncOutletsResult.alreadyInMaster), accent: '#0B419C' },
+                { label: 'Baris DO Diperbarui', value: fmtNum(syncOutletsResult.updatedOutboundRows), accent: '#D97706' },
+              ].map((s) => (
+                <div key={s.label} style={{ border: '1px solid var(--border-subtle)', borderRadius: 10, padding: '10px 12px', background: 'var(--surface-muted)' }}>
+                  <div style={{ fontSize: 10, letterSpacing: '0.05em', textTransform: 'uppercase', color: 'var(--text-subtle)', fontWeight: 700 }}>{s.label}</div>
+                  <div style={{ marginTop: 4, fontSize: 20, fontWeight: 800, color: s.accent, fontVariantNumeric: 'tabular-nums' }}>{s.value}</div>
+                </div>
+              ))}
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--text-subtle)', lineHeight: 1.5 }}>
+              Outlet baru otomatis mendapat kode kanonik (<b>ANM-</b> untuk ANEMONE, <b>CST-</b> untuk lainnya) lengkap dengan estimasi lead time J&amp;T sesuai entitas. Baris <b>outbound_log</b> yang kode/nama outlet-nya belum kanonik sudah diperbarui.
+            </div>
+            {syncOutletsResult.details.length > 0 && (
+              <div style={{ overflowX: 'auto', overflowY: 'auto', maxHeight: 280, border: '1px solid var(--border-subtle)', borderRadius: 10 }}>
+                <table style={tableStyle}>
+                  <thead>
+                    <tr>
+                      <th style={th}>Outlet Input</th>
+                      <th style={th}>Kode Kanonik</th>
+                      <th style={th}>Nama Kanonik</th>
+                      <th style={th}>Kategori</th>
+                      <th style={th}>Status</th>
+                      <th style={{ ...th, textAlign: 'right' }}>Lead Time</th>
+                      <th style={{ ...th, textAlign: 'right' }}>Baris DO</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {syncOutletsResult.details.map((d, idx) => (
+                      <tr key={`${d.kodeOutlet}-${d.rawOutlet}-${idx}`}>
+                        <td style={td}>{d.rawOutlet || '-'}</td>
+                        <td style={{ ...td, fontWeight: 700 }}>{d.kodeOutlet}</td>
+                        <td style={td}>{d.namaOutlet || '-'}</td>
+                        <td style={td}>{d.kategori}</td>
+                        <td style={td}>{d.isNewlyRegistered ? 'Baru' : 'Sudah ada'}</td>
+                        <td style={{ ...td, textAlign: 'right', whiteSpace: 'nowrap' }}>{d.leadTimeHari === null || d.leadTimeHari === undefined ? '-' : `${d.leadTimeHari} hari`}</td>
+                        <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtNum(d.updatedRows || 0)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+      </DialogModal>
 
       {showSyncWarnings && syncWarnings && (
         <DialogModal

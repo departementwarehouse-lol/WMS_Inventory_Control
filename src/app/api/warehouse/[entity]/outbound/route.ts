@@ -1,14 +1,19 @@
-import { and, desc, eq, gte, gt, ilike, inArray, lt, lte, ne, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, gt, ilike, inArray, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 
 import { dbMaster } from '@/db';
 import { inboundLog, masterBarang, outboundLog, stockOpname } from '@/db/schema/warehouse';
 import {
   findResolvedOutlet,
+  normalizeOutletKey,
   resolveOutletsAndLeadTimes,
   type ResolvedOutletLeadTime,
 } from '@/lib/lead-time-resolver';
-import { autoRegisterOutletAndLeadTime } from '@/lib/outlet-auto-register';
+import {
+  autoRegisterOutletAndLeadTime,
+  classifyOutletCategory,
+  type AutoRegisterOutletResult,
+} from '@/lib/outlet-auto-register';
 import { normalizeDateToWitaIso, normalizeNumber } from '@/lib/normalize';
 import {
   addDaysToIsoDate,
@@ -41,6 +46,57 @@ function isViewer(role: unknown): boolean {
 
 function isManagerRole(role: unknown): boolean {
   return ['SPV', 'SUPERVISOR', 'HOD'].includes(String(role ?? '').trim().toUpperCase());
+}
+
+function isCanonicalOutletCode(value: string): boolean {
+  return /^(ANM|CST)-\d+$/i.test(String(value ?? '').trim());
+}
+
+function looksLikeOutletCode(value: string): boolean {
+  const s = String(value ?? '').trim();
+  if (!s) return false;
+  if (isCanonicalOutletCode(s)) return true;
+  return !/\s/.test(s) && /[0-9]/.test(s) && /^[A-Z0-9._/-]+$/.test(s);
+}
+
+/**
+ * Pilih token outlet mentah untuk didaftarkan ke master:
+ * - nama yang lebih deskriptif diutamakan (mis. ANEMONE... atau nama panjang),
+ * - kode non-kanonik dipertahankan bila nama kosong / hanya kode,
+ * - kode kanonik (ANM-/CST-) yang belum ada di master fallback ke nama.
+ */
+function chooseSyncOutletRaw(kodeOutlet: string, namaOutlet: string): string {
+  const kode = String(kodeOutlet ?? '').trim();
+  const nama = String(namaOutlet ?? '').trim();
+  if (!kode) return nama;
+  if (!nama) return kode;
+
+  const kodeAnemone = kode.toUpperCase().startsWith('ANEMONE');
+  const namaAnemone = nama.toUpperCase().startsWith('ANEMONE');
+  if (namaAnemone && !kodeAnemone) return nama;
+  if (kodeAnemone && !namaAnemone) return kode;
+
+  if (isCanonicalOutletCode(kode)) return isCanonicalOutletCode(nama) ? kode : nama;
+  if (isCanonicalOutletCode(nama)) return kode;
+
+  if (looksLikeOutletCode(kode) && !looksLikeOutletCode(nama)) return nama;
+  if (looksLikeOutletCode(nama) && !looksLikeOutletCode(kode)) return kode;
+
+  return nama.length > kode.length ? nama : kode;
+}
+
+function findMasterResolved(
+  map: Map<string, ResolvedOutletLeadTime>,
+  kodeOutlet: string,
+  namaOutlet: string
+): ResolvedOutletLeadTime | null {
+  const tryKey = (value: string): ResolvedOutletLeadTime | null => {
+    const key = normalizeOutletKey(value);
+    if (!key) return null;
+    const found = map.get(key);
+    return found?.foundInMaster ? found : null;
+  };
+  return tryKey(kodeOutlet) ?? tryKey(namaOutlet);
 }
 
 function validateBuktiResiUrl(value: unknown): { ok: true; value: string | null } | { ok: false; error: string } {
@@ -501,6 +557,129 @@ export async function PATCH(
       }
       const dismissed = await dismissOutboundSyncWarnings(entity);
       return NextResponse.json({ ok: true, entity, action: 'dismiss_sync_warnings', dismissed });
+    }
+
+    // --- sync_outlets_to_master: backfill & kanonikalisasi outlet outbound_log ke master_outlet ---
+    if (action === 'sync_outlets_to_master') {
+      if (!isManagerRole(session.role)) {
+        return jsonError('Akses ditolak. Hanya SPV/SUPERVISOR/HOD yang dapat menyinkronkan outlet ke master.', 403);
+      }
+
+      const pairs = await db
+        .select({ kodeOutlet: outboundLog.kodeOutlet, namaOutlet: outboundLog.namaOutlet })
+        .from(outboundLog)
+        .groupBy(outboundLog.kodeOutlet, outboundLog.namaOutlet);
+
+      const initialResolved = await resolveOutletsAndLeadTimes(
+        dbMaster,
+        pairs.flatMap((p) => [p.kodeOutlet, p.namaOutlet]).filter((v): v is string => typeof v === 'string' && v.trim() !== '')
+      );
+
+      const canonicalCache = new Map<string, AutoRegisterOutletResult>();
+      let newlyRegistered = 0;
+      let alreadyInMaster = 0;
+      let updatedOutboundRows = 0;
+      const MAX_DETAILS = 100;
+      const details: Array<{
+        rawOutlet: string;
+        kodeOutlet: string;
+        namaOutlet: string;
+        kategori: string;
+        leadTimeHari: number | null;
+        isNewlyRegistered: boolean;
+        updatedRows: number;
+      }> = [];
+
+      for (const pair of pairs) {
+        const kodeRaw = String(pair.kodeOutlet ?? '').trim();
+        const namaRaw = String(pair.namaOutlet ?? '').trim();
+        const rawOutlet = chooseSyncOutletRaw(kodeRaw, namaRaw);
+        if (!rawOutlet) continue;
+
+        const existing = findMasterResolved(initialResolved, kodeRaw, namaRaw);
+        let canonical: AutoRegisterOutletResult;
+        let registeredThisPair = false;
+        if (existing) {
+          canonical = {
+            kodeOutlet: existing.kodeOutlet,
+            namaOutlet: existing.namaOutlet,
+            kategori: classifyOutletCategory(existing.namaOutlet),
+            leadTimeHari: existing.leadTimeHari,
+            isNewlyRegistered: false,
+          };
+        } else {
+          const cacheKey = normalizeOutletKey(rawOutlet);
+          const cached = canonicalCache.get(cacheKey);
+          if (cached) {
+            canonical = cached;
+          } else {
+            canonical = await autoRegisterOutletAndLeadTime(dbMaster, { entity, rawOutlet });
+            canonicalCache.set(cacheKey, canonical);
+            registeredThisPair = canonical.isNewlyRegistered;
+            if (registeredThisPair) {
+              // Daftarkan juga ke map lokal agar pasangan berikutnya dengan kode/nama
+              // kanonik yang sama langsung menemukan master tanpa query tambahan.
+              const resolvedCanonical: ResolvedOutletLeadTime = {
+                kodeOutlet: canonical.kodeOutlet,
+                namaOutlet: canonical.namaOutlet,
+                leadTimeHari: canonical.leadTimeHari,
+                foundInMaster: true,
+              };
+              const codeKey = normalizeOutletKey(canonical.kodeOutlet);
+              const nameKey = normalizeOutletKey(canonical.namaOutlet);
+              if (codeKey) initialResolved.set(codeKey, resolvedCanonical);
+              if (nameKey && !initialResolved.get(nameKey)?.foundInMaster) {
+                initialResolved.set(nameKey, resolvedCanonical);
+              }
+            }
+          }
+        }
+        if (registeredThisPair) newlyRegistered += 1;
+        else alreadyInMaster += 1;
+
+        const needsUpdate =
+          pair.kodeOutlet !== canonical.kodeOutlet ||
+          (pair.namaOutlet ?? null) !== canonical.namaOutlet;
+        let updatedRows = 0;
+        if (needsUpdate) {
+          const pairWhere = and(
+            eq(outboundLog.kodeOutlet, pair.kodeOutlet),
+            pair.namaOutlet === null
+              ? isNull(outboundLog.namaOutlet)
+              : eq(outboundLog.namaOutlet, pair.namaOutlet)
+          );
+          const updated = await db
+            .update(outboundLog)
+            .set({ kodeOutlet: canonical.kodeOutlet, namaOutlet: canonical.namaOutlet })
+            .where(pairWhere)
+            .returning({ id: outboundLog.id });
+          updatedRows = updated.length;
+          updatedOutboundRows += updatedRows;
+        }
+
+        if ((registeredThisPair || updatedRows > 0) && details.length < MAX_DETAILS) {
+          details.push({
+            rawOutlet,
+            kodeOutlet: canonical.kodeOutlet,
+            namaOutlet: canonical.namaOutlet,
+            kategori: canonical.kategori,
+            leadTimeHari: canonical.leadTimeHari,
+            isNewlyRegistered: registeredThisPair,
+            updatedRows,
+          });
+        }
+      }
+
+      return NextResponse.json({
+        ok: true,
+        entity,
+        action: 'sync_outlets_to_master',
+        scannedOutlets: pairs.length,
+        newlyRegistered,
+        alreadyInMaster,
+        updatedOutboundRows,
+        details,
+      });
     }
 
     // --- batch_status: update banyak baris sekaligus ---
