@@ -11,6 +11,7 @@ import {
   resolveOutletsAndLeadTimes,
 } from '@/lib/lead-time-resolver';
 import { normalizeDateToWitaIso, normalizeNumber } from '@/lib/normalize';
+import { autoRegisterOutletAndLeadTime, type AutoRegisterOutletResult } from '@/lib/outlet-auto-register';
 import { saveOutboundSyncWarnings } from '@/lib/outbound-sync-warnings';
 
 type SyncError = { row: number; nomorPo?: string; sku?: string; error: string };
@@ -227,6 +228,7 @@ export async function POST(
         const matches = existingByKey.get(c.key);
         if (!matches) continue;
         const outletSheet = normalizeOutlet(c.outlet);
+        const outletSheetKey = normalizeOutletKey(c.outlet);
         for (const row of matches) {
           const qtyDbNumber = Number(row.qty);
           const qtyDb = Number.isFinite(qtyDbNumber) ? qtyDbNumber : null;
@@ -234,9 +236,16 @@ export async function POST(
           const kodeOutletDb = normalizeOutlet(row.kodeOutlet);
           const namaOutletDb = normalizeOutlet(row.namaOutlet);
           const outletDb = kodeOutletDb || namaOutletDb;
+          const dbOutletKeys = [
+            normalizeOutletKey(row.kodeOutlet),
+            normalizeOutletKey(row.namaOutlet),
+          ].filter(Boolean);
+          // Cocokkan dengan kunci ternormalisasi ke kode maupun nama agar sheet yang
+          // menulis nama outlet tidak memicu warning palsu saat DB menyimpan kode kanonik.
           const outletDiff =
-            (kodeOutletDb !== '' && kodeOutletDb !== outletSheet) ||
-            (namaOutletDb !== '' && namaOutletDb !== outletSheet);
+            outletSheetKey !== '' &&
+            dbOutletKeys.length > 0 &&
+            !dbOutletKeys.includes(outletSheetKey);
           if (!qtyDiff && !outletDiff) continue;
 
           const status = String(row.status ?? '');
@@ -326,7 +335,7 @@ export async function POST(
       dbMaster,
       candidates.map((c) => c.outlet)
     );
-    const unknownOutlets = new Map<string, string>();
+    const autoRegisteredCache = new Map<string, AutoRegisterOutletResult>();
 
     const seenKeys = new Set(existingKeys);
     const toInsert: Array<{ row: number; values: Record<string, unknown> }> = [];
@@ -339,14 +348,25 @@ export async function POST(
       }
       seenKeys.add(c.key);
       const resolvedOutlet = findResolvedOutlet(resolvedOutlets, c.outlet);
+      let autoResult: AutoRegisterOutletResult | null = null;
       if (!resolvedOutlet?.foundInMaster) {
-        const key = normalizeOutletKey(c.outlet);
-        if (key && !unknownOutlets.has(key)) unknownOutlets.set(key, c.outlet);
+        const cacheKey = normalizeOutletKey(c.outlet);
+        autoResult = autoRegisteredCache.get(cacheKey) ?? null;
+        if (!autoResult) {
+          autoResult = await autoRegisterOutletAndLeadTime(dbMaster, {
+            entity,
+            rawOutlet: c.outlet,
+          });
+          if (cacheKey) autoRegisteredCache.set(cacheKey, autoResult);
+        }
       }
-      const canonicalKodeOutlet = resolvedOutlet?.kodeOutlet || c.outlet;
-      const canonicalNamaOutlet = resolvedOutlet?.foundInMaster
-        ? resolvedOutlet.namaOutlet
-        : (resolvedOutlet?.namaOutlet || c.outlet);
+      const canonicalKodeOutlet = autoResult?.kodeOutlet || resolvedOutlet?.kodeOutlet || c.outlet;
+      const canonicalNamaOutlet =
+        autoResult?.namaOutlet ||
+        (resolvedOutlet?.foundInMaster
+          ? resolvedOutlet.namaOutlet
+          : (resolvedOutlet?.namaOutlet || c.outlet));
+      const leadTimeHari = resolvedOutlet?.leadTimeHari ?? autoResult?.leadTimeHari ?? null;
       toInsert.push({
         row: c.row,
         values: {
@@ -359,7 +379,7 @@ export async function POST(
           namaBarang: masterNameBySku.get(c.skuUpper) || c.tipeModul || null,
           qty: String(c.qty),
           status: 'PICKED',
-          leadTimeHari: resolvedOutlet?.leadTimeHari ?? null,
+          leadTimeHari,
         },
       });
     }
@@ -379,11 +399,7 @@ export async function POST(
       }
     }
 
-    const outletWarnings = Array.from(unknownOutlets.values()).map((outlet) => ({
-      code: 'OUTLET_NOT_IN_MASTER',
-      outlet,
-      message: `Outlet "${outlet}" tidak ditemukan di master_outlet. Baris tetap disinkronkan tanpa nama/lead time master; daftarkan outlet di Master Outlet lalu atur lead time-nya.`,
-    }));
+    const outletWarnings: Array<{ code: string; outlet: string; message: string }> = [];
 
     return NextResponse.json({ ok: true, received, inserted, skipped, errors, warnings, outletWarnings });
   } catch (error) {

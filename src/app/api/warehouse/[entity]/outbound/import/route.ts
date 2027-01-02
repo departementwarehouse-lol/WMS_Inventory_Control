@@ -9,6 +9,7 @@ import {
   resolveOutletsAndLeadTimes,
 } from '@/lib/lead-time-resolver';
 import { normalizeDateToWitaIso, normalizeNumber } from '@/lib/normalize';
+import { autoRegisterOutletAndLeadTime, type AutoRegisterOutletResult } from '@/lib/outlet-auto-register';
 import { getTodayWitaIso } from '@/lib/warehouse';
 import { requireWarehouseContext } from '@/lib/warehouse-api';
 
@@ -41,7 +42,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ ent
     const pic = session.namaLengkap || session.username;
     let success = 0;
     const errors: Array<{ row: number; noDo?: string; error: string }> = [];
-    const unknownOutlets = new Map<string, string>();
+    const autoRegisteredCache = new Map<string, AutoRegisterOutletResult>();
 
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i] ?? {};
@@ -55,18 +56,36 @@ export async function POST(request: Request, { params }: { params: Promise<{ ent
       if (!kodeOutletRaw) { errors.push({ row: i + 2, noDo, error: 'outlet wajib diisi.' }); continue; }
       if (!Number.isFinite(qty) || qty <= 0) { errors.push({ row: i + 2, noDo, error: 'qty harus lebih dari 0.' }); continue; }
 
-      const resolvedOutlet = findResolvedOutlet(resolvedOutlets, kodeOutletRaw);
-      if (!resolvedOutlet?.foundInMaster) {
-        const key = normalizeOutletKey(kodeOutletRaw);
-        if (key && !unknownOutlets.has(key)) unknownOutlets.set(key, kodeOutletRaw);
-      }
-      const canonicalKodeOutlet = resolvedOutlet?.kodeOutlet || kodeOutletRaw;
-      const canonicalNamaOutlet = resolvedOutlet?.foundInMaster
-        ? resolvedOutlet.namaOutlet
-        : (resolvedOutlet?.namaOutlet || kodeOutletRaw);
-
       const tanggal = normalizeDateToWitaIso(r.tanggal) || getTodayWitaIso();
       try {
+        const resolvedOutlet = findResolvedOutlet(resolvedOutlets, kodeOutletRaw);
+        let autoResult: AutoRegisterOutletResult | null = null;
+        if (!resolvedOutlet?.foundInMaster) {
+          const cacheKey = normalizeOutletKey(kodeOutletRaw);
+          autoResult = autoRegisteredCache.get(cacheKey) ?? null;
+          if (!autoResult) {
+            autoResult = await autoRegisterOutletAndLeadTime(dbMaster, {
+              entity,
+              rawOutlet: kodeOutletRaw,
+              kotaKab:
+                typeof r.kota_kab === 'string'
+                  ? r.kota_kab
+                  : typeof r.kotaKab === 'string'
+                    ? r.kotaKab
+                    : null,
+              provinsi: typeof r.provinsi === 'string' ? r.provinsi : null,
+            });
+            if (cacheKey) autoRegisteredCache.set(cacheKey, autoResult);
+          }
+        }
+        const canonicalKodeOutlet = autoResult?.kodeOutlet || resolvedOutlet?.kodeOutlet || kodeOutletRaw;
+        const canonicalNamaOutlet =
+          autoResult?.namaOutlet ||
+          (resolvedOutlet?.foundInMaster
+            ? resolvedOutlet.namaOutlet
+            : (resolvedOutlet?.namaOutlet || kodeOutletRaw));
+        const leadTimeHari = resolvedOutlet?.leadTimeHari ?? autoResult?.leadTimeHari ?? null;
+
         await db.insert(outboundLog).values({
           noDo,
           tanggalOrder: tanggal,
@@ -77,7 +96,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ ent
           qty: String(qty),
           status: 'DRAFT',
           ekspedisi: String(r.ekspedisi ?? '').trim() || null,
-          leadTimeHari: resolvedOutlet?.leadTimeHari ?? null,
+          leadTimeHari,
           pic,
           catatan: String(r.catatan ?? '').trim() || null,
         });
@@ -87,11 +106,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ ent
       }
     }
 
-    const warnings = Array.from(unknownOutlets.values()).map((outlet) => ({
-      code: 'OUTLET_NOT_IN_MASTER',
-      outlet,
-      message: `Outlet "${outlet}" tidak ditemukan di master_outlet. Baris tetap diimport tanpa nama/lead time master; daftarkan outlet di Master Outlet lalu atur lead time-nya.`,
-    }));
+    const warnings: Array<{ code: string; outlet: string; message: string }> = [];
 
     return NextResponse.json({
       ok: true,

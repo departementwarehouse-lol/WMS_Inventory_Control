@@ -8,6 +8,7 @@ import {
   resolveOutletsAndLeadTimes,
   type ResolvedOutletLeadTime,
 } from '@/lib/lead-time-resolver';
+import { autoRegisterOutletAndLeadTime } from '@/lib/outlet-auto-register';
 import { normalizeDateToWitaIso, normalizeNumber } from '@/lib/normalize';
 import {
   addDaysToIsoDate,
@@ -57,6 +58,37 @@ function validateBuktiResiUrl(value: unknown): { ok: true; value: string | null 
 
 const INBOUND_ACCEPTED_SQL = sql`upper(trim(replace(${inboundLog.statusQc}, '_', ' '))) in ('PASSED', 'RECEIVED', 'PUTAWAY COMPLETED')`;
 const OUTBOUND_DEDUCTED_SQL = sql`upper(trim(${outboundLog.status})) in ('PICKED', 'DISPATCHED', 'DELIVERED')`;
+
+type OtdFilter = 'ON_TIME' | 'DELAY';
+
+function parseOtdFilter(value: unknown): { ok: true; value: OtdFilter | null } | { ok: false } {
+  const raw = String(value ?? '').trim().toUpperCase();
+  if (!raw || raw === 'ALL') return { ok: true, value: null };
+  if (raw === 'ON_TIME' || raw === 'DELAY') return { ok: true, value: raw };
+  return { ok: false };
+}
+
+/**
+ * Filter OTD konsisten dengan KPI:
+ * - ON_TIME: DO DELIVERED dengan selisih_hari <= 0.
+ * - DELAY: DO DELIVERED dengan selisih_hari > 0, ATAU DO aktif (belum delivered/cancelled)
+ *   yang sudah melewati target tiba = tanggal_order + lead_time_hari (hari ini WITA).
+ */
+function buildOtdCondition(otd: OtdFilter) {
+  const delivered = sql`upper(trim(${outboundLog.status})) = 'DELIVERED'`;
+  if (otd === 'ON_TIME') {
+    return and(delivered, lte(outboundLog.selisihHari, 0));
+  }
+  const todayWita = getTodayWitaIso();
+  return or(
+    and(delivered, gt(outboundLog.selisihHari, 0)),
+    and(
+      sql`upper(trim(${outboundLog.status})) not in ('DELIVERED', 'CANCELLED')`,
+      sql`${outboundLog.leadTimeHari} is not null`,
+      sql`(${outboundLog.tanggalOrder}::date + ${outboundLog.leadTimeHari}) < ${todayWita}::date`
+    )
+  );
+}
 
 async function getCurrentSaldo(db: any, kodeBarang: string): Promise<number> {
   const [barangRows, inboundAgg, outboundAgg, opnameAgg] = await Promise.all([
@@ -118,12 +150,9 @@ export async function GET(
     const sizeRaw = Math.trunc(Number(url.searchParams.get('pageSize') || 10));
     const pageSize = Number.isFinite(sizeRaw) && sizeRaw > 0 ? Math.min(50, sizeRaw) : 10;
 
-    const rawOtd = (url.searchParams.get('otd') || '').trim().toUpperCase();
-    let otdFilter: 'ON_TIME' | 'DELAY' | null = null;
-    if (rawOtd && rawOtd !== 'ALL') {
-      if (rawOtd !== 'ON_TIME' && rawOtd !== 'DELAY') return jsonError('Parameter otd tidak valid. Gunakan ALL, ON_TIME, atau DELAY.');
-      otdFilter = rawOtd;
-    }
+    const otdParsed = parseOtdFilter(url.searchParams.get('otd'));
+    if (!otdParsed.ok) return jsonError('Parameter otd tidak valid. Gunakan ALL, ON_TIME, atau DELAY.');
+    const otdFilter = otdParsed.value;
 
     // Filter tanggal dipakai untuk rows DAN agregat (counts/KPI) agar badge akurat.
     const dateConditions = [] as any[];
@@ -133,8 +162,7 @@ export async function GET(
 
     const conditions = [...dateConditions];
     if (statusFilter) conditions.push(eq(outboundLog.status, statusFilter));
-    if (otdFilter === 'ON_TIME') conditions.push(lte(outboundLog.selisihHari, 0));
-    if (otdFilter === 'DELAY') conditions.push(gt(outboundLog.selisihHari, 0));
+    if (otdFilter) conditions.push(buildOtdCondition(otdFilter));
     if (q) {
       const like = `%${q}%`;
       conditions.push(or(ilike(outboundLog.noDo, like), ilike(outboundLog.namaOutlet, like), ilike(outboundLog.kodeOutlet, like), ilike(outboundLog.kodeBarang, like), ilike(outboundLog.namaBarang, like)));
@@ -305,7 +333,13 @@ export async function GET(
         const resolved = findResolvedOutlet(resolvedOutlets, r.kodeOutlet, r.namaOutlet);
         const storedLead = r.leadTimeHari === null || r.leadTimeHari === undefined ? null : Number(r.leadTimeHari);
         const effectiveLead = resolved?.leadTimeHari ?? storedLead ?? null;
-        return { ...r, qty: toNum(r.qty), leadTimeHari: effectiveLead };
+        return {
+          ...r,
+          kodeOutlet: resolved?.kodeOutlet ?? r.kodeOutlet,
+          namaOutlet: resolved?.namaOutlet ?? r.namaOutlet,
+          qty: toNum(r.qty),
+          leadTimeHari: effectiveLead,
+        };
       }),
     });
   } catch (error) {
@@ -360,9 +394,22 @@ export async function POST(
 
     const resolvedOutlet = findResolvedOutlet(resolvedOutlets, kodeOutlet);
     const outletFound = Boolean(resolvedOutlet?.foundInMaster);
+    const autoRegistered = outletFound
+      ? null
+      : await autoRegisterOutletAndLeadTime(dbMaster, {
+          entity,
+          rawOutlet: kodeOutlet,
+          kotaKab: typeof body.kotaKab === 'string' ? body.kotaKab : null,
+          provinsi: typeof body.provinsi === 'string' ? body.provinsi : null,
+        });
+    const canonicalKodeOutlet = autoRegistered?.kodeOutlet || resolvedOutlet?.kodeOutlet || kodeOutlet;
     const bodyNamaOutlet = String(body.namaOutlet ?? '').trim();
     const namaOutlet =
-      (outletFound ? resolvedOutlet?.namaOutlet : '') || bodyNamaOutlet || resolvedOutlet?.namaOutlet || kodeOutlet;
+      (outletFound ? resolvedOutlet?.namaOutlet : '') ||
+      autoRegistered?.namaOutlet ||
+      bodyNamaOutlet ||
+      resolvedOutlet?.namaOutlet ||
+      canonicalKodeOutlet;
     const manualLeadRaw = body.leadTimeHari;
     const manualLead =
       manualLeadRaw !== undefined &&
@@ -371,11 +418,9 @@ export async function POST(
       Number.isFinite(Number(manualLeadRaw))
         ? Number(manualLeadRaw)
         : null;
-    const leadTimeHari = resolvedOutlet?.leadTimeHari ?? manualLead ?? null;
+    const leadTimeHari = resolvedOutlet?.leadTimeHari ?? autoRegistered?.leadTimeHari ?? manualLead ?? null;
     const namaBarang = String(body.namaBarang ?? '').trim() || sku.namaBarang;
     const pic = session.namaLengkap || session.username;
-
-    const canonicalKodeOutlet = resolvedOutlet?.kodeOutlet || kodeOutlet;
     const inserted = await db.insert(outboundLog).values({
       noDo,
       tanggalOrder,
@@ -405,7 +450,7 @@ export async function POST(
 
     const row = inserted[0];
     const warnings: Array<{ code: string; kodeOutlet: string; message: string }> = [];
-    if (!outletFound) {
+    if (!outletFound && !autoRegistered) {
       warnings.push({
         code: 'OUTLET_NOT_IN_MASTER',
         kodeOutlet,
@@ -415,7 +460,7 @@ export async function POST(
       warnings.push({
         code: 'LEAD_TIME_NOT_CONFIGURED',
         kodeOutlet,
-        message: `Outlet "${resolvedOutlet?.kodeOutlet || kodeOutlet}" belum memiliki lead time di lead_time_outlet. Atur di menu Atur Lead Time Outlet.`,
+        message: `Outlet "${canonicalKodeOutlet}" belum memiliki lead time di lead_time_outlet. Atur di menu Atur Lead Time Outlet.`,
       });
     }
     return NextResponse.json({
@@ -616,17 +661,14 @@ export async function PATCH(
         const fromRaw = String(body.from ?? '').trim();
         const toRaw = String(body.to ?? '').trim();
         const q = String(body.q ?? '').trim();
-        const rawOtd = String(body.otd ?? '').trim().toUpperCase();
         if (fromRaw && !isIsoDateString(fromRaw)) return jsonError('Parameter from tidak valid. Gunakan YYYY-MM-DD.');
         if (toRaw && !isIsoDateString(toRaw)) return jsonError('Parameter to tidak valid. Gunakan YYYY-MM-DD.');
         if (fromRaw && toRaw && fromRaw > toRaw) return jsonError('Parameter tanggal tidak valid (from harus <= to).');
-        let otdFilter: 'ON_TIME' | 'DELAY' | null = null;
-        if (rawOtd && rawOtd !== 'ALL') {
-          if (rawOtd !== 'ON_TIME' && rawOtd !== 'DELAY') {
-            return jsonError('Parameter otd tidak valid. Gunakan ALL, ON_TIME, atau DELAY.');
-          }
-          otdFilter = rawOtd;
+        const otdParsed = parseOtdFilter(body.otd);
+        if (!otdParsed.ok) {
+          return jsonError('Parameter otd tidak valid. Gunakan ALL, ON_TIME, atau DELAY.');
         }
+        const otdFilter = otdParsed.value;
 
         const allDates = body.allDates === true || String(body.allDates ?? '').toLowerCase() === 'true';
         const month = normalizeMonthFilter(body.month !== undefined && body.month !== null ? String(body.month) : '');
@@ -638,8 +680,7 @@ export async function PATCH(
         if (start) conds.push(gte(outboundLog.tanggalOrder, start));
         if (end) conds.push(lte(outboundLog.tanggalOrder, end));
         if (statusFilter) conds.push(eq(outboundLog.status, statusFilter));
-        if (otdFilter === 'ON_TIME') conds.push(lte(outboundLog.selisihHari, 0));
-        if (otdFilter === 'DELAY') conds.push(gt(outboundLog.selisihHari, 0));
+        if (otdFilter) conds.push(buildOtdCondition(otdFilter));
         if (q) {
           const like = `%${q}%`;
           conds.push(or(ilike(outboundLog.noDo, like), ilike(outboundLog.namaOutlet, like), ilike(outboundLog.kodeOutlet, like), ilike(outboundLog.kodeBarang, like), ilike(outboundLog.namaBarang, like)));

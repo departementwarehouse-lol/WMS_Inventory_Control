@@ -24,6 +24,8 @@ type DoGroup = {
   items: OutboundItem[];
   status: string;
   outlet: string;
+  kodeOutlet: string;
+  namaOutlet: string;
   itemCount: number;
   totalQty: number;
   tanggalOrder: string;
@@ -268,6 +270,8 @@ export default function OutboundTab({
         items,
         status: first.status,
         outlet: first.namaOutlet || first.kodeOutlet,
+        kodeOutlet: first.kodeOutlet || '',
+        namaOutlet: first.namaOutlet || '',
         itemCount: items.length,
         totalQty: items.reduce((a, it) => a + (Number(it.qty) || 0), 0),
         tanggalOrder: first.tanggalOrder,
@@ -520,6 +524,9 @@ export default function OutboundTab({
   function openCard(card: (typeof OUTBOUND_CARDS)[number]) {
     setView(card.view);
     setSelectedIds([]);
+    setSelectAllMatching(false);
+    setSelectAllMatchingCount(0);
+    if (otdFilter) onOtdChange('');
     onStatusChange(card.status);
     onPageChange(1);
   }
@@ -527,6 +534,9 @@ export default function OutboundTab({
   function backToMenu() {
     setView('menu');
     setSelectedIds([]);
+    setSelectAllMatching(false);
+    setSelectAllMatchingCount(0);
+    if (otdFilter) onOtdChange('');
   }
 
   const toggleExpand = (noDo: string) => setExpanded((prev) => ({ ...prev, [noDo]: !prev[noDo] }));
@@ -834,7 +844,7 @@ export default function OutboundTab({
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end', flex: 1 }}>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--text-muted)', fontWeight: 600, flex: 1, minWidth: 220, maxWidth: 360 }}>
               Pencarian
-              <input style={inputStyle} placeholder="Cari ID, No DO, customer, SKU..." value={query} onChange={(e) => { setSelectedIds([]); onQueryChange(e.target.value); }} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setSelectedIds([]); onSearch(); } }} />
+              <input style={inputStyle} placeholder="Cari Kode/Nama Outlet, No DO, SKU..." value={query} onChange={(e) => { setSelectedIds([]); onQueryChange(e.target.value); }} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setSelectedIds([]); onSearch(); } }} />
             </label>
             <label style={filterLabel}>
               Dari
@@ -844,6 +854,20 @@ export default function OutboundTab({
               Sampai
               <input style={{ ...inputStyle, width: 145 }} type="date" value={toDate} onChange={(e) => { setSelectedIds([]); onToDateChange(e.target.value); }} />
             </label>
+            {view === 'shipment' && (
+              <label style={filterLabel}>
+                OTD
+                <select
+                  style={{ ...inputStyle, width: 140 }}
+                  value={otdFilter || ''}
+                  onChange={(e) => { setSelectedIds([]); onOtdChange(e.target.value); }}
+                >
+                  <option value="">Semua</option>
+                  <option value="ON_TIME">On Time</option>
+                  <option value="DELAY">Delay</option>
+                </select>
+              </label>
+            )}
             <button style={buttonGhost} onClick={() => { setSelectedIds([]); onSearch(); }} disabled={busy} type="button">Cari</button>
             <button style={buttonGhost} onClick={() => { setSelectedIds([]); onResetDate(); }} disabled={busy} type="button">Semua</button>
           </div>
@@ -940,7 +964,15 @@ export default function OutboundTab({
                           </button>
                           <div>
                             <div style={{ fontWeight: 700, color: 'var(--text-main)' }}>{g.noDo}</div>
-                            <div style={{ fontSize: 11, color: 'var(--text-subtle)' }}>{g.outlet}</div>
+                            <div style={{ fontSize: 11, color: 'var(--text-subtle)', marginTop: 2 }}>
+                              {g.kodeOutlet ? (
+                                <span style={{ fontWeight: 700, color: 'var(--text-main)', background: 'var(--surface-muted)', border: '1px solid var(--border-subtle)', borderRadius: 4, padding: '1px 5px' }}>
+                                  {g.kodeOutlet}
+                                </span>
+                              ) : null}
+                              {g.kodeOutlet && g.namaOutlet ? ' — ' : ''}
+                              {g.namaOutlet || (!g.kodeOutlet ? g.outlet : '')}
+                            </div>
                           </div>
                         </div>
                       </td>
@@ -985,8 +1017,15 @@ export default function OutboundTab({
                         <td colSpan={viewer ? 7 : 8} style={{ ...td, background: 'var(--surface-muted)', whiteSpace: 'normal' }}>
                           <div style={{ display: 'grid', gap: 6 }}>
                             {g.items.map((it) => (
-                              <div key={it.id} style={{ display: 'grid', gridTemplateColumns: 'minmax(150px, 2fr) minmax(180px, 3fr) 90px 110px', gap: 10, alignItems: 'center', padding: '6px 8px', background: 'var(--surface)', borderRadius: 8, border: '1px solid var(--border-subtle)', fontSize: 12 }}>
-                                <span style={{ fontWeight: 700, color: 'var(--text-main)' }}>{it.kodeBarang}</span>
+                              <div key={it.id} style={{ display: 'grid', gridTemplateColumns: 'minmax(190px, 2fr) minmax(180px, 3fr) 90px 110px', gap: 10, alignItems: 'center', padding: '6px 8px', background: 'var(--surface)', borderRadius: 8, border: '1px solid var(--border-subtle)', fontSize: 12 }}>
+                                <span>
+                                  <span style={{ fontWeight: 700, color: 'var(--text-main)' }}>{it.kodeBarang}</span>
+                                  <span style={{ display: 'block', fontSize: 11, color: 'var(--text-subtle)', marginTop: 2 }}>
+                                    {it.kodeOutlet ? <b style={{ color: 'var(--text-main)' }}>{it.kodeOutlet}</b> : null}
+                                    {it.kodeOutlet && it.namaOutlet ? ' — ' : ''}
+                                    {it.namaOutlet || (!it.kodeOutlet ? '-' : '')}
+                                  </span>
+                                </span>
                                 <span style={{ color: 'var(--text-muted)' }}>{it.namaBarang || '-'}</span>
                                 <span style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtNum(Number(it.qty))}</span>
                                 <span><StatusPill status={it.status} /></span>
